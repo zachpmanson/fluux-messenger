@@ -1416,9 +1416,13 @@ html, body {
   outline-offset: -2px;
 }
 
-/* Panes keep their quiet inside edge. Outlines repaint reliably on WebKit blur,
- * unlike inset shadows, and paint above scrolling content. */
-.user-interacted :is(.focus-zone, .xmpp-console-log):focus-visible {
+/* Suppress the box around large panes, keeping the focused controls' rings. */
+.user-interacted:not([data-focus-modality="pointer"]) .focus-zone:focus-visible {
+  outline: none;
+}
+
+/* The console keeps its quiet inside edge, drawn above scrolling content. */
+.user-interacted .xmpp-console-log:focus-visible {
   outline-width: 1px;
   outline-offset: -1px;
   border-radius: 4px;
