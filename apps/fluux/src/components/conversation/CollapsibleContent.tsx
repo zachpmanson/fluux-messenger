@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useExpandedMessagesStore } from '@/stores/expandedMessagesStore'
 import { useWrappedCodeBlocksStore, type WrapIdentity } from '@/stores/wrappedCodeBlocksStore'
+import { useSettingsStore } from '@/stores/settingsStore'
 import { useRemeasureOnWidthChange } from './messageWidthContext'
 import { MAX_COLLAPSED_HEIGHT } from './collapsedContentHeight'
 
@@ -49,6 +50,8 @@ export function CollapsibleContent({
   // Wrapping a code block changes this message's height without changing its
   // children, so its toggles must trigger a re-measure.
   const wrappedBlocks = useWrappedCodeBlocksStore((state) => wrapIdentity === undefined ? 0 : state.countFor(wrapIdentity))
+  const collapseLongMessages = useSettingsStore((state) => state.collapseLongMessages)
+  const showCollapseControls = collapseLongMessages && needsCollapsing
 
   // Re-evaluate whether the content needs collapsing. Reads layout
   // (scrollHeight) so it runs after render/paint. Stable identity (live ref).
@@ -78,21 +81,20 @@ export function CollapsibleContent({
   // width observer — no per-message resize observer.
   useRemeasureOnWidthChange(measure)
 
-  // One stable tree whether or not the content is collapsed: switching the
-  // hierarchy would remount the children (e.g. close an open enlarged code view).
+  // Keep the upstream stable tree while hiding collapse controls when disabled.
   return (
     <div className={className}>
       {/* Content container with conditional max-height */}
       <div
         ref={contentRef}
-        className={needsCollapsing
+        className={showCollapseControls
           ? `relative overflow-hidden transition-[max-height] duration-200 ${!isExpanded ? 'max-h-[500px]' : ''}`
           : undefined}
       >
         {children}
 
         {/* Gradient fade overlay when collapsed */}
-        {needsCollapsing && !isExpanded && (
+        {showCollapseControls && !isExpanded && (
           <div
             className="absolute bottom-0 inset-x-0 h-20 pointer-events-none"
             style={{
@@ -103,7 +105,7 @@ export function CollapsibleContent({
       </div>
 
       {/* Show more / Show less button - select-none prevents copying button text */}
-      {needsCollapsing && (
+      {showCollapseControls && (
         <button
           type="button"
           onClick={() => toggle(messageId)}
