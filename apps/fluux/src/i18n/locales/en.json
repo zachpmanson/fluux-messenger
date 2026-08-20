@@ -742,6 +742,7 @@
         "wrapLines": "Wrap lines",
         "unwrapLines": "Stop wrapping lines",
         "deliveryFailed": "Message not delivered",
+        "readReceiptDelivered": "Delivered to the recipient",
         "readReceiptDisplayed": "Read by the recipient",
         "viewError": "View error",
         "retry": "Retry",
