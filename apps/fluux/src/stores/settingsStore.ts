@@ -27,6 +27,8 @@ interface SettingsState {
   setShowInChatReactionNotifications: (enabled: boolean) => void
   markdownEnabled: boolean
   setMarkdownEnabled: (enabled: boolean) => void
+  sendReadReceipts: boolean
+  setSendReadReceipts: (enabled: boolean) => void
   themeMode: ThemeMode
   setThemeMode: (mode: ThemeMode) => void
   timeFormat: TimeFormat
@@ -73,6 +75,7 @@ export interface ArchiveOverride {
 const STATUS_MESSAGE_KEY = 'fluux-status-message'
 const IN_CHAT_REACTION_NOTIFICATIONS_KEY = 'fluux-in-chat-reaction-notifications'
 const MARKDOWN_KEY = 'fluux-markdown'
+const READ_RECEIPTS_KEY = 'fluux-send-read-receipts'
 const THEME_KEY = 'fluux-theme'
 const TIME_FORMAT_KEY = 'fluux-time-format'
 const FONT_SIZE_KEY = 'fluux-font-size'
@@ -319,6 +322,14 @@ function getInitialShowInChatReactionNotifications(): boolean {
   }
 }
 
+function getInitialSendReadReceipts(): boolean {
+  try {
+    return localStorage.getItem(READ_RECEIPTS_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   themeMode: getInitialMode(),
 
@@ -474,6 +485,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setMarkdownEnabled: (enabled) => {
     try { localStorage.setItem(MARKDOWN_KEY, String(enabled)) } catch { /* localStorage not available */ }
     set({ markdownEnabled: enabled })
+  },
+
+  sendReadReceipts: getInitialSendReadReceipts(),
+
+  setSendReadReceipts: (enabled) => {
+    try { localStorage.setItem(READ_RECEIPTS_KEY, String(enabled)) } catch { /* localStorage not available */ }
+    set({ sendReadReceipts: enabled })
   },
 
 }))
