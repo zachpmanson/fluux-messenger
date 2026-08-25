@@ -105,3 +105,8 @@ apps/fluux/src-tauri/macos/.build/
 
 # Machine-local Dev communication authorization; production profile is committed.
 apps/fluux/src-tauri/macos/*.dev.provisionprofile
+
+# nix / direnv (flake.nix + .envrc are tracked; their output isn't)
+.direnv/
+result
+result-*
