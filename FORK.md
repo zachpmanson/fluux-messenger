@@ -104,9 +104,9 @@ cherry-pick so the rebuild stays reproducible.
   away is yellow across contacts, rooms, profiles and device indicators. UI-only:
   the SDK's simplified presence status and resource priority rules are unchanged.
 - **Slash-command bypass** — issue #1, now built.
-- **Rebrand (deployment identity)** — favicon from the dotgrid diamond mark
-  (`icon-variants/favicon-source.svg`) + `<title>Chat</title>`. Never
-  upstreamable; stays in this fork for chat.zachmanson.com.
+- **Rebrand (deployment identity)** — dotgrid favicon (`icon-variants/favicon-source.svg`),
+  `<title>Chat</title>`, and the default round, filled chat mark across login, PWA
+  and native icons. Never upstreamable; stays in this fork for chat.zachmanson.com.
 - **Composer 50vh grow** — issue #18, now built. Likes a PR feature.
 - **Status-message tooltip** — issue #19, now built. Native tooltip on the
   truncated roster status line. Likely wanted upstream.
