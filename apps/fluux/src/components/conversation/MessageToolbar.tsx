@@ -240,7 +240,7 @@ export const MessageToolbar = memo(function MessageToolbar({
       onBlurCapture={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) setActionFocused(false)
       }}
-      className={`hidden can-hover:block absolute -top-12 ${hasTrailingAction ? 'end-10' : 'end-2'} p-4 z-20 select-none pointer-events-none transition-none ${visibilityClass}`}
+      className={`hidden can-hover:block absolute ${showAvatar ? '-top-12' : '-top-8'} ${hasTrailingAction ? 'end-10' : 'end-2'} p-4 z-20 select-none pointer-events-none transition-none ${visibilityClass}`}
     >
       {/* Visible toolbar. The p-0.5 inset keeps each control's square hover/active
           fill (hover:bg-fluux-hover, reacted fluux-accent-tint) clear of the
