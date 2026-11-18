@@ -3,7 +3,7 @@ import { editableForward } from '../utils/forwardMessage'
 import { isSpamModerated } from '@/utils/spamModeration'
 import { SpamModerationOption } from './SpamModerationOption'
 import { RoomReadBadge } from './RoomReadMarkers'
-import type { GapInterval, MessageRowRef, RoomReadMarkers } from '@fluux/sdk'
+import type { GapInterval, MessageRowRef, PresenceShow, RoomReadMarkers } from '@fluux/sdk'
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useId, useMemo, useSyncExternalStore, memo, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { shallow } from 'zustand/shallow'
@@ -1028,6 +1028,7 @@ export const RoomMessageList = memo(function RoomMessageList({
         isIrcGateway={room.isIrcGateway === true}
         occupant={sender.occupant}
         avatarPresence={sender.avatarPresence}
+        avatarPresenceShow={sender.avatarPresenceShow}
         senderAvatar={sender.senderAvatar}
         resolvedSenderName={sender.resolvedSenderName}
         senderRole={sender.senderRole}
@@ -1150,6 +1151,7 @@ interface RoomMessageBubbleWrapperProps {
   isIrcGateway: boolean
   occupant: RoomOccupant | undefined
   avatarPresence: 'online' | 'away' | 'dnd' | 'offline' | undefined
+  avatarPresenceShow: PresenceShow | null | undefined
   senderAvatar: string | undefined
   resolvedSenderName: string
   senderRole: RoomRole | undefined
@@ -1229,6 +1231,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
   isIrcGateway,
   occupant,
   avatarPresence,
+  avatarPresenceShow,
   senderAvatar,
   resolvedSenderName,
   senderRole,
@@ -1493,6 +1496,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
         avatarIdentifier={resolvedSenderName}
         avatarFallbackColor={senderColor}
         avatarPresence={avatarPresence}
+        avatarPresenceShow={avatarPresenceShow}
         senderJid={senderBareJid}
         senderContact={contact}
         senderRole={senderRole}
