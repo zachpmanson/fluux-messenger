@@ -18,6 +18,7 @@ import { RenameContactModal } from './RenameContactModal'
 import { ChatHeaderContactMenu } from './header/ChatHeaderContactMenu'
 import { selectionAtButtonDown, selectionForMenu } from '@/utils/menuSelection'
 import { getTranslatedStatusText } from '@/utils/statusText'
+import { getContactPresenceShow } from '@/utils/presence'
 import { Tooltip } from './Tooltip'
 import { ConnectionStepSlot } from './ConnectionStep'
 import { UpdateStatus } from './UpdateStatus'
@@ -224,6 +225,7 @@ export function ChatHeader({
           avatarUrl={contact?.avatar}
           size="header"
           presence={fullContact?.presence ?? 'offline'}
+          presenceShow={getContactPresenceShow(fullContact)}
           presenceBorderColor="border-fluux-bg"
         />
       )}
