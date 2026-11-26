@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import { useReactionNotifications } from './useReactionNotifications'
+import { useMessageRequestPreviewStore } from '@/stores/messageRequestPreviewStore'
 
 // --- SDK surface -----------------------------------------------------------
 const mockSubscribe = vi.fn()
@@ -178,7 +179,9 @@ describe('useReactionNotifications — chat reaction resolution', () => {
     await chatHandler()({ conversationId: conv, messageId: 'stanza-m1', reactorJid: 'peer@example.com', emojis: ['🎉'], isLive: true })
 
     const onClick = mockAddToast.mock.calls[0][3] as () => void
+    useMessageRequestPreviewStore.getState().setPreviewJid('stranger@example.com')
     onClick()
+    expect(useMessageRequestPreviewStore.getState().previewJid).toBeNull()
     expect(chatState.setTargetMessageId).toHaveBeenCalledWith('m1')
     expect(mockNavigateToConversation).not.toHaveBeenCalled()
 
