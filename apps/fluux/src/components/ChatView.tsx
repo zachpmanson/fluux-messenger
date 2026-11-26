@@ -41,8 +41,6 @@ import { useSettingsStore } from '@/stores/settingsStore'
 import { auroraSenderColor } from '@/utils/senderColor'
 import { useViewportBottom } from '@/hooks/useViewportBottom'
 import { registerViewportScroller } from '@/utils/viewportScroller'
-import { ReactionMentions } from './conversation/ReactionMentions'
-import { reactionMentionStore } from '@/stores/reactionMentionStore'
 import { EasterEggMentions } from './conversation/EasterEggMentions'
 import { easterEggMentionStore } from '@/stores/easterEggMentionStore'
 import { donateIOSConversation } from '@/platform/ios/shareSuggestions'
@@ -236,17 +234,6 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
   // ChatMessageBubble), so this view holds no render-time lookup map: a value
   // derived from one would freeze inside the memoized row when the quoted
   // message only loads later. Store subscription = reactive, no freeze.
-
-  // Clear reply/edit/pending attachment state when conversation changes
-  // Note: scroll position is managed by MessageList component
-  useEffect(() => {
-    return () => {
-      // Clear stale reaction mentions when leaving a conversation
-      if (activeConversation?.id) {
-        reactionMentionStore.getState().clearConversation(activeConversation.id)
-      }
-    }
-  }, [activeConversation?.id])
 
   // Auto-play a pending easter egg once when its conversation opens. The chip
   // stays (via EasterEggMentions) as a Replay control until dismissed.
@@ -594,8 +581,6 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
         </div>
 
         <ConversationTail>
-          {/* Reaction mention pills — pinned above the composer */}
-          <ReactionMentions conversationId={activeConversation.id} onSee={(id) => chatStore.getState().setTargetMessageId(id)} />
           <EasterEggMentions conversationId={activeConversation.id} onReplay={(animation, senderName) => chatStore.getState().triggerAnimation(activeConversation.id, animation, senderName)} />
 
           {/* Input */}

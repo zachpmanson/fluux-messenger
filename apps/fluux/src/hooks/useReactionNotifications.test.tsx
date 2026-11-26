@@ -7,6 +7,7 @@ const mockSubscribe = vi.fn()
 const chatState = {
   messages: new Map<string, Array<{ id: string; stanzaId?: string; isOutgoing?: boolean; body?: string }>>(),
   activeConversationId: null as string | null,
+  setTargetMessageId: vi.fn(),
 }
 type RoomMsg = { id: string; stanzaId?: string; nick?: string; body?: string }
 const roomState = {
@@ -15,6 +16,7 @@ const roomState = {
   messages: new Map<string, RoomMsg[]>(),
   getMessage: vi.fn(),
   activeRoomJid: null as string | null,
+  setTargetMessageId: vi.fn(),
 }
 const connectionState = { jid: 'me@example.com' }
 
@@ -58,11 +60,6 @@ vi.mock('react-i18next', () => ({
 const mockAddToast = vi.fn()
 vi.mock('@/stores/toastStore', () => ({
   useToastStore: { getState: () => ({ addToast: mockAddToast }) },
-}))
-
-const mockAddMention = vi.fn()
-vi.mock('@/stores/reactionMentionStore', () => ({
-  useReactionMentionStore: { getState: () => ({ addMention: mockAddMention }) },
 }))
 
 const mockSettings = vi.hoisted(() => ({ showInChatReactionNotifications: true }))
@@ -120,8 +117,7 @@ describe('useReactionNotifications — chat reaction resolution', () => {
 
     expect(mockGetCachedMessage).toHaveBeenCalledWith('peer@example.com', 'm1')
     expect(mockAddToast).toHaveBeenCalledTimes(1)
-    expect(mockAddToast).toHaveBeenCalledWith('info', expect.stringContaining('reactions.mention'), 6000, expect.any(Function))
-    expect(mockAddMention).not.toHaveBeenCalled()
+    expect(mockAddToast).toHaveBeenCalledWith('info', expect.stringContaining('reactions.mention'), 10_000, expect.any(Function), 'bottom-right')
 
     // Clicking the toast must jump by message reference (load-around-by-id), not a DOM query,
     // so it works even when the reacted message has scrolled out of the loaded window (#923).
@@ -170,7 +166,7 @@ describe('useReactionNotifications — chat reaction resolution', () => {
     expect(mockNavigateToConversation).toHaveBeenCalledWith('peer@example.com', 'm1')
   })
 
-  it('stores the canonical message id in the mention chip for a stanza-id reference', async () => {
+  it('scrolls to the canonical message id when clicking a toast in the open chat', async () => {
     const conv = 'peer@example.com'
     chatState.activeConversationId = conv
     chatState.messages.set(conv, [
@@ -181,7 +177,15 @@ describe('useReactionNotifications — chat reaction resolution', () => {
     renderHook(() => useReactionNotifications())
     await chatHandler()({ conversationId: conv, messageId: 'stanza-m1', reactorJid: 'peer@example.com', emojis: ['🎉'], isLive: true })
 
-    expect(mockAddMention).toHaveBeenCalledWith(expect.objectContaining({ id: `${conv}:m1`, messageId: 'm1' }))
+    const onClick = mockAddToast.mock.calls[0][3] as () => void
+    onClick()
+    expect(chatState.setTargetMessageId).toHaveBeenCalledWith('m1')
+    expect(mockNavigateToConversation).not.toHaveBeenCalled()
+
+    // It can still take us back if we switch chats before pressing it.
+    chatState.activeConversationId = 'other@example.com'
+    onClick()
+    expect(mockNavigateToConversation).toHaveBeenCalledWith(conv, 'm1')
   })
 
   it('suppresses the notification when the reaction references the last message by stanza-id', async () => {
@@ -196,7 +200,6 @@ describe('useReactionNotifications — chat reaction resolution', () => {
     await chatHandler()({ conversationId: conv, messageId: 'stanza-last', reactorJid: 'peer@example.com', emojis: ['🎉'], isLive: true })
 
     expect(mockAddToast).not.toHaveBeenCalled()
-    expect(mockAddMention).not.toHaveBeenCalled()
   })
 
   it('does nothing when the message cannot be found in RAM or the cache', async () => {
@@ -211,10 +214,9 @@ describe('useReactionNotifications — chat reaction resolution', () => {
     })
 
     expect(mockAddToast).not.toHaveBeenCalled()
-    expect(mockAddMention).not.toHaveBeenCalled()
   })
 
-  it('suppresses the in-flow mention when the preference is disabled', async () => {
+  it('suppresses the active chat toast when the preference is disabled', async () => {
     const conv = 'peer@example.com'
     mockSettings.showInChatReactionNotifications = false
     chatState.activeConversationId = conv
@@ -226,11 +228,10 @@ describe('useReactionNotifications — chat reaction resolution', () => {
     renderHook(() => useReactionNotifications())
     await chatHandler()({ conversationId: conv, messageId: 'm1', reactorJid: 'peer@example.com', emojis: ['🎉'], isLive: true })
 
-    expect(mockAddMention).not.toHaveBeenCalled()
     expect(mockAddToast).not.toHaveBeenCalled()
   })
 
-  it('shows a mention (not a toast) for a resident off-screen own message in the active conversation', async () => {
+  it('shows a 10-second bottom-right toast for a resident older message in the active conversation', async () => {
     const conv = 'peer@example.com'
     chatState.activeConversationId = conv
     chatState.messages.set(conv, [
@@ -243,8 +244,7 @@ describe('useReactionNotifications — chat reaction resolution', () => {
     await chatHandler()({ conversationId: conv, messageId: 'm1', reactorJid: 'peer@example.com', emojis: ['🎉'], isLive: true })
 
     expect(mockGetCachedMessage).not.toHaveBeenCalled() // resident hit, no cache read
-    expect(mockAddMention).toHaveBeenCalledTimes(1)
-    expect(mockAddToast).not.toHaveBeenCalled()
+    expect(mockAddToast).toHaveBeenCalledWith('info', expect.stringContaining('older own message'), 10_000, expect.any(Function), 'bottom-right')
   })
 
   it('ignores our own reactions', async () => {
@@ -256,7 +256,6 @@ describe('useReactionNotifications — chat reaction resolution', () => {
 
     expect(mockGetCachedMessage).not.toHaveBeenCalled()
     expect(mockAddToast).not.toHaveBeenCalled()
-    expect(mockAddMention).not.toHaveBeenCalled()
   })
 
   it('does no store or cache work for a non-live (replayed) reaction', async () => {
@@ -268,7 +267,6 @@ describe('useReactionNotifications — chat reaction resolution', () => {
 
     expect(mockGetCachedMessage).not.toHaveBeenCalled()
     expect(mockAddToast).not.toHaveBeenCalled()
-    expect(mockAddMention).not.toHaveBeenCalled()
   })
 })
 
@@ -278,6 +276,7 @@ describe('useReactionNotifications — room reaction resolution', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockSubscribe.mockReturnValue(vi.fn())
+    mockSettings.showInChatReactionNotifications = true
     connectionState.jid = 'me@example.com'
     mockGetCachedRoomMessage.mockResolvedValue(null)
     mockGetCachedRoomMessageByStanzaId.mockResolvedValue(null)
@@ -295,7 +294,6 @@ describe('useReactionNotifications — room reaction resolution', () => {
     await roomHandler()({ roomJid: ROOM, messageId: 'r1', reactorNick: 'Alice', emojis: ['🎉'], isLive: true })
 
     expect(mockAddToast).toHaveBeenCalledTimes(1)
-    expect(mockAddMention).not.toHaveBeenCalled()
 
     // Room toast jumps by message reference too (#923).
     const onClick = mockAddToast.mock.calls[0][3] as () => void
@@ -329,6 +327,20 @@ describe('useReactionNotifications — room reaction resolution', () => {
     expect(mockNavigateToRoom).toHaveBeenCalledWith(ROOM, 'r1')
   })
 
+  it('shows a toast for an older own room message in the active room and scrolls to it', async () => {
+    roomState.activeRoomJid = ROOM
+    roomState.getMessage.mockReturnValue({ id: 'r1', nick: 'Me', body: 'my room message' })
+
+    renderHook(() => useReactionNotifications())
+    await roomHandler()({ roomJid: ROOM, messageId: 'r1', reactorNick: 'Alice', emojis: ['🎉'], isLive: true })
+
+    expect(mockAddToast).toHaveBeenCalledWith('info', expect.stringContaining('my room message'), 10_000, expect.any(Function), 'bottom-right')
+    const onClick = mockAddToast.mock.calls[0][3] as () => void
+    onClick()
+    expect(roomState.setTargetMessageId).toHaveBeenCalledWith('r1')
+    expect(mockNavigateToRoom).not.toHaveBeenCalled()
+  })
+
   it('suppresses the notification when the room reaction references the last message by stanza-id', async () => {
     roomState.activeRoomJid = ROOM
     const last = { id: 'r-last', stanzaId: 'stanza-r-last', nick: 'Me', body: 'my latest' }
@@ -339,7 +351,6 @@ describe('useReactionNotifications — room reaction resolution', () => {
     await roomHandler()({ roomJid: ROOM, messageId: 'stanza-r-last', reactorNick: 'Alice', emojis: ['🎉'], isLive: true })
 
     expect(mockAddToast).not.toHaveBeenCalled()
-    expect(mockAddMention).not.toHaveBeenCalled()
   })
 
   it('ignores a reaction to another occupant\'s message', async () => {
@@ -349,7 +360,6 @@ describe('useReactionNotifications — room reaction resolution', () => {
     await roomHandler()({ roomJid: ROOM, messageId: 'r2', reactorNick: 'Alice', emojis: ['🎉'], isLive: true })
 
     expect(mockAddToast).not.toHaveBeenCalled()
-    expect(mockAddMention).not.toHaveBeenCalled()
   })
 
   it('does no cache work for a non-live room reaction', async () => {
@@ -389,6 +399,7 @@ describe('useReactionNotifications — notification preview', () => {
     mockSubscribe.mockReturnValue(vi.fn())
     chatState.messages = new Map()
     chatState.activeConversationId = 'other@example.com'
+    mockSettings.showInChatReactionNotifications = true
     connectionState.jid = 'me@example.com'
     roomState.rooms = new Map()
     roomState.activeRoomJid = 'other@conference.example.com'
@@ -438,7 +449,7 @@ describe('useReactionNotifications — notification preview', () => {
     expect(toastLabel()).toContain('Which emoji do you use more often?')
   })
 
-  it('names the poll in the in-flow mention chip too', async () => {
+  it('names the poll in a toast in the open chat too', async () => {
     const conv = 'peer@example.com'
     chatState.activeConversationId = conv
     chatState.messages.set(conv, [
@@ -449,9 +460,7 @@ describe('useReactionNotifications — notification preview', () => {
     renderHook(() => useReactionNotifications())
     await chatHandler()({ conversationId: conv, messageId: 'm1', reactorJid: 'peer@example.com', emojis: ['1️⃣'], isLive: true })
 
-    expect(mockAddMention).toHaveBeenCalledWith(
-      expect.objectContaining({ preview: expect.stringContaining('Which emoji do you use more often?') }),
-    )
+    expect(toastLabel()).toContain('Which emoji do you use more often?')
   })
 
   it('names the poll for a frozen poll-results announcement', async () => {
