@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 
 export type ToastType = 'success' | 'error' | 'info'
+type ToastPlacement = 'bottom-right'
 
 /** Room summaries name the room; individual message banners name their sender. */
 export type RoomBanner = {
@@ -17,11 +18,12 @@ export interface Toast {
   createdAt: number
   onClick?: () => void
   roomBanner?: RoomBanner
+  placement?: ToastPlacement
 }
 
 interface ToastState {
   toasts: Toast[]
-  addToast: (type: ToastType, message: string, duration?: number, onClick?: () => void, roomBanner?: RoomBanner) => string
+  addToast: (type: ToastType, message: string, duration?: number, onClick?: () => void, detail?: RoomBanner | ToastPlacement) => string
   removeToast: (id: string) => void
 }
 
@@ -34,9 +36,12 @@ const timeouts = new Map<string, ReturnType<typeof setTimeout>>()
 export const useToastStore = create<ToastState>((set, get) => ({
   toasts: [],
 
-  addToast: (type, message, duration = DEFAULT_DURATION_MS, onClick, roomBanner) => {
+  addToast: (type, message, duration = DEFAULT_DURATION_MS, onClick, detail) => {
     const id = `toast-${++nextId}`
-    const toast: Toast = { id, type, message, createdAt: Date.now(), ...(onClick ? { onClick } : {}), ...(roomBanner ? { roomBanner } : {}) }
+    const toast: Toast = {
+      id, type, message, createdAt: Date.now(), ...(onClick ? { onClick } : {}),
+      ...(typeof detail === 'string' ? { placement: detail } : detail ? { roomBanner: detail } : {}),
+    }
 
     set((state) => {
       // Clear timeout for evicted toast

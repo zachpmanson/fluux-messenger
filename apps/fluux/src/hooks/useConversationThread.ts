@@ -10,7 +10,6 @@ import { messageRowId, messageRowRefFromRowId, readMessageRowId } from '@/compon
 import type { MessageComposerHandle } from '@/components/MessageComposer'
 import { findLastEditableMessage } from '@/utils/messageUtils'
 import { useExpandedMessagesStore } from '@/stores/expandedMessagesStore'
-import { reactionMentionStore } from '@/stores/reactionMentionStore'
 import { easterEggMentionStore } from '@/stores/easterEggMentionStore'
 
 type ThreadMessage = Message | RoomMessage
@@ -162,13 +161,6 @@ export function useConversationThread<M extends ThreadMessage>(source: Conversat
     onEnterPressed: (rowId: string) => useExpandedMessagesStore.getState().toggle(rowId),
   })
 
-  // Clear stale reaction mentions when leaving a conversation
-  useEffect(() => {
-    return () => {
-      if (id) reactionMentionStore.getState().clearConversation(id)
-    }
-  }, [id])
-
   // Auto-play a pending easter egg once when its conversation opens. The chip stays
   // (via EasterEggMentions) as a Replay control until dismissed.
   useEffect(() => {
@@ -231,7 +223,6 @@ export function useConversationThread<M extends ThreadMessage>(source: Conversat
     [viewportEvidenceKey, viewportGeneration],
   )
 
-  const handleSeeReaction = useCallback((messageId: string) => setTargetMessageId(messageId), [setTargetMessageId])
   const handleReplayEasterEgg = useCallback(
     (animation: string, senderName: string) => { if (id) triggerAnimation(id, animation, senderName) },
     [id, triggerAnimation],
@@ -314,7 +305,6 @@ export function useConversationThread<M extends ThreadMessage>(source: Conversat
         handleMouseMove(e, rowElement ? readMessageRowId(rowElement) : undefined)
       },
       onMouseLeave: handleMouseLeave,
-      onSeeReaction: handleSeeReaction,
       onReplayEasterEgg: handleReplayEasterEgg,
       jumpToDate: dateDialog && dateDialog.conversationId === id
         ? { kind, conversationId: id, initialDay: dateDialog.day, readLoaded: readAllMessages, gaps: historyGaps, archiveAvailable, windowAtLiveEdge, onRecenterToLatest: recenterAndScrollToLatest, onLand: setTargetMessageId, onClose: closeJumpToDate }

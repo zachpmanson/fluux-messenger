@@ -123,7 +123,7 @@ function GlobalEffects() {
   useSDKErrorToasts()
   useSavedRefusalToast()
 
-  // Notify received reactions via toast (inactive conversation) or in-flow mention (active, off-screen)
+  // Notify received reactions via floating toasts.
   useReactionNotifications()
 
   // Notify received easter eggs via toast (inactive conversation); active playback handled by the store binding

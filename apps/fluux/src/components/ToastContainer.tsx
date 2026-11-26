@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react'
 import { RoomAvatar } from '@/components/RoomAvatar'
-import { useToastStore, type ToastType } from '@/stores/toastStore'
+import { useToastStore, type Toast, type ToastType } from '@/stores/toastStore'
 
 const iconMap: Record<ToastType, typeof CheckCircle2> = {
   success: CheckCircle2,
@@ -52,11 +52,13 @@ export function ToastContainer() {
   const removeToast = useToastStore((s) => s.removeToast)
 
   const stackRef = useRef<HTMLDivElement>(null)
-  const hasToasts = toasts.length > 0
+  const topToasts = toasts.filter((toast) => toast.placement !== 'bottom-right')
+  const bottomToasts = toasts.filter((toast) => toast.placement === 'bottom-right')
+  const hasTopStack = topToasts.length > 0
 
   useLayoutEffect(() => {
     const stack = stackRef.current
-    if (!hasToasts || !stack) return
+    if (!hasTopStack || !stack) return
     let frame = 0
     let find: Element | null = null
     let lastBox: StackBox = { top: null, maxHeight: null }
@@ -91,20 +93,18 @@ export function ToastContainer() {
       stack.style.top = ''
       stack.style.maxHeight = ''
     }
-  }, [hasToasts])
+  }, [hasTopStack])
 
   // Arrival banners are announced politely; focus never moves.
   const announced = [...toasts].reverse().find((toast) => toast.onClick)?.message ?? ''
 
-  return createPortal(
-    <>
-    <div aria-live="polite" className="sr-only">{announced}</div>
-    {hasToasts && <div
-      ref={stackRef}
-      className="fixed top-[calc(env(safe-area-inset-top)+4.5rem)] end-4 z-[9999] flex flex-col gap-2 overflow-y-auto overscroll-contain pointer-events-none transition-none"
-      data-toast-stack
+  const renderStack = (stack: Toast[], position: string, ref?: RefObject<HTMLDivElement | null>, isTop = false) => stack.length > 0 && (
+    <div
+      ref={ref}
+      className={`fixed z-[9999] flex flex-col gap-2 pointer-events-none ${position}`}
+      data-toast-stack={isTop ? '' : undefined}
     >
-      {toasts.map((toast) => {
+      {stack.map((toast) => {
         const Icon = iconMap[toast.type]
         const colors = colorMap[toast.type]
         const hasAction = Boolean(toast.onClick)
@@ -114,7 +114,13 @@ export function ToastContainer() {
             role={hasAction ? 'button' : 'status'}
             tabIndex={hasAction ? 0 : undefined}
             onClick={hasAction ? () => { toast.onClick!(); removeToast(toast.id) } : undefined}
-            onKeyDown={hasAction ? (e) => { if (e.key === 'Enter' || e.key === ' ') { toast.onClick!(); removeToast(toast.id) } } : undefined}
+            onKeyDown={hasAction ? (e) => {
+              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault()
+                toast.onClick!()
+                removeToast(toast.id)
+              }
+            } : undefined}
             className={`pointer-events-auto flex items-center gap-3 px-4 py-3
                         bg-fluux-sidebar border border-fluux-border border-s-4
                         ${colors.border}
@@ -151,7 +157,14 @@ export function ToastContainer() {
           </div>
         )
       })}
-    </div>}
+    </div>
+  )
+
+  return createPortal(
+    <>
+      <div aria-live="polite" className="sr-only">{announced}</div>
+      {renderStack(topToasts, 'end-4 top-[calc(env(safe-area-inset-top)+4.5rem)] overflow-y-auto overscroll-contain transition-none', stackRef, true)}
+      {renderStack(bottomToasts, 'right-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)]')}
     </>,
     document.body
   )
