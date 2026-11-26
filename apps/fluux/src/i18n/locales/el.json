@@ -816,7 +816,7 @@
         "notificationDescription": "Οι ειδοποιήσεις επιφάνειας εργασίας σας ειδοποιούν για νέα μηνύματα όταν η εφαρμογή είναι στο παρασκήνιο.",
         "notificationDescriptionWeb": "Οι ειδοποιήσεις σας ειδοποιούν για νέα μηνύματα όταν η εφαρμογή είναι στο παρασκήνιο.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "Ενεργοποίηση",
         "openSystemNotificationSettings": "Άνοιγμα ρυθμίσεων ειδοποιήσεων συστήματος",
         "openSystemNotificationSettingsFailed": "Δεν ήταν δυνατό το άνοιγμα των ρυθμίσεων ειδοποιήσεων συστήματος. Ανοίξτε τις από τις ρυθμίσεις της επιφάνειας εργασίας σας.",

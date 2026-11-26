@@ -815,7 +815,7 @@
         "notificationDescription": "Työpöytäilmoitukset hälyttävät uusista viesteistä, kun sovellus on taustalla.",
         "notificationDescriptionWeb": "Ilmoitukset hälyttävät uusista viesteistä, kun sovellus on taustalla.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "Ota käyttöön",
         "openSystemNotificationSettings": "Avaa järjestelmän ilmoitusasetukset",
         "openSystemNotificationSettingsFailed": "Järjestelmän ilmoitusasetuksia ei voitu avata. Avaa ne työpöytäsi asetuksista.",
