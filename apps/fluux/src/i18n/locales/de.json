@@ -817,7 +817,7 @@
         "notificationDescription": "Desktop-Benachrichtigungen informieren Sie über neue Nachrichten, wenn die App im Hintergrund ist.",
         "notificationDescriptionWeb": "Benachrichtigungen informieren Sie über neue Nachrichten, wenn die App im Hintergrund ist.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "Aktivieren",
         "openSystemNotificationSettings": "Systemeinstellungen für Benachrichtigungen öffnen",
         "openSystemNotificationSettingsFailed": "Die Systemeinstellungen für Benachrichtigungen konnten nicht geöffnet werden. Bitte öffnen Sie sie über die Einstellungen Ihrer Arbeitsumgebung.",

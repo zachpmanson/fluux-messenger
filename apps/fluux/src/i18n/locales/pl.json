@@ -821,7 +821,7 @@
         "notificationDescription": "Powiadomienia pulpitu alertują o nowych wiadomościach, gdy aplikacja jest w tle.",
         "notificationDescriptionWeb": "Powiadomienia alertują o nowych wiadomościach, gdy aplikacja jest w tle.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "Włącz",
         "openSystemNotificationSettings": "Otwórz systemowe ustawienia powiadomień",
         "openSystemNotificationSettingsFailed": "Nie można otworzyć systemowych ustawień powiadomień. Otwórz je w ustawieniach swojego pulpitu.",
