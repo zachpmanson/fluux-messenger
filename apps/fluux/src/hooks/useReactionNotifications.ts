@@ -16,7 +16,7 @@ const REACTION_TOAST_DURATION_MS = 10_000
 
 /**
  * Shows a clickable toast for a live reaction to our own message. In the
- * active conversation, the preference applies and the latest message is quiet.
+ * active conversation, the open-chat preference applies.
  */
 export function useReactionNotifications(): void {
   const { client } = useXMPP()
@@ -89,18 +89,11 @@ export function useReactionNotifications(): void {
       // data-message-id) resolves only the client id, so normalize to it here.
       const canonicalMessageId = message.id
 
-      // "Last message" only applies while the conversation is active and the message
-      // is resident; a cache-recovered message is either non-active (→ toast) or
-      // older in the active conversation, never the last message.
-      const isLastMessage =
-        residentMessages && residentMessages.length > 0 ? residentMessages[residentMessages.length - 1].id === canonicalMessageId : false
-
       const reactorName = getLocalPart(reactorJid)
       const decision = decideReactionNotification(
         { conversationId, messageId: canonicalMessageId, reactorName, emojis, isLive },
         {
           activeConversationId: chatStore.getState().activeConversationId,
-          isLastMessage,
           isOwnOutgoing: true,
         },
       )
@@ -131,7 +124,6 @@ export function useReactionNotifications(): void {
       // resident window in RAM, so a reaction to an own message that has scrolled
       // out of the window isn't found there — fall back to the durable cache, same
       // as the 1:1 path.
-      const roomMessages = roomStore.getState().messages.get(roomJid) ?? []
       let message = state.getMessage(roomJid, messageId)
       if (!message) {
         message = (await getCachedRoomMessage(roomJid, messageId)) ?? (await getCachedRoomMessageByStanzaId(roomJid, messageId)) ?? undefined
@@ -143,13 +135,11 @@ export function useReactionNotifications(): void {
       const canonicalMessageId = message.id
 
       const isActive = roomStore.getState().activeRoomJid === roomJid
-      const isLastMessage = roomMessages.length > 0 ? roomMessages[roomMessages.length - 1].id === canonicalMessageId : false
 
       const decision = decideReactionNotification(
         { conversationId: roomJid, messageId: canonicalMessageId, reactorName: reactorNick, emojis, isLive },
         {
           activeConversationId: isActive ? roomJid : null,
-          isLastMessage,
           isOwnOutgoing: true,
         },
       )

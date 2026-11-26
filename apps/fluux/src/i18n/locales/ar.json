@@ -808,7 +808,7 @@
         "notificationDescription": "تنبهك إشعارات سطح المكتب بالرسائل الجديدة عندما يكون التطبيق في الخلفية.",
         "notificationDescriptionWeb": "تنبهك الإشعارات بالرسائل الجديدة عندما يكون التطبيق في الخلفية.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "تفعيل",
         "openSystemNotificationSettings": "فتح إعدادات إشعارات النظام",
         "openSystemNotificationSettingsFailed": "تعذّر فتح إعدادات إشعارات النظام. افتحها من إعدادات سطح المكتب لديك.",

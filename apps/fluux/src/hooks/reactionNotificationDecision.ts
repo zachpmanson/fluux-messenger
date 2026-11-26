@@ -8,7 +8,6 @@ export interface ReactionEvent {
 
 export interface ReactionContext {
   activeConversationId: string | null
-  isLastMessage: boolean
   isOwnOutgoing: boolean
 }
 
@@ -20,17 +19,11 @@ export type ReactionDecision = { kind: 'none' } | { kind: 'toast' } | { kind: 'a
  *
  * Rules:
  * - none  if !isLive (MAM replay), no emojis, or not our own outgoing message
- * - none  if the conversation is active AND the reacted message is the last one
- *         (the reaction badge in the message bubble is sufficient feedback)
- * - active-toast if the conversation is active AND the reacted message is NOT the last
- * - toast if the conversation is not active at all
+ * - active-toast if the conversation is open (honors the open-chat preference)
+ * - toast otherwise
  */
 export function decideReactionNotification(ev: ReactionEvent, ctx: ReactionContext): ReactionDecision {
   if (!ev.isLive || ev.emojis.length === 0 || !ctx.isOwnOutgoing) return { kind: 'none' }
 
-  if (ev.conversationId === ctx.activeConversationId) {
-    return ctx.isLastMessage ? { kind: 'none' } : { kind: 'active-toast' }
-  }
-
-  return { kind: 'toast' }
+  return { kind: ev.conversationId === ctx.activeConversationId ? 'active-toast' : 'toast' }
 }

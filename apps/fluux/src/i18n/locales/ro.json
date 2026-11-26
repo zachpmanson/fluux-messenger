@@ -804,7 +804,7 @@
         "notificationDescription": "Notificările desktop te alertează despre mesaje noi când aplicația este în fundal.",
         "notificationDescriptionWeb": "Notificările te alertează despre mesaje noi când aplicația este în fundal.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "Activează",
         "openSystemNotificationSettings": "Deschide setările de notificări ale sistemului",
         "openSystemNotificationSettingsFailed": "Setările de notificări ale sistemului nu au putut fi deschise. Deschideți-le din setările desktopului.",

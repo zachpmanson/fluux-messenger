@@ -804,7 +804,7 @@
         "notificationDescription": "Les notificacions d'escriptori t'avisen de missatges nous quan l'aplicació està en segon pla.",
         "notificationDescriptionWeb": "Les notificacions t'avisen de missatges nous quan l'aplicació està en segon pla.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "Activa",
         "openSystemNotificationSettings": "Obre la configuració de notificacions del sistema",
         "openSystemNotificationSettingsFailed": "No s'ha pogut obrir la configuració de notificacions del sistema. Obriu-la des de la configuració del vostre escriptori.",
