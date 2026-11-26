@@ -30,8 +30,7 @@ export function reactionPreviewText(message: ReactedMessage, t: TranslateFn): st
 }
 
 /**
- * Label for a reaction notification — the toast and the in-flow mention chip
- * share it so the two surfaces cannot drift apart.
+ * Label for a reaction toast.
  *
  * An empty or whitespace-only `preview` selects a quote-free key: a visually
  * blank quote is never a sensible thing to show.

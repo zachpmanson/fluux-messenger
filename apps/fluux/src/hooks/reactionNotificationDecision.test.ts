@@ -41,14 +41,14 @@ describe('decideReactionNotification', () => {
     ).toBe('toast')
   })
 
-  it('shows an in-flow mention when active and the target is not the last message', () => {
+  it('selects the preference-controlled toast when active and the target is not the last message', () => {
     expect(
       decideReactionNotification(ev(), {
         activeConversationId: 'c1',
         isLastMessage: false,
         isOwnOutgoing: true,
       }).kind,
-    ).toBe('mention')
+    ).toBe('active-toast')
   })
 
   it('shows nothing when active and the target IS the last message (badge suffices)', () => {

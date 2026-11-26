@@ -5,19 +5,16 @@ import { chatStore, roomStore, connectionStore, getBareJid, getLocalPart } from 
 import { findMessageById } from '@fluux/sdk'
 import { getMessage, getMessageByStanzaId } from '@fluux/sdk/cache'
 import { useToastStore } from '@/stores/toastStore'
-import { useReactionMentionStore } from '@/stores/reactionMentionStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { formatReactionNotification, reactionPreviewText } from '@/utils/reactionNotificationText'
 import { useNavigateToTarget } from './useNavigateToTarget'
 import { decideReactionNotification, type ReactionDecision } from './reactionNotificationDecision'
 
+const REACTION_TOAST_DURATION_MS = 10_000
+
 /**
- * Subscribes to reaction events and surfaces them as:
- * - A clickable toast (conversation not active) that navigates + scrolls to the message
- * - An in-flow mention chip (conversation active, message not last)
- * - Nothing (MAM replay, own reaction, not our message, or active + last message)
- *
- * Should be called once in GlobalEffects alongside other top-level effect hooks.
+ * Shows a clickable toast for a live reaction to our own message. In the
+ * active conversation, the preference applies and the latest message is quiet.
  */
 export function useReactionNotifications(): void {
   const { client } = useXMPP()
@@ -39,35 +36,22 @@ export function useReactionNotifications(): void {
       },
     ) => {
       if (decision.kind === 'none') return
+      if (decision.kind === 'active-toast' && !useSettingsStore.getState().showInChatReactionNotifications) return
 
       const label = formatReactionNotification(t, { name: m.reactorName, emoji: m.emoji, preview: m.preview })
-
-      if (decision.kind === 'toast') {
-        useToastStore.getState().addToast('info', label, 6000, () => {
-          // Navigate by message reference: navigateToConversation/navigateToRoom set the
-          // target's `targetMessageId` before activating, so the message list loads the
-          // history slice around it (getMessagesAround) and scrolls — even when the reacted
-          // message is far outside the loaded window. A DOM-query jump would silently no-op
-          // there (#923).
-          if (m.isRoom) {
-            navigateToRoom(m.conversationId, m.messageId)
-          } else {
-            navigateToConversation(m.conversationId, m.messageId)
-          }
-        })
-      } else {
-        // This preference affects only in-flow mention chips; toast notifications
-        // for inactive conversations are dispatched above regardless of the setting.
-        if (!useSettingsStore.getState().showInChatReactionNotifications) return
-        useReactionMentionStore.getState().addMention({
-          id: `${m.conversationId}:${m.messageId}`,
-          conversationId: m.conversationId,
-          messageId: m.messageId,
-          reactorName: m.reactorName,
-          emoji: m.emoji,
-          preview: m.preview,
-        })
-      }
+      useToastStore.getState().addToast('info', label, REACTION_TOAST_DURATION_MS, () => {
+        // Check what's open at click time. Scroll by message reference so this
+        // also works when the target is outside the loaded window (#923).
+        if (m.isRoom) {
+          const room = roomStore.getState()
+          if (room.activeRoomJid === m.conversationId) room.setTargetMessageId(m.messageId)
+          else navigateToRoom(m.conversationId, m.messageId)
+        } else {
+          const chat = chatStore.getState()
+          if (chat.activeConversationId === m.conversationId) chat.setTargetMessageId(m.messageId)
+          else navigateToConversation(m.conversationId, m.messageId)
+        }
+      }, 'bottom-right')
     }
 
     const unsubChat = client.subscribe('chat:reactions', async ({ conversationId, messageId, reactorJid, emojis, isLive }) => {
@@ -104,7 +88,7 @@ export function useReactionNotifications(): void {
 
       // "Last message" only applies while the conversation is active and the message
       // is resident; a cache-recovered message is either non-active (→ toast) or
-      // off-screen in the active conversation (→ mention), never the last message.
+      // older in the active conversation, never the last message.
       const isLastMessage =
         residentMessages && residentMessages.length > 0 ? residentMessages[residentMessages.length - 1].id === canonicalMessageId : false
 
@@ -155,7 +139,7 @@ export function useReactionNotifications(): void {
       // (same normalization as the 1:1 path above).
       const canonicalMessageId = message.id
 
-      const isActive = state.activeRoomJid === roomJid
+      const isActive = roomStore.getState().activeRoomJid === roomJid
       const isLastMessage = roomMessages.length > 0 ? roomMessages[roomMessages.length - 1].id === canonicalMessageId : false
 
       const decision = decideReactionNotification(
