@@ -61,9 +61,7 @@ import { getRoomJoinErrorMessage } from '@/utils/roomJoinError'
 import { auroraSenderColor, nickColorSeed } from '@/utils/senderColor'
 import { useViewportBottom } from '@/hooks/useViewportBottom'
 import { registerViewportScroller } from '@/utils/viewportScroller'
-import { ReactionMentions } from './conversation/ReactionMentions'
 import { messageRowId, messageRowRefFromRowId } from './conversation/messageRowIdentity'
-import { reactionMentionStore } from '@/stores/reactionMentionStore'
 import { EasterEggMentions } from './conversation/EasterEggMentions'
 import { easterEggMentionStore } from '@/stores/easterEggMentionStore'
 import { donateIOSConversation } from '@/platform/ios/shareSuggestions'
@@ -416,15 +414,6 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
     }
   }, [enterWhisperMode, addToast, t])
 
-  // Clear stale reaction mentions when leaving a room
-  useEffect(() => {
-    return () => {
-      if (activeRoom?.jid) {
-        reactionMentionStore.getState().clearConversation(activeRoom.jid)
-      }
-    }
-  }, [activeRoom?.jid])
-
   // Auto-play a pending easter egg once when its room opens. The chip stays
   // (via EasterEggMentions) as a Replay control until dismissed.
   useEffect(() => {
@@ -700,8 +689,6 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
           </div>
 
           <ConversationTail>
-            {/* Reaction mention pills — pinned above the composer */}
-            <ReactionMentions conversationId={activeRoom.jid} onSee={(id) => roomStore.getState().setTargetMessageId(id)} />
             <EasterEggMentions conversationId={activeRoom.jid} onReplay={(animation, senderName) => roomStore.getState().triggerAnimation(activeRoom.jid, animation, senderName)} />
 
             {/* Input - show composer if joined, join prompt if not */}
