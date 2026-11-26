@@ -112,9 +112,8 @@ cherry-pick so the rebuild stays reproducible.
   truncated roster status line. Likely wanted upstream.
 - **Floating reaction toasts** — `feat/in-chat-reaction-notifications`; replaces
   above-composer reaction notices with clickable bottom-right toasts that close
-  after 10 seconds. The existing preference controls toasts for older messages
-  in the open chat without affecting other chats. The latest message in the
-  open chat still shows just its reaction badge.
+  after 10 seconds, including for reactions to the latest message. The existing
+  preference controls toasts in the open chat without affecting other chats.
 - **Link underline in messages** — issue #17, now built. Folded into the
   Markdown branch (`feat/markdown`), which owns the message-body CSS block.
 
