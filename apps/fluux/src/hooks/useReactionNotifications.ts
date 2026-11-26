@@ -7,6 +7,7 @@ import { getMessage as getCachedMessage, getMessageByStanzaId as getCachedMessag
 import { getRoomMessage as getCachedRoomMessage, getRoomMessageByStanzaId as getCachedRoomMessageByStanzaId } from '@fluux/sdk/cache'
 import { useToastStore } from '@/stores/toastStore'
 import { useSettingsStore } from '@/stores/settingsStore'
+import { useMessageRequestPreviewStore } from '@/stores/messageRequestPreviewStore'
 import { formatReactionNotification, reactionPreviewText } from '@/utils/reactionNotificationText'
 import { useNavigateToTarget } from './useNavigateToTarget'
 import { decideReactionNotification, type ReactionDecision } from './reactionNotificationDecision'
@@ -41,8 +42,9 @@ export function useReactionNotifications(): void {
 
       const label = formatReactionNotification(t, { name: m.reactorName, emoji: m.emoji, preview: m.preview })
       useToastStore.getState().addToast('info', label, REACTION_TOAST_DURATION_MS, () => {
-        // Check what's open at click time. Scroll by message reference so this
-        // also works when the target is outside the loaded window (#923).
+        // A request preview can cover the chat without changing its active ID.
+        useMessageRequestPreviewStore.getState().setPreviewJid(null)
+        // Scroll by message reference, including outside the loaded window (#923).
         if (m.isRoom) {
           const room = roomStore.getState()
           if (room.activeRoomJid === m.conversationId) room.setTargetMessageId(m.messageId)

@@ -49,6 +49,10 @@ describe('ToastContainer', () => {
 
   it('floats a reaction bottom-right on mobile without shifting the standard top toast, then expires it', () => {
     const restore = setPlatformForTesting({ shell: 'mobile', os: 'ios' })
+    const viewport = Object.assign(new EventTarget(), {
+      scale: 1, height: window.innerHeight - 250, offsetTop: 20,
+    })
+    vi.stubGlobal('visualViewport', viewport)
     vi.useFakeTimers()
     try {
       useToastStore.getState().addToast('success', 'Standard toast', 0)
@@ -56,7 +60,13 @@ describe('ToastContainer', () => {
 
       render(<ToastContainer />)
       const reaction = screen.getByRole('button', { name: /Alice reacted/ })
-      expect(reaction.parentElement).toHaveClass('fixed', 'right-4', 'bottom-[calc(env(safe-area-inset-bottom)+1rem)]')
+      const stack = reaction.parentElement!
+      expect(stack).toHaveClass('fixed', 'right-4', 'bottom-[calc(var(--toast-viewport-inset,0px)+env(safe-area-inset-bottom)+4.5rem)]')
+      expect(stack.style.getPropertyValue('--toast-viewport-inset')).toBe('230px')
+      viewport.height = window.innerHeight
+      viewport.offsetTop = 0
+      viewport.dispatchEvent(new Event('resize'))
+      expect(stack.style.getPropertyValue('--toast-viewport-inset')).toBe('0px')
       expect(screen.getByRole('status').parentElement).toHaveClass('top-[calc(env(safe-area-inset-top)+1rem)]')
 
       act(() => vi.advanceTimersByTime(9_999))
@@ -66,6 +76,7 @@ describe('ToastContainer', () => {
       expect(screen.getByText('Standard toast')).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
+      vi.unstubAllGlobals()
       restore()
     }
   })
