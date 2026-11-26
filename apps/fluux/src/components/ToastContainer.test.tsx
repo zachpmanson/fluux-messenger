@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { act, render, screen, fireEvent } from '@testing-library/react'
+import { setPlatformForTesting } from '@/platform'
 import { ToastContainer } from './ToastContainer'
 import { useToastStore } from '@/stores/toastStore'
 
@@ -44,6 +45,46 @@ describe('ToastContainer', () => {
 
     render(<ToastContainer />)
     expect(screen.getByRole('status')).toBeInTheDocument()
+  })
+
+  it('floats a reaction bottom-right on mobile without shifting the standard top toast, then expires it', () => {
+    const restore = setPlatformForTesting({ shell: 'mobile', os: 'ios' })
+    vi.useFakeTimers()
+    try {
+      useToastStore.getState().addToast('success', 'Standard toast', 0)
+      useToastStore.getState().addToast('info', 'Alice reacted', 10_000, vi.fn(), 'bottom-right')
+
+      render(<ToastContainer />)
+      const reaction = screen.getByRole('button', { name: /Alice reacted/ })
+      expect(reaction.parentElement).toHaveClass('fixed', 'right-4', 'bottom-[calc(env(safe-area-inset-bottom)+1rem)]')
+      expect(screen.getByRole('status').parentElement).toHaveClass('top-[calc(env(safe-area-inset-top)+1rem)]')
+
+      act(() => vi.advanceTimersByTime(9_999))
+      expect(reaction).toBeInTheDocument()
+      act(() => vi.advanceTimersByTime(1))
+      expect(reaction).not.toBeInTheDocument()
+      expect(screen.getByText('Standard toast')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+      restore()
+    }
+  })
+
+  it('can open or dismiss an actionable toast without both actions firing', () => {
+    const open = vi.fn()
+    useToastStore.getState().addToast('info', 'Alice reacted', 0, open, 'bottom-right')
+    useToastStore.getState().addToast('info', 'Bob reacted', 0, open, 'bottom-right')
+    render(<ToastContainer />)
+
+    const [dismiss] = screen.getAllByRole('button', { name: 'Dismiss' })
+    fireEvent.keyDown(dismiss, { key: 'Enter' })
+    expect(open).not.toHaveBeenCalled()
+    fireEvent.click(dismiss)
+    expect(screen.queryByRole('button', { name: /Alice reacted/ })).not.toBeInTheDocument()
+
+    fireEvent.keyDown(screen.getByRole('button', { name: /Bob reacted/ }), { key: 'Enter' })
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: /Bob reacted/ })).not.toBeInTheDocument()
   })
 
   // FLM-145 review R7: arrival banners are announced politely, without moving focus.
