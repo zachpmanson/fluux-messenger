@@ -1011,7 +1011,7 @@
         "notificationDescription": "Obvestila na namizju vas opozorijo na nova sporočila, ko je aplikacija v ozadju.",
         "notificationDescriptionWeb": "Obvestila vas opozorijo na nova sporočila, ko je aplikacija v ozadju.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "Omogoči",
         "openSystemNotificationSettings": "Odpri sistemske nastavitve obvestil",
         "openSystemNotificationSettingsFailed": "Sistemskih nastavitev obvestil ni bilo mogoče odpreti. Odprite jih v nastavitvah svojega namizja.",

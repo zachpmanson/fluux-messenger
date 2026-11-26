@@ -1009,7 +1009,7 @@
         "notificationDescription": "Las notificaciones de escritorio te alertan de nuevos mensajes cuando la aplicación está en segundo plano.",
         "notificationDescriptionWeb": "Las notificaciones te alertan de nuevos mensajes cuando la aplicación está en segundo plano.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "Activar",
         "openSystemNotificationSettings": "Abrir los ajustes de notificaciones del sistema",
         "openSystemNotificationSettingsFailed": "No se han podido abrir los ajustes de notificaciones del sistema. Ábrelos desde los ajustes de tu escritorio.",

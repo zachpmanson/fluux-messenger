@@ -1005,7 +1005,7 @@
         "notificationDescription": "Az asztali értesítések figyelmeztetik az új üzenetekre, amikor az alkalmazás a háttérben fut.",
         "notificationDescriptionWeb": "Az értesítések figyelmeztetik az új üzenetekre, amikor az alkalmazás a háttérben fut.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "Engedélyezés",
         "openSystemNotificationSettings": "Rendszerértesítési beállítások megnyitása",
         "openSystemNotificationSettingsFailed": "A rendszerértesítési beállítások megnyitása nem sikerült. Nyissa meg őket az asztali környezet beállításaiban.",
