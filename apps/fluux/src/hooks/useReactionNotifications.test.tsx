@@ -191,7 +191,7 @@ describe('useReactionNotifications — chat reaction resolution', () => {
     expect(mockNavigateToConversation).toHaveBeenCalledWith(conv, 'm1')
   })
 
-  it('suppresses the notification when the reaction references the last message by stanza-id', async () => {
+  it('toasts a reaction to the newest message in the open DM even when referenced by stanza-id', async () => {
     const conv = 'peer@example.com'
     chatState.activeConversationId = conv
     chatState.messages.set(conv, [
@@ -202,7 +202,7 @@ describe('useReactionNotifications — chat reaction resolution', () => {
     renderHook(() => useReactionNotifications())
     await chatHandler()({ conversationId: conv, messageId: 'stanza-last', reactorJid: 'peer@example.com', emojis: ['🎉'], isLive: true })
 
-    expect(mockAddToast).not.toHaveBeenCalled()
+    expect(mockAddToast).toHaveBeenCalledWith('info', expect.stringContaining('my latest'), 10_000, expect.any(Function), 'bottom-right')
   })
 
   it('does nothing when the message cannot be found in RAM or the cache', async () => {
@@ -344,16 +344,23 @@ describe('useReactionNotifications — room reaction resolution', () => {
     expect(mockNavigateToRoom).not.toHaveBeenCalled()
   })
 
-  it('suppresses the notification when the room reaction references the last message by stanza-id', async () => {
+  it('toasts a reaction to the newest message in the open room unless the preference is off', async () => {
     roomState.activeRoomJid = ROOM
     const last = { id: 'r-last', stanzaId: 'stanza-r-last', nick: 'Me', body: 'my latest' }
     seedRoom(ROOM, [{ id: 'r1', nick: 'Alice' }, last])
     roomState.getMessage = vi.fn().mockReturnValue(last)
 
     renderHook(() => useReactionNotifications())
-    await roomHandler()({ roomJid: ROOM, messageId: 'stanza-r-last', reactorNick: 'Alice', emojis: ['🎉'], isLive: true })
+    const reaction = { roomJid: ROOM, messageId: 'stanza-r-last', reactorNick: 'Alice', emojis: ['🎉'], isLive: true }
+    await roomHandler()(reaction)
+    expect(mockAddToast).toHaveBeenCalledWith('info', expect.stringContaining('my latest'), 10_000, expect.any(Function), 'bottom-right')
+    const onClick = mockAddToast.mock.calls[0][3] as () => void
+    onClick()
+    expect(roomState.setTargetMessageId).toHaveBeenCalledWith('r-last')
 
-    expect(mockAddToast).not.toHaveBeenCalled()
+    mockSettings.showInChatReactionNotifications = false
+    await roomHandler()(reaction)
+    expect(mockAddToast).toHaveBeenCalledTimes(1)
   })
 
   it('ignores a reaction to another occupant\'s message', async () => {

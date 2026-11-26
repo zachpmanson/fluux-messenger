@@ -1011,7 +1011,7 @@
         "notificationDescription": "Obavijesti na radnoj površini upozoravaju vas na nove poruke kada je aplikacija u pozadini.",
         "notificationDescriptionWeb": "Obavijesti vas upozoravaju na nove poruke kada je aplikacija u pozadini.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "Omogući",
         "openSystemNotificationSettings": "Otvori postavke obavijesti sustava",
         "openSystemNotificationSettingsFailed": "Sustavske postavke obavijesti nije moguće otvoriti. Otvorite ih u postavkama svoje radne površine.",

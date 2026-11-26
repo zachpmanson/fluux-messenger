@@ -1013,7 +1013,7 @@
         "notificationDescription": "Сповіщення на робочому столі сповіщають про нові повідомлення, коли додаток у фоні.",
         "notificationDescriptionWeb": "Сповіщення повідомляють про нові повідомлення, коли додаток у фоні.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "Увімкнути",
         "openSystemNotificationSettings": "Відкрити системні налаштування сповіщень",
         "openSystemNotificationSettingsFailed": "Не вдалося відкрити системні налаштування сповіщень. Відкрийте їх у налаштуваннях робочого столу.",

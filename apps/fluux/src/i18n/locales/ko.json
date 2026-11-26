@@ -1309,7 +1309,7 @@
         "notificationDescription": "데스크톱 알림은 앱이 백그라운드에 있을 때 새 메시지를 알려줍니다.",
         "notificationDescriptionWeb": "알림은 앱이 백그라운드에 있을 때 새 메시지를 알려줍니다.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "활성화",
         "openSystemNotificationSettings": "시스템 알림 설정 열기",
         "openSystemNotificationSettingsFailed": "시스템 알림 설정을 열 수 없습니다. 데스크톱 설정에서 여세요.",

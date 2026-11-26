@@ -1013,7 +1013,7 @@
         "notificationDescription": "Апавяшчэнні на працоўным стале паведамляюць пра новыя паведамленні, калі дадатак у фоне.",
         "notificationDescriptionWeb": "Апавяшчэнні паведамляюць пра новыя паведамленні, калі дадатак у фоне.",
         "inChatReactionNotifications": "Show reaction toasts in the open chat",
-        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to an older message of yours in the open chat. Reactions in other chats still show toasts.",
+        "inChatReactionNotificationsDescription": "Show a floating toast when someone reacts to one of your messages in the open chat. Reactions in other chats still show toasts.",
         "requestPermission": "Уключыць",
         "openSystemNotificationSettings": "Адкрыць сістэмныя налады апавяшчэнняў",
         "openSystemNotificationSettingsFailed": "Не ўдалося адкрыць сістэмныя налады апавяшчэнняў. Адкрыйце іх у наладах працоўнага стала.",

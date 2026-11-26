@@ -15,7 +15,6 @@ describe('decideReactionNotification', () => {
     expect(
       decideReactionNotification(ev({ isLive: false }), {
         activeConversationId: 'c1',
-        isLastMessage: false,
         isOwnOutgoing: true,
       }).kind,
     ).toBe('none')
@@ -25,7 +24,6 @@ describe('decideReactionNotification', () => {
     expect(
       decideReactionNotification(ev(), {
         activeConversationId: null,
-        isLastMessage: false,
         isOwnOutgoing: false,
       }).kind,
     ).toBe('none')
@@ -35,37 +33,24 @@ describe('decideReactionNotification', () => {
     expect(
       decideReactionNotification(ev(), {
         activeConversationId: 'other',
-        isLastMessage: false,
         isOwnOutgoing: true,
       }).kind,
     ).toBe('toast')
   })
 
-  it('selects the preference-controlled toast when active and the target is not the last message', () => {
+  it('selects the preference-controlled toast when the chat is open', () => {
     expect(
       decideReactionNotification(ev(), {
         activeConversationId: 'c1',
-        isLastMessage: false,
         isOwnOutgoing: true,
       }).kind,
     ).toBe('active-toast')
-  })
-
-  it('shows nothing when active and the target IS the last message (badge suffices)', () => {
-    expect(
-      decideReactionNotification(ev(), {
-        activeConversationId: 'c1',
-        isLastMessage: true,
-        isOwnOutgoing: true,
-      }).kind,
-    ).toBe('none')
   })
 
   it('ignores reactions with no emojis', () => {
     expect(
       decideReactionNotification(ev({ emojis: [] }), {
         activeConversationId: 'other',
-        isLastMessage: false,
         isOwnOutgoing: true,
       }).kind,
     ).toBe('none')
@@ -75,7 +60,6 @@ describe('decideReactionNotification', () => {
     expect(
       decideReactionNotification(ev(), {
         activeConversationId: null,
-        isLastMessage: false,
         isOwnOutgoing: true,
       }).kind,
     ).toBe('toast')
