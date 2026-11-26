@@ -30,7 +30,7 @@ for upstream:
 | `feat/css-adjustments` | CSS adjustments |
 | `feat/header-presence` | Presence status in the chat header |
 | `feat/hover-independent-row-highlight` | Independent row hover highlight |
-| `feat/in-chat-reaction-notifications` | Toggle in-chat reaction notices while retaining toast notifications |
+| `feat/in-chat-reaction-notifications` | Floating bottom-right reaction toasts with a 10-second timeout and an open-chat toggle |
 | `feat/markdown` | Markdown tables, links, nested lists and link styling |
 | `feat/new-message-modal-height` | New-message modal height |
 | `feat/notification-audio-release` | Notification audio behavior |
@@ -110,9 +110,11 @@ cherry-pick so the rebuild stays reproducible.
 - **Composer 50vh grow** — issue #18, now built. Likes a PR feature.
 - **Status-message tooltip** — issue #19, now built. Native tooltip on the
   truncated roster status line. Likely wanted upstream.
-- **In-chat reaction-notification setting** — `feat/in-chat-reaction-notifications`;
-  hides the bottom-of-chat reaction notices while keeping toast notifications.
-  Likely wanted upstream.
+- **Floating reaction toasts** — `feat/in-chat-reaction-notifications`; replaces
+  above-composer reaction notices with clickable bottom-right toasts that close
+  after 10 seconds. The existing preference controls toasts for older messages
+  in the open chat without affecting other chats. The latest message in the
+  open chat still shows just its reaction badge.
 - **Link underline in messages** — issue #17, now built. Folded into the
   Markdown branch (`feat/markdown`), which owns the message-body CSS block.
 
