@@ -10,12 +10,13 @@
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = import nixpkgs { inherit system; };
+        pnpm = pkgs.pnpm_10;
+        package = builtins.fromJSON (builtins.readFile ./package.json);
       in
+      assert package.packageManager == "pnpm@${pnpm.version}";
       {
         devShells.default = pkgs.mkShell {
-          packages = [
-            pkgs.nodejs_24
-          ];
+          packages = [ pkgs.nodejs_24 pnpm ];
         };
 
         # The built static web bundle, served same-origin by caddy on naboo
@@ -23,25 +24,29 @@
         # here — the Tauri desktop builds would drag in rustPlatform + a
         # cargoHash + webkitgtk, and naboo only needs the static site.
         #
-        # buildNpmPackage isn't platform-specific, so `nix build .#fluux`
-        # sanity-checks this on a Mac without a Linux builder.
         packages.default = self.packages.${system}.fluux;
-        packages.fluux = pkgs.buildNpmPackage {
+        packages.fluux = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
           pname = "fluux";
-          version = "0.18.1";
+          inherit (package) version;
           src = ./.;
 
-          # Regenerate after any package-lock.json change with:
-          #   nix run nixpkgs#prefetch-npm-deps -- package-lock.json
-          npmDepsHash = "sha256-DFaEYgb/IKU27XoOJo099IEho/vw8DZYFEasdK2S16E=";
+          nativeBuildInputs = [ pkgs.nodejs_24 pnpm pkgs.pnpmConfigHook ];
+          pnpmDeps = pkgs.fetchPnpmDeps {
+            inherit (finalAttrs) pname src;
+            inherit pnpm;
+            fetcherVersion = 3;
+            # See FORK.md for the lock and hash refresh procedure.
+            hash = "sha256-AYk7co/WV0wTfwF4kuY8CjgIysvYYM+M+Fr/Ast9Qt0=";
+          };
 
-          nodejs = pkgs.nodejs_24;
-
-          # npm workspaces monorepo: the root `build` script runs
-          # `build -w @fluux/sdk` then `build -w @xmpp/fluux` (tsc && vite
-          # build), so npm ci at the root wires up both workspaces and this
-          # single script produces apps/fluux/dist.
-          npmBuildScript = "build";
+          buildPhase = ''
+            runHook preBuild
+            # pnpmConfigHook installs offline and skips install scripts.
+            pnpm rebuild esbuild
+            pnpm run postinstall
+            pnpm run build
+            runHook postBuild
+          '';
 
           installPhase = ''
             runHook preInstall
@@ -49,6 +54,6 @@
             cp -r apps/fluux/dist $out/dist
             runHook postInstall
           '';
-        };
+        });
       });
 }

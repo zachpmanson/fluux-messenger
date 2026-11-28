@@ -135,16 +135,37 @@ make naboo-deploy
 conflict in `messageStyles.tsx` recurs on every rebase, and rerere replays your
 resolution after the first time. `sync-upstream.sh` sets it for you.
 
-### The recurring chore
+### Fork dependency tooling
 
-Every upstream `package-lock.json` change invalidates `npmDepsHash` in
-`flake.nix`. Regenerate with:
+The fork uses pinned pnpm (`nix develop` or `corepack pnpm`). Keep the upstream
+npm lock, workspace declarations and scripts so upstream CI and release tooling
+can still use npm. pnpm installs a hoisted tree for those existing scripts and
+transitive imports. Use a clean worktree when switching package managers:
 
 ```sh
-nix run nixpkgs#prefetch-npm-deps -- package-lock.json
+pnpm install --frozen-lockfile
+pnpm run build:sdk
+pnpm run typecheck
+pnpm test
+nix build --no-link .#fluux
 ```
 
-`sync-upstream.sh` detects a moved lockfile and tells you when this is needed.
+`sync-upstream.sh` imports the npm lock on `nix` after upstream dependency
+changes and again on the assembled `master` if carried changes alter the inputs
+(e.g. Markdown). For a manual rebuild, do the same with `pnpm import` and commit
+the resulting `pnpm-lock.yaml`. Keep the pnpm overrides and script allowlist in
+`pnpm-workspace.yaml` aligned with the npm manifest; check the explicit
+`react-scan` transitive pins against `package-lock.json` (`pnpm import` can
+otherwise resolve `latest` away from npm's versions).
+
+Check the offline web package on the composed tree. If the fetched dependencies
+changed, set the `pnpmDeps.hash` in `flake.nix` to `""`, then run
+`nix build --no-link .#fluux.pnpmDeps` and use the reported `got:` hash. Verify
+`nix build --no-link .#fluux` with the real hash. Carry the hash on `nix` when the
+base and composed trees use the same dependency store. If a feature changes
+that store, record its hash alongside the generated lock on the composed tree
+and repeat this check on the next rebuild; do not add feature dependencies to
+`nix` just to obtain the composed hash.
 
 ### Conflict-prone spots
 
@@ -174,10 +195,8 @@ Lessons from a fresh-features pass on master that caught more than expected:
 4. **Work in throwaway worktrees.** The shared checkout may be another agent's
    working tree; move branch refs and stage cherry-picks from a worktree, never
    there.
-5. **Regenerate `npmDepsHash` from the real committed `package-lock.json`** —
-   running `prefetch-npm-deps` on a reserialized copy yields a different hash
-   (key order/formatting). The `/tmp` test gave `bFZeu…`; the actual file gave
-   `5uWT…`. Hash what's committed.
+5. **Verify `pnpmDeps.hash` with the lock that will ship** — test the rebuilt
+   master, not just the `nix` branch (see the hash refresh above).
 6. **Fetch before `--force-with-lease` and don't clobber the owner's push.**
    If the remote master moved mid-task, rebase onto it rather than force over
    it — the owner may have made an intentional direct commit.

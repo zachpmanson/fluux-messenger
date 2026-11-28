@@ -26,6 +26,22 @@ fi
 STARTING_BRANCH=$(git rev-parse --abbrev-ref HEAD)
 LOCKFILE_BEFORE=$(git rev-parse main:package-lock.json)
 
+# Read the fork pin even if sync was started from main or a feature branch.
+EXPECTED_PNPM=$(git show nix:package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).packageManager')
+if [ "pnpm@$(pnpm --version)" != "$EXPECTED_PNPM" ]; then
+  echo "sync-upstream: expected $EXPECTED_PNPM; enter the fork's nix develop shell first." >&2
+  exit 1
+fi
+
+refresh_pnpm_lock() {
+  echo "==> Importing package-lock.json with $EXPECTED_PNPM"
+  pnpm import
+  if ! git diff --quiet -- pnpm-lock.yaml; then
+    git commit -m 'chore(fork): refresh pnpm lock from npm resolutions' -- pnpm-lock.yaml
+    echo "    Check the Nix pnpmDeps hash for this lock before shipping (see FORK.md)."
+  fi
+}
+
 echo "==> Fetching upstream"
 git fetch upstream
 
@@ -37,6 +53,7 @@ if [ "$BEFORE" = "$AFTER" ]; then
   echo "==> Already current at $AFTER; nothing to rebase."
   exit 0
 fi
+LOCKFILE_AFTER=$(git rev-parse main:package-lock.json)
 echo "==> main: $BEFORE -> $AFTER"
 git --no-pager log --oneline "$BEFORE..$AFTER" | head -20
 
@@ -55,6 +72,9 @@ for branch in "${CARRIED[@]}"; do
     echo "    git rebase --continue && ./scripts/sync-upstream.sh" >&2
     echo "  or abandon with: git rebase --abort" >&2
     exit 1
+  fi
+  if [ "$branch" = nix ] && [ "$LOCKFILE_BEFORE" != "$LOCKFILE_AFTER" ]; then
+    refresh_pnpm_lock
   fi
 done
 
@@ -98,33 +118,33 @@ for ref in "${POST_REBUILD_CHERRY_PICKS[@]}"; do
   fi
 done
 
-if [ "$(git rev-parse main:package-lock.json)" != "$LOCKFILE_BEFORE" ]; then
-  echo
-  echo "==> package-lock.json moved upstream — npmDepsHash in flake.nix is stale."
-  echo "    Regenerate it on the nix branch with:"
-  echo "      nix run nixpkgs#prefetch-npm-deps -- package-lock.json"
+# Carried features can change the npm lock too (e.g. Markdown's dependency).
+if ! git diff --quiet nix HEAD -- package-lock.json pnpm-workspace.yaml; then
+  refresh_pnpm_lock
 fi
 
-echo "==> npm ci"
-npm ci --silent
+echo "==> Frozen pnpm install (use a clean worktree, not an existing npm install)"
+pnpm install --frozen-lockfile
 
 echo "==> Build SDK"
-npm run build:sdk
+pnpm run build:sdk
 
-echo "==> SDK Node smoke tests"
-npm run test:node --workspace=@fluux/sdk
+echo "==> SDK Node smoke tests and shared-store patch guard"
+pnpm --filter @fluux/sdk run test:node
+node --test scripts/prepare-xmpp-sasl-patch.test.mjs
 
 echo "==> Tests"
-npm run test
+pnpm test
 
 echo "==> Typecheck"
-npm run typecheck
+pnpm run typecheck
 
 git checkout --quiet "$STARTING_BRANCH"
 
 cat <<'EOF'
 
-==> Clean. To ship it:
+==> Tests passed. Before shipping, verify the web bundle with `nix build .#fluux`
+    on rebuilt master and refresh the pnpmDeps hash if needed (see FORK.md).
 
     git push --force-with-lease origin main nix master
     for b in $(git for-each-ref --format='%(refname:short)' 'refs/heads/feat/*'); do

@@ -1,0 +1,24 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Keep the upstream npm workspace scripts, transitive imports and patch-package
+# postinstall working against a compatible node_modules layout.
+nodeLinker: hoisted
+linkWorkspacePackages: true
+packageManagerStrictVersion: true
+
+# Match the root npm manifest's overrides and dependency build allowlist.
+overrides:
+  react: ^19.3.1
+  react-dom: ^19.3.1
+  zod-validation-error: 4.0.2
+  esbuild: ^0.28.2
+  eslint-plugin-react>eslint: ^10.0.0
+  # pnpm import does not preserve npm's resolutions for `latest` tags.
+  react-scan>react-doctor: 0.9.18
+  react-scan>react-grab: 0.2.0
+
+onlyBuiltDependencies:
+  - esbuild@0.28.2
+  - fsevents@2.3.3
