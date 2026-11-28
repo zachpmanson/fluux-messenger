@@ -93,6 +93,7 @@
     "test:platform-policy": "node --test scripts/platform-qualification.test.mjs"
   },
   "devDependencies": {
+    "@fluux/sdk": "*",
     "@iarna/toml": "^2.2.5",
     "@playwright/test": "^1.58.2",
     "@types/ws": "^8.18.2",

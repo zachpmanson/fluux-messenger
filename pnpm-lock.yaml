@@ -21,6 +21,9 @@ importers:
         specifier: ^2.4.7
         version: 2.6.3
     devDependencies:
+      '@fluux/sdk':
+        specifier: '*'
+        version: link:packages/fluux-sdk
       '@iarna/toml':
         specifier: ^2.2.5
         version: 2.2.5
