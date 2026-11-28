@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react'
 import { RoomAvatar } from '@/components/RoomAvatar'
-import { platform } from '@/platform'
 import { useToastStore, type Toast, type ToastType } from '@/stores/toastStore'
 
 const iconMap: Record<ToastType, typeof CheckCircle2> = {
@@ -53,7 +52,6 @@ export function ToastContainer() {
   const removeToast = useToastStore((s) => s.removeToast)
 
   const stackRef = useRef<HTMLDivElement>(null)
-  const phone = platform().shell === 'mobile'
   const topToasts = toasts.filter((toast) => toast.placement !== 'bottom-right')
   const bottomToasts = toasts.filter((toast) => toast.placement === 'bottom-right')
   const hasTopStack = topToasts.length > 0
@@ -101,27 +99,50 @@ export function ToastContainer() {
   const announced = [...toasts].reverse().find((toast) => toast.onClick)?.message ?? ''
 
   const bottomStackRef = useRef<HTMLDivElement>(null)
-  const hasBottomStack = bottomToasts.length > 0
+  const hasReaction = bottomToasts.length > 0
   useLayoutEffect(() => {
     const stack = bottomStackRef.current
+    if (!hasReaction || !stack) return
     const viewport = window.visualViewport
-    if (!phone || !hasBottomStack || !stack || !viewport) return
-    // The body portal isn't moved with #root on iOS. Keep it above the keyboard.
+    const root = document.getElementById('root') ?? document.body
+    let composer: HTMLElement | null = null
+    let frame = 0
     const update = () => {
-      const keyboardInset = viewport.scale === 1 ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0
-      stack.style.setProperty('--toast-viewport-inset', `${keyboardInset}px`)
+      frame = 0
+      const keyboard = viewport?.scale === 1 ? window.innerHeight - viewport.height - viewport.offsetTop : 0
+      const nextComposer = root.querySelector<HTMLElement>('.composer-form')
+      if (composer !== nextComposer) {
+        if (composer) resize?.unobserve(composer)
+        composer = nextComposer
+        if (composer) resize?.observe(composer)
+      }
+      const rect = composer?.getBoundingClientRect()
+      const inset = rect?.height && rect.bottom > 0 && rect.top < window.innerHeight ? window.innerHeight - rect.top : 0
+      stack.style.setProperty('--toast-viewport-inset', `${Math.max(0, keyboard)}px`)
+      stack.style.setProperty('--toast-composer-inset', `${inset}px`)
     }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    // The body portal doesn't move with the on-screen keyboard or the composer.
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
+    const remount = new MutationObserver(schedule)
+    remount.observe(root, { childList: true, subtree: true })
     update()
-    viewport.addEventListener('resize', update)
-    viewport.addEventListener('scroll', update)
-    window.addEventListener('resize', update)
+    viewport?.addEventListener('resize', schedule)
+    viewport?.addEventListener('scroll', schedule)
+    window.addEventListener('resize', schedule)
     return () => {
-      viewport.removeEventListener('resize', update)
-      viewport.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
+      cancelAnimationFrame(frame)
+      resize?.disconnect()
+      remount.disconnect()
+      viewport?.removeEventListener('resize', schedule)
+      viewport?.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
       stack.style.removeProperty('--toast-viewport-inset')
+      stack.style.removeProperty('--toast-composer-inset')
     }
-  }, [phone, hasBottomStack])
+  }, [hasReaction])
 
   const renderStack = (stack: Toast[], position: string, ref?: RefObject<HTMLDivElement | null>, isTop = false) => stack.length > 0 && (
     <div
@@ -189,10 +210,7 @@ export function ToastContainer() {
     <>
       <div aria-live="polite" className="sr-only">{announced}</div>
       {renderStack(topToasts, 'end-4 top-[calc(env(safe-area-inset-top)+4.5rem)] overflow-y-auto overscroll-contain transition-none', stackRef, true)}
-      {renderStack(bottomToasts, phone
-        // Leave the composer Send button reachable on narrow screens.
-        ? 'right-4 bottom-[calc(var(--toast-viewport-inset,0px)+env(safe-area-inset-bottom)+4.5rem)]'
-        : 'right-4 bottom-[calc(env(safe-area-inset-bottom)+1rem)]', bottomStackRef)}
+      {renderStack(bottomToasts, 'right-4 bottom-[calc(max(var(--toast-composer-inset,0px),var(--toast-viewport-inset,0px)+env(safe-area-inset-bottom))+1rem)]', bottomStackRef)}
     </>,
     document.body
   )

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook } from '@testing-library/react'
-import { useReactionNotifications } from './useReactionNotifications'
+import { useReactionNotifications as useRealReactionNotifications } from './useReactionNotifications'
 import { useMessageRequestPreviewStore } from '@/stores/messageRequestPreviewStore'
 
 // --- SDK surface -----------------------------------------------------------
@@ -68,6 +68,8 @@ vi.mock('@/stores/settingsStore', () => ({
   useSettingsStore: { getState: () => mockSettings },
 }))
 
+const revealRoom = vi.fn()
+const useReactionNotifications = () => useRealReactionNotifications(revealRoom)
 const mockNavigateToConversation = vi.fn()
 const mockNavigateToRoom = vi.fn()
 vi.mock('./useNavigateToTarget', () => ({
@@ -356,6 +358,7 @@ describe('useReactionNotifications — room reaction resolution', () => {
     expect(mockAddToast).toHaveBeenCalledWith('info', expect.stringContaining('my latest'), 10_000, expect.any(Function), 'bottom-right')
     const onClick = mockAddToast.mock.calls[0][3] as () => void
     onClick()
+    expect(revealRoom).toHaveBeenCalledOnce()
     expect(roomState.setTargetMessageId).toHaveBeenCalledWith('r-last')
 
     mockSettings.showInChatReactionNotifications = false
