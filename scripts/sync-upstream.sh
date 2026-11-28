@@ -15,6 +15,17 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+rebuild=false
+case "$#:${1-}" in
+  0:) ;;
+  1:--rebuild) rebuild=true ;;
+  *) echo "usage: $0 [--rebuild]" >&2; exit 2 ;;
+esac
+if [[ -v ESBUILD_BINARY_PATH ]]; then
+  echo 'sync-upstream: unset ESBUILD_BINARY_PATH before installing into the shared store.' >&2
+  exit 1
+fi
+
 # The same conflicts recur on every rebase; remember their resolutions.
 git config rerere.enabled true
 
@@ -49,13 +60,13 @@ BEFORE=$(git rev-parse --short main)
 git branch -f main upstream/main
 AFTER=$(git rev-parse --short main)
 
-if [ "$BEFORE" = "$AFTER" ]; then
-  echo "==> Already current at $AFTER; nothing to rebase."
+if [ "$BEFORE" = "$AFTER" ] && ! "$rebuild"; then
+  echo "==> Already current at $AFTER; pass --rebuild to restack the fork."
   exit 0
 fi
 LOCKFILE_AFTER=$(git rev-parse main:package-lock.json)
 echo "==> main: $BEFORE -> $AFTER"
-git --no-pager log --oneline "$BEFORE..$AFTER" | head -20
+git --no-pager log -20 --oneline "$BEFORE..$AFTER"
 
 # Every branch this fork carries, in the order master should stack them.
 CARRIED=(nix)
@@ -69,11 +80,11 @@ for branch in "${CARRIED[@]}"; do
   if ! git rebase main; then
     echo >&2
     echo "sync-upstream: $branch hit a conflict. Resolve it, then:" >&2
-    echo "    git rebase --continue && ./scripts/sync-upstream.sh" >&2
+    echo "    git rebase --continue && ./scripts/sync-upstream.sh --rebuild" >&2
     echo "  or abandon with: git rebase --abort" >&2
     exit 1
   fi
-  if [ "$branch" = nix ] && [ "$LOCKFILE_BEFORE" != "$LOCKFILE_AFTER" ]; then
+  if [ "$branch" = nix ] && { "$rebuild" || [ "$LOCKFILE_BEFORE" != "$LOCKFILE_AFTER" ]; }; then
     refresh_pnpm_lock
   fi
 done

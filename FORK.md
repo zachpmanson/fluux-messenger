@@ -133,14 +133,21 @@ make naboo-deploy
 
 `git config rerere.enabled true` is worth setting in this checkout — the same
 conflict in `messageStyles.tsx` recurs on every rebase, and rerere replays your
-resolution after the first time. `sync-upstream.sh` sets it for you.
+resolution after the first time. `sync-upstream.sh` sets it for you. Use
+`./scripts/sync-upstream.sh --rebuild` after completing an interrupted rebase
+or when restacking changes without a new upstream commit.
 
 ### Fork dependency tooling
 
 The fork uses pinned pnpm (`nix develop` or `corepack pnpm`). Keep the upstream
 npm lock, workspace declarations and scripts so upstream CI and release tooling
 can still use npm. pnpm installs a hoisted tree for those existing scripts and
-transitive imports. Use a clean worktree when switching package managers:
+transitive imports. Use a clean worktree when switching package managers.
+Leave `ESBUILD_BINARY_PATH` unset: with an override, esbuild’s installer can
+write through a hardlink into the shared store. For upstream tooling that
+invokes npm internally, use `npm run test:local`,
+`npm run test:package --workspace=@fluux/sdk`, and `npm run test:ios-install`
+from the pnpm-installed checkout.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -180,10 +187,9 @@ and repeat this check on the next rebuild; do not add feature dependencies to
 
 Lessons from a fresh-features pass on master that caught more than expected:
 
-1. **The sync exits early when upstream hasn't moved.** `sync-upstream.sh`
-   fast-forwards `main` and bails if there's nothing new — which silently skips
-   the rebuild even when the *carried set* changed. Check `ls-remote upstream`
-   against local `main` first; if unchanged, force the rebuild explicitly.
+1. **The default sync exits early when upstream hasn't moved.** Use
+   `--rebuild` if the carried set changed or if a previous attempt moved `main`
+   before stopping at a conflict.
 2. **New features don't restack atomically onto fresh master.** Rebuilding
    master by cherry-picking each `feat/*` individually re-conflicts on
    `messageStyles.tsx` and the locale files *whenever the feature set changed*
