@@ -10,7 +10,7 @@
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = import nixpkgs { inherit system; };
-        pnpm = pkgs.pnpm_10;
+        pnpm = pkgs.pnpm_11;
         package = builtins.fromJSON (builtins.readFile ./package.json);
       in
       assert package.packageManager == "pnpm@${pnpm.version}";
@@ -34,9 +34,26 @@
           pnpmDeps = pkgs.fetchPnpmDeps {
             inherit (finalAttrs) pname src;
             inherit pnpm;
-            fetcherVersion = 3;
+            # Archive the normalized v11 SQLite dump, not the raw database
+            # or derived virtual-store contents.
+            fetcherVersion = 5;
+            # Discard disposable fetch outputs before compressing the store.
+            # pnpmConfigHook installs a fresh hoisted tree from the archive.
+            prePnpmInstall = ''
+              export pnpm_config_cache_dir="$(mktemp -d)"
+            '';
+            postInstall = ''
+              rm -rf "$pnpm_config_cache_dir" node_modules \
+                apps/fluux/node_modules packages/fluux-sdk/node_modules
+            '';
+            # Release the unpacked v5 store before Nix registers the archive.
+            # The fetcher makes its directories read-only during normalization.
+            postFixup = ''
+              find "$storePath" -type d -exec chmod u+w {} +
+              rm -rf "$storePath"
+            '';
             # See FORK.md for the lock and hash refresh procedure.
-            hash = "sha256-AYk7co/WV0wTfwF4kuY8CjgIysvYYM+M+Fr/Ast9Qt0=";
+            hash = "sha256-Fzw9Dei4+Eac9aVP/LUKpEsIxasTDfTIANyj8dSHKj0=";
           };
 
           buildPhase = ''

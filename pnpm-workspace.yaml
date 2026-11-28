@@ -6,7 +6,7 @@ packages:
 # postinstall working against a compatible node_modules layout.
 nodeLinker: hoisted
 linkWorkspacePackages: true
-packageManagerStrictVersion: true
+pmOnFail: error
 
 # Match the root npm manifest's overrides and dependency build allowlist.
 overrides:
@@ -19,6 +19,6 @@ overrides:
   react-scan>react-doctor: 0.9.18
   react-scan>react-grab: 0.2.0
 
-onlyBuiltDependencies:
-  - esbuild@0.28.2
-  - fsevents@2.3.3
+allowBuilds:
+  esbuild@0.28.2: true
+  fsevents@2.3.3: true

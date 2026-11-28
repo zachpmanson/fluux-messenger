@@ -139,10 +139,11 @@ or when restacking changes without a new upstream commit.
 
 ### Fork dependency tooling
 
-The fork uses pinned pnpm (`nix develop` or `corepack pnpm`). Keep the upstream
-npm lock, workspace declarations and scripts so upstream CI and release tooling
-can still use npm. pnpm installs a hoisted tree for those existing scripts and
-transitive imports. Use a clean worktree when switching package managers.
+The fork uses pnpm 11.27.0 with Node 24 (`nix develop`, or `corepack pnpm`
+with Node 24). Keep the upstream npm lock, workspace declarations and scripts
+so upstream CI and release tooling can still use npm. pnpm installs a hoisted
+tree for those existing scripts and transitive imports. Use a clean worktree
+when switching package managers.
 Leave `ESBUILD_BINARY_PATH` unset: with an override, esbuild’s installer can
 write through a hardlink into the shared store. For upstream tooling that
 invokes npm internally, use `npm run test:local`,
@@ -165,14 +166,28 @@ the resulting `pnpm-lock.yaml`. Keep the pnpm overrides and script allowlist in
 `react-scan` transitive pins against `package-lock.json` (`pnpm import` can
 otherwise resolve `latest` away from npm's versions).
 
-Check the offline web package on the composed tree. If the fetched dependencies
-changed, set the `pnpmDeps.hash` in `flake.nix` to `""`, then run
-`nix build --no-link .#fluux.pnpmDeps` and use the reported `got:` hash. Verify
-`nix build --no-link .#fluux` with the real hash. Carry the hash on `nix` when the
-base and composed trees use the same dependency store. If a feature changes
-that store, record its hash alongside the generated lock on the composed tree
-and repeat this check on the next rebuild; do not add feature dependencies to
-`nix` just to obtain the composed hash.
+Naboo makes this flake follow its own nixpkgs. The standalone lock was aligned
+with that pin for pnpm 11.27.0 and fetcher format 5. The fetcher archives the
+normalized SQLite SQL dump, not pnpm's raw database or virtual store;
+`pnpmConfigHook` reconstructs the database and installs offline. No legacy
+fetch Node pin or insecure-package exception is needed.
+
+Check the offline web package on the composed tree with Naboo's exact pin:
+
+```sh
+host_nixpkgs=$(jq -r '.nodes[.nodes.root.inputs.nixpkgs].locked |
+  "github:\(.owner)/\(.repo)/\(.rev)"' /var/lib/naboo-deploy/nix/flake.lock)
+nix build --no-link --no-write-lock-file --override-input nixpkgs "$host_nixpkgs" .#fluux
+```
+
+If the fetched dependencies changed, set `pnpmDeps.hash` in `flake.nix` to `""`,
+build `.#fluux.pnpmDeps` with the same options, and use the reported `got:` hash.
+Independently verify the archive (`nix build --rebuild` with the real hash and
+`-L` so the fresh fetch is visible), then build `.#fluux` with the real hash.
+Carry the hash on `nix` when the base and composed trees use the same dependency
+store. If a feature changes that store, record its hash alongside the generated
+lock on the composed tree and repeat this check on the next rebuild; do not add
+feature dependencies to `nix` just to obtain the composed hash.
 
 ### Conflict-prone spots
 
