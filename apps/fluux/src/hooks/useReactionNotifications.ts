@@ -17,7 +17,7 @@ const REACTION_TOAST_DURATION_MS = 10_000
  * Shows a clickable toast for a live reaction to our own message. In the
  * active conversation, the open-chat preference applies.
  */
-export function useReactionNotifications(): void {
+export function useReactionNotifications(revealRoom: () => void): void {
   const { client } = useXMPP()
   const { t } = useTranslation()
   const { navigateToConversation, navigateToRoom } = useNavigateToTarget()
@@ -45,6 +45,7 @@ export function useReactionNotifications(): void {
         useMessageRequestPreviewStore.getState().setPreviewJid(null)
         // Scroll by message reference, including outside the loaded window (#923).
         if (m.isRoom) {
+          revealRoom()
           const room = roomStore.getState()
           if (room.activeRoomJid === m.conversationId) room.setTargetMessageId(m.messageId)
           else navigateToRoom(m.conversationId, m.messageId)
@@ -157,5 +158,5 @@ export function useReactionNotifications(): void {
       unsubChat()
       unsubRoom()
     }
-  }, [client, t, navigateToConversation, navigateToRoom])
+  }, [client, t, navigateToConversation, navigateToRoom, revealRoom])
 }

@@ -61,12 +61,9 @@ describe('ToastContainer', () => {
       render(<ToastContainer />)
       const reaction = screen.getByRole('button', { name: /Alice reacted/ })
       const stack = reaction.parentElement!
-      expect(stack).toHaveClass('fixed', 'right-4', 'bottom-[calc(var(--toast-viewport-inset,0px)+env(safe-area-inset-bottom)+4.5rem)]')
+      expect(stack).toHaveClass('fixed', 'right-4')
       expect(stack.style.getPropertyValue('--toast-viewport-inset')).toBe('230px')
-      viewport.height = window.innerHeight
-      viewport.offsetTop = 0
-      viewport.dispatchEvent(new Event('resize'))
-      expect(stack.style.getPropertyValue('--toast-viewport-inset')).toBe('0px')
+      expect(stack.style.getPropertyValue('--toast-composer-inset')).toBe('0px')
       expect(screen.getByRole('status').parentElement).toHaveClass('top-[calc(env(safe-area-inset-top)+1rem)]')
 
       act(() => vi.advanceTimersByTime(9_999))
@@ -78,6 +75,35 @@ describe('ToastContainer', () => {
       vi.useRealTimers()
       vi.unstubAllGlobals()
       restore()
+    }
+  })
+
+  it('follows the composer height when the drawer opens on the web', async () => {
+    let notifyResize: () => void = () => { throw new Error('Resize observer is missing') }
+    const observe = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { notifyResize = callback }
+      observe = observe
+      disconnect() {}
+      unobserve() {}
+    })
+    let height = 48
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
+      height, top: window.innerHeight - height, bottom: window.innerHeight,
+    }) as DOMRect)
+    try {
+      useToastStore.getState().addToast('info', 'Alice reacted', 0, vi.fn(), 'bottom-right')
+      render(<><form className="composer-form"><button type="submit">Send</button></form><ToastContainer /></>)
+      const stack = screen.getByRole('button', { name: /Alice reacted/ }).parentElement!
+      expect(observe).toHaveBeenCalledWith(screen.getByRole('button', { name: 'Send' }).closest('form'))
+      expect(stack.style.getPropertyValue('--toast-composer-inset')).toBe('48px')
+      height = 96
+      notifyResize()
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      expect(stack.style.getPropertyValue('--toast-composer-inset')).toBe('96px')
+    } finally {
+      rect.mockRestore()
+      vi.unstubAllGlobals()
     }
   })
 
