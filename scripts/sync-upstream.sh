@@ -68,11 +68,13 @@ LOCKFILE_AFTER=$(git rev-parse main:package-lock.json)
 echo "==> main: $BEFORE -> $AFTER"
 git --no-pager log -20 --oneline "$BEFORE..$AFTER"
 
-# Every branch this fork carries, in the order master should stack them.
+# Every active branch this fork carries, in the order master should stack them.
+# Skip the retired audio patch even in clones that still have its branch.
 CARRIED=(nix)
 while IFS= read -r branch; do
   [ -n "$branch" ] && CARRIED+=("$branch")
-done < <(git for-each-ref --format='%(refname:short)' 'refs/heads/feat/*')
+done < <(git for-each-ref --format='%(refname:short)' \
+  --exclude=refs/heads/feat/notification-audio-release 'refs/heads/feat/*')
 
 for branch in "${CARRIED[@]}"; do
   echo "==> Rebasing $branch onto main"
@@ -158,7 +160,8 @@ cat <<'EOF'
     on rebuilt master and refresh the pnpmDeps hash if needed (see FORK.md).
 
     git push --force-with-lease origin main nix master
-    for b in $(git for-each-ref --format='%(refname:short)' 'refs/heads/feat/*'); do
+    for b in $(git for-each-ref --format='%(refname:short)' \
+      --exclude=refs/heads/feat/notification-audio-release 'refs/heads/feat/*'); do
       git push --force-with-lease origin "$b"
     done
 

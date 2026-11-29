@@ -19,9 +19,10 @@ rebasing forever.
 
 ### Carried feature branch inventory
 
-`sync-upstream.sh` rebuilds `master` from every local `feat/*` branch. Keep this
+`sync-upstream.sh` rebuilds `master` from active local `feat/*` branches. Keep this
 inventory aligned with those refs; each branch is a separate feature candidate
-for upstream:
+for upstream. The retired `feat/notification-audio-release` branch is deliberately
+excluded; notification sounds use upstream behavior.
 
 | Branch | Feature |
 | --- | --- |
@@ -33,7 +34,6 @@ for upstream:
 | `feat/in-chat-reaction-notifications` | Floating bottom-right reaction toasts with a 10-second timeout and an open-chat toggle |
 | `feat/markdown` | Markdown tables, links, nested lists and link styling |
 | `feat/new-message-modal-height` | New-message modal height |
-| `feat/notification-audio-release` | Notification audio behavior |
 | `feat/presence-colors` | Presence palette shared with Conversations, preserving raw resource/MUC show for display |
 | `feat/reaction-preview-markup` | Reaction preview markup |
 | `feat/read-receipts` | Read receipts |
