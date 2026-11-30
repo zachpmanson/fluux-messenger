@@ -927,6 +927,8 @@
         "transparencySystemDescription": "Käytä järjestelmän läpinäkyvyyden vähennysasetusta.",
         "theme": "Teema",
         "themeDefault": "Oletusteema",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Lisämukautukset",
         "activeCss": "Aktiiviset CSS:t: {{count}}",
         "importTheme": "Tuo teema",

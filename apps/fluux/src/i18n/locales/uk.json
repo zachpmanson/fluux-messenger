@@ -931,6 +931,8 @@
         "transparencySystemDescription": "Використовувати системне налаштування зменшення прозорості.",
         "theme": "Тема",
         "themeDefault": "Тема за замовчуванням",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Розширене налаштування",
         "activeCss": "Активні CSS: {{count}}",
         "importTheme": "Імпортувати тему",

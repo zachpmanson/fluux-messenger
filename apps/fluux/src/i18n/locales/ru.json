@@ -931,6 +931,8 @@
         "transparencySystemDescription": "Использовать системный параметр уменьшения прозрачности.",
         "theme": "Тема",
         "themeDefault": "Тема по умолчанию",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Расширенная настройка",
         "activeCss": "Активные CSS: {{count}}",
         "importTheme": "Импортировать тему",

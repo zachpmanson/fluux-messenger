@@ -929,6 +929,8 @@
         "transparencySystemDescription": "Järgi süsteemi läbipaistvuse vähendamise seadet.",
         "theme": "Teema",
         "themeDefault": "Vaiketeema",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Täpsem kohandamine",
         "activeCss": "Aktiivne CSS: {{count}}",
         "importTheme": "Impordi teema",

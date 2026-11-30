@@ -935,6 +935,8 @@
         "transparencySystemDescription": "Segwi s-setting ta' tnaqqis tat-trasparenza tas-sistema.",
         "theme": "Tema",
         "themeDefault": "Tema prestabilita",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Personalizzazzjoni avvanzata",
         "activeCss": "CSS attivi: {{count}}",
         "importTheme": "Importa tema",

@@ -200,6 +200,8 @@ export function AppearanceSettings() {
   const setThemeMode = useSettingsStore((s) => s.setThemeMode)
   const densityMode = useSettingsStore((s) => s.densityMode)
   const setDensityMode = useSettingsStore((s) => s.setDensityMode)
+  const replyToLatest = useSettingsStore((s) => s.replyToLatest)
+  const setReplyToLatest = useSettingsStore((s) => s.setReplyToLatest)
 
   const activeThemeId = useThemeStore((s) => s.activeThemeId)
   const setActiveTheme = useThemeStore((s) => s.setActiveTheme)
@@ -363,6 +365,11 @@ export function AppearanceSettings() {
       </SettingsSection>
 
       <div className="mt-6 space-y-3">
+        <SettingsGroup>
+          <SettingsRow label={t('settings.replyToLatest')} description={t('settings.replyToLatestDescription')}>
+            <Toggle checked={replyToLatest} onChange={setReplyToLatest} aria-label={t('settings.replyToLatest')} />
+          </SettingsRow>
+        </SettingsGroup>
         <SettingsDisclosure title={t('settings.advancedCustomization')}>
           <button
             type="button"

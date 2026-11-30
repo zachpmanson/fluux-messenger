@@ -927,6 +927,8 @@
         "transparencySystemDescription": "Fylgja gegnsæisminnkandi stillingum kerfisins.",
         "theme": "Þema",
         "themeDefault": "Sjálfgefið þema",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Ítarleg sérstilling",
         "activeCss": "Virkt CSS: {{count}}",
         "importTheme": "Flytja inn þema",

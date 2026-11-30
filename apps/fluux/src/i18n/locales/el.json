@@ -928,6 +928,8 @@
         "transparencySystemDescription": "Ακολουθήστε την ρύθμιση μείωσης διαφάνειας του συστήματος.",
         "theme": "Θέμα",
         "themeDefault": "Προεπιλεγμένο θέμα",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Προχωρημένη προσαρμογή",
         "activeCss": "Ενεργά CSS: {{count}}",
         "importTheme": "Εισαγωγή θέματος",

@@ -962,6 +962,8 @@
         "transparencySystemDescription": "Suivre le réglage de réduction de transparence du système.",
         "theme": "Thème",
         "themeDefault": "Thème par défaut",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Personnalisation avancée",
         "activeCss": "CSS actifs : {{count}}",
         "importTheme": "Importer un thème",

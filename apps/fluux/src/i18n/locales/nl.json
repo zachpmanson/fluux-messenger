@@ -927,6 +927,8 @@
         "transparencySystemDescription": "Volg de systeeminstelling voor verminderde transparantie.",
         "theme": "Thema",
         "themeDefault": "Standaardthema",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Geavanceerde aanpassing",
         "activeCss": "Actieve CSS: {{count}}",
         "importTheme": "Thema importeren",

@@ -927,6 +927,8 @@
         "transparencySystemDescription": "Følg systemets indstilling for reduceret gennemsigtighed.",
         "theme": "Tema",
         "themeDefault": "Standardtema",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Avanceret tilpasning",
         "activeCss": "Aktiv CSS: {{count}}",
         "importTheme": "Importér tema",
