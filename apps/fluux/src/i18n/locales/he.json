@@ -931,6 +931,8 @@
         "transparencySystemDescription": "עקוב אחר הגדרת הפחתת השקיפות של המערכת.",
         "theme": "ערכת נושא",
         "themeDefault": "ערכת נושא ברירת מחדל",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "התאמה אישית מתקדמת",
         "activeCss": "CSS פעיל: {{count}}",
         "importTheme": "ייבוא ערכת נושא",

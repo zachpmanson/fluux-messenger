@@ -932,6 +932,8 @@
         "transparencySystemDescription": "Ievērot sistēmas caurspīdīguma samazināšanas iestatījumu.",
         "theme": "Tēma",
         "themeDefault": "Noklusējuma tēma",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Papildu pielāgošana",
         "activeCss": "Aktīvie CSS: {{count}}",
         "importTheme": "Importēt tēmu",

@@ -54,8 +54,8 @@ vi.mock('../Avatar', () => ({
   ),
 }))
 
-// Mutable density so tests can override it without re-importing.
-const settings = { densityMode: 'comfortable' as DensityMode, collapseLongMessages: true }
+// Mutable settings so tests can override them without re-importing.
+const settings = { densityMode: 'comfortable' as DensityMode, collapseLongMessages: true, replyToLatest: false }
 
 vi.mock('@/stores/settingsStore', () => ({
   useSettingsStore: (selector: (s: typeof settings) => unknown) => selector(settings),
@@ -1023,6 +1023,20 @@ describe('MessageBubble', () => {
       expect(messageDiv.getAttribute('data-message-body')).toBe('')
       expect(screen.queryByText('Lunch where?')).not.toBeInTheDocument()
     })
+  })
+
+  it.each(['chat', 'groupchat'] as const)('allows explicit reply on the latest %s message when enabled', (type) => {
+    settings.replyToLatest = true
+    try {
+      const onReply = vi.fn()
+      render(<MessageBubble {...createDefaultProps({
+        isLastMessage: true, message: createTestMessage({ type }), onReply,
+      })} />)
+      fireEvent.click(screen.getByRole('button', { name: 'chat.reply' }))
+      expect(onReply).toHaveBeenCalledOnce()
+    } finally {
+      settings.replyToLatest = false
+    }
   })
 
   describe('Whisper threads (MUC private messages)', () => {

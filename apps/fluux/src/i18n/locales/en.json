@@ -1201,6 +1201,8 @@
         "transparencySystemDescription": "Follow your system reduce-transparency setting.",
         "theme": "Theme",
         "themeDefault": "Default theme",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Advanced customization",
         "activeCss": "Active CSS: {{count}}",
         "importTheme": "Import theme",

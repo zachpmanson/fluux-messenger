@@ -493,6 +493,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   const inThread = !!whisperThread
   const counterpartGone = inThread && counterpartPresent === false
+  const replyToLatest = useSettingsStore((s) => isLastMessage && s.replyToLatest)
 
   // Whether reactions are enabled for this message (room has stable occupant identity)
   const reactionsEnabled = onReaction !== undefined
@@ -502,6 +503,7 @@ export const MessageBubble = memo(function MessageBubble({
     isPrivate: inThread,
     isLastOutgoing,
     isLastMessage,
+    replyToLatest,
     inThread,
     counterpartGone,
     isIrcGateway: isIrcGateway ?? false,

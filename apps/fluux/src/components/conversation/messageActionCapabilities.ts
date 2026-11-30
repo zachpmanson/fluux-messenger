@@ -13,6 +13,7 @@ export interface MessageActionInputs {
   isPrivate: boolean
   isLastOutgoing: boolean
   isLastMessage: boolean
+  replyToLatest?: boolean
   /** The message is rendered inside a whisper thread. */
   inThread: boolean
   /** Whisper counterpart has left the room (thread is read-only). */
@@ -32,7 +33,7 @@ export interface MessageActionCapabilities {
 
 export function computeMessageActions(i: MessageActionInputs): MessageActionCapabilities {
   return {
-    canReply: (!i.isLastMessage || i.inThread) && !i.counterpartGone,
+    canReply: (!i.isLastMessage || i.inThread || i.replyToLatest === true) && !i.counterpartGone,
     canEdit: i.isOutgoing && i.isLastOutgoing && !i.isIrcGateway && !i.counterpartGone,
     // XEP-0045 §7.5: a private whisper cannot be moderated (no server archive), so
     // the moderator path is suppressed for whispers; gate on counterpart presence.

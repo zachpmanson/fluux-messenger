@@ -935,6 +935,8 @@
         "transparencySystemDescription": "Użyj ustawienia systemowego zmniejszonej przezroczystości.",
         "theme": "Motyw",
         "themeDefault": "Motyw domyślny",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Zaawansowane dostosowywanie",
         "activeCss": "Aktywne CSS: {{count}}",
         "importTheme": "Importuj motyw",

@@ -933,6 +933,8 @@
         "transparencySystemDescription": "Urmați setarea de reducere a transparenței sistemului.",
         "theme": "Temă",
         "themeDefault": "Temă implicită",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Personalizare avansată",
         "activeCss": "CSS active: {{count}}",
         "importTheme": "Importă temă",

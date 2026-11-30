@@ -27,6 +27,21 @@ describe('settingsStore', () => {
     })
   })
 
+  it('defaults latest-message replies off and reloads the saved opt-in', async () => {
+    vi.resetModules()
+    const { useSettingsStore: fresh } = await import('./settingsStore')
+    expect(fresh.getState().replyToLatest).toBe(false)
+    fresh.getState().setReplyToLatest(true)
+    expect(fresh.getState().replyToLatest).toBe(true)
+    expect(localStorage.setItem).toHaveBeenCalledWith('fluux-reply-to-latest', 'true')
+    vi.mocked(localStorage.getItem).mockImplementation((key) => key === 'fluux-reply-to-latest' ? 'true' : null)
+    vi.resetModules()
+    const { useSettingsStore: reloaded } = await import('./settingsStore')
+    expect(reloaded.getState().replyToLatest).toBe(true)
+    reloaded.getState().setReplyToLatest(false)
+    expect(localStorage.setItem).toHaveBeenCalledWith('fluux-reply-to-latest', 'false')
+  })
+
   describe('setThemeMode', () => {
     it('should update themeMode to light', () => {
       useSettingsStore.getState().setThemeMode('light')
