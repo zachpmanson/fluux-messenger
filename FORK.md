@@ -38,6 +38,7 @@ excluded; notification sounds use upstream behavior.
 | `feat/reaction-preview-markup` | Reaction preview markup |
 | `feat/read-receipts` | Read receipts |
 | `feat/rebrand-favicon` | Deployment favicon and title |
+| `feat/reply-to-latest` | Opt-in Reply action on the newest message, preserving its XEP-0461 link |
 | `feat/scroll-fab-render-guard` | Deduplicate scroll-to-bottom presentation updates before React dispatch, retaining urgent transition promotion |
 | `feat/slash-bypass` | Slash-command bypass |
 | `feat/square-avatars` | Square avatar option |
