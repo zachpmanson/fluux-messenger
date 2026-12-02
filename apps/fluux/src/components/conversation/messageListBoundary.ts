@@ -105,6 +105,8 @@ export interface MessageListHandle {
   noteKeyboardNavigation(phase?: 'start' | 'scrolled'): void
   /** Is the newest message on screen? `false` for a list that is not mounted. */
   isAtBottom(): boolean
+  /** A covered list still scrolls but cannot offer read evidence. */
+  isReadEvidenceSuspended?(): boolean
   /** The handle of the lowest row overlapping the viewport, or null when none is mounted. */
   lastVisibleRowId(): string | null
   /** Does this node sit inside the list's scrolling content? */

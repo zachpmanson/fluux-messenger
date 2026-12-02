@@ -465,8 +465,8 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const dockQuery = kind.name === 'room' ? '(width < 64rem)' : '(width < 80rem)'
       const media = Object.assign(new EventTarget(), { media: dockQuery, matches: false, onchange: null,
         addListener: vi.fn(), removeListener: vi.fn() }) as MediaQueryList
-      const matchMedia = window.matchMedia.bind(window)
-      const mockedMedia = vi.spyOn(window, 'matchMedia').mockImplementation(query => query === dockQuery ? media : matchMedia(query))
+      const originalMatchMedia = window.matchMedia
+      window.matchMedia = query => query === dockQuery ? media : originalMatchMedia.call(window, query)
       const setOverlay = (matches: boolean) => act(() => {
         Object.assign(media, { matches })
         media.dispatchEvent(new Event('change'))
@@ -502,7 +502,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         expect(main).toHaveAttribute('data-read-suspended', 'false')
         expect(underlay).not.toHaveAttribute('inert')
         expect(opener).toHaveFocus()
-      } finally { mockedMedia.mockRestore() }
+      } finally { window.matchMedia = originalMatchMedia }
     })
 
     if (kind.name === 'room') it('does not take focus back after a slow accepted thread send', async () => {

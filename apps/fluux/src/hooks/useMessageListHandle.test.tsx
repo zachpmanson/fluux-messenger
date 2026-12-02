@@ -35,6 +35,23 @@ describe('useMessageListHandle', () => {
     expect(isViewportAtBottom('conversation', 'alice@example.com')).toBe(false)
   })
 
+  it.each(['conversation', 'room'] as const)('withholds focus-regain read evidence for a covered %s', kind => {
+    const id = 'test@example.com'
+    const { result } = renderHook(() => useMessageListHandle(kind, id))
+    const handle = listHandleOver().current
+    let covered = false
+    handle.isAtBottom = () => true
+    handle.isReadEvidenceSuspended = () => covered
+    result.current.current = handle
+
+    expect(isViewportAtBottom(kind, id)).toBe(true)
+    covered = true
+    expect(handle.isAtBottom()).toBe(true)
+    expect(isViewportAtBottom(kind, id)).toBe(false)
+    covered = false
+    expect(isViewportAtBottom(kind, id)).toBe(true)
+  })
+
   it('answers false while no list is mounted', () => {
     renderHook(() => useMessageListHandle('conversation', 'alice@example.com'))
 

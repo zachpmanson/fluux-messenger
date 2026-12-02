@@ -637,12 +637,12 @@ export function MessageList<T extends BaseMessage>({
   // find-on-page at the layout level) and ChatLayout's Escape handler.
   const handleLatestRef = useRef({
     requestMessageTarget, scrollToBottom, observeKeyboardNavigation, isAtBottom,
-    assumeAwayFromBottomForKeyboard, conversationId,
+    assumeAwayFromBottomForKeyboard, conversationId, readEvidenceSuspended,
   })
   useLayoutEffect(() => {
     handleLatestRef.current = {
       requestMessageTarget, scrollToBottom, observeKeyboardNavigation, isAtBottom,
-      assumeAwayFromBottomForKeyboard, conversationId,
+      assumeAwayFromBottomForKeyboard, conversationId, readEvidenceSuspended,
     }
   })
   const handle = useMemo((): MessageListHandle => ({
@@ -658,6 +658,7 @@ export function MessageList<T extends BaseMessage>({
       latest.assumeAwayFromBottomForKeyboard()
     },
     isAtBottom: () => handleLatestRef.current.isAtBottom(),
+    isReadEvidenceSuspended: () => handleLatestRef.current.readEvidenceSuspended,
     lastVisibleRowId: () => lastVisibleRowId(scrollContainerRef.current),
     contains: node => !!node && !!scrollContainerRef.current?.contains(node),
     measureViewport: () => measureElementViewport(scrollContainerRef.current),
