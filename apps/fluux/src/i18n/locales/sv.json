@@ -610,6 +610,13 @@
         "voiceRequestBody": "{{nick}} begär ordet i {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Tråd",
+            "open": "Öppna tråd",
+            "loadedOnly": "Endast meddelanden som har lästs in i den här konversationen visas.",
+            "messages": "Meddelanden i tråden",
+            "empty": "Inga meddelanden från den här tråden har lästs in."
+        },
         "selection": {
             "count": "{{num}} markerade",
             "copy": "Kopiera",

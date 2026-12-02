@@ -610,6 +610,13 @@
         "voiceRequestBody": "{{nick}} szót kér a következő szobában: {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Üzenetszál",
+            "open": "Üzenetszál megnyitása",
+            "loadedOnly": "Csak az ebben a beszélgetésben betöltött üzenetek jelennek meg.",
+            "messages": "Üzenetek a szálban",
+            "empty": "Ebből a szálból nincs betöltve üzenet."
+        },
         "selection": {
             "count": "{{num}} kijelölve",
             "copy": "Másolás",

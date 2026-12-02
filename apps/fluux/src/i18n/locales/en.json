@@ -610,6 +610,13 @@
         "voiceRequestBody": "{{nick}} asks to speak in {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Thread",
+            "open": "Open thread",
+            "loadedOnly": "Only messages loaded in this conversation are shown.",
+            "messages": "Thread messages",
+            "empty": "No messages from this thread are loaded."
+        },
         "selection": {
             "count": "{{num}} selected",
             "copy": "Copy",

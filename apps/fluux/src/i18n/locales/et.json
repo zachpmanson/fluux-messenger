@@ -612,6 +612,13 @@
         "voiceRequestBody": "{{nick}} palub sõna jututoas {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Lõim",
+            "open": "Ava lõim",
+            "loadedOnly": "Kuvatakse ainult sellesse vestlusse laaditud sõnumeid.",
+            "messages": "Lõime sõnumid",
+            "empty": "Sellest lõimest pole ühtegi sõnumit laaditud."
+        },
         "selection": {
             "count": "{{num}} valitud",
             "copy": "Kopeeri",

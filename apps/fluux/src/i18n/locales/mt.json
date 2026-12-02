@@ -615,6 +615,13 @@
         "voiceRequestBody": "{{nick}} qed jitlob il-kelma f'{{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Sensiela",
+            "open": "Iftaħ is-sensiela",
+            "loadedOnly": "Jidhru biss il-messaġġi li tgħabbew f’din il-konverżazzjoni.",
+            "messages": "Messaġġi fis-sensiela",
+            "empty": "Ma ttella’ l-ebda messaġġ minn din is-sensiela."
+        },
         "selection": {
             "count": "{{num}} magħżula",
             "copy": "Ikkopja",

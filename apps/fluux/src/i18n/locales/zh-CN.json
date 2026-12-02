@@ -610,6 +610,13 @@
         "voiceRequestBody": "{{nick}} 申请在 {{room}} 中发言"
     },
     "chat": {
+        "xmppThread": {
+            "title": "消息串",
+            "open": "打开消息串",
+            "loadedOnly": "仅显示此会话中已加载的消息。",
+            "messages": "串内消息",
+            "empty": "此消息串中没有已加载的消息。"
+        },
         "selection": {
             "count": "已选择 {{num}} 条",
             "copy": "复制",

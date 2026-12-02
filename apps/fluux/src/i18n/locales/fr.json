@@ -612,6 +612,13 @@
         "voiceRequestBody": "{{nick}} demande la parole dans {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Fil de discussion",
+            "open": "Ouvrir le fil",
+            "loadedOnly": "Seuls les messages chargés dans cette conversation sont affichés.",
+            "messages": "Messages du fil",
+            "empty": "Aucun message de ce fil n’est chargé."
+        },
         "selection": {
             "count": "{{num}} sélectionnés",
             "copy": "Copier",

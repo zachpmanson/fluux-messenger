@@ -614,6 +614,13 @@
         "voiceRequestBody": "{{nick}} prosi o głos w {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Wątek",
+            "open": "Otwórz wątek",
+            "loadedOnly": "Wyświetlane są tylko wiadomości wczytane w tej rozmowie.",
+            "messages": "Wiadomości w wątku",
+            "empty": "Nie wczytano żadnych wiadomości z tego wątku."
+        },
         "selection": {
             "count": "Zaznaczono: {{num}}",
             "copy": "Kopiuj",

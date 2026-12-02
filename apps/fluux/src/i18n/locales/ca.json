@@ -613,6 +613,13 @@
         "voiceRequestBody": "{{nick}} demana la paraula a {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Fil",
+            "open": "Obre el fil",
+            "loadedOnly": "Només es mostren els missatges carregats en aquesta conversa.",
+            "messages": "Missatges del fil",
+            "empty": "No s’ha carregat cap missatge d’aquest fil."
+        },
         "selection": {
             "count": "{{num}} seleccionats",
             "copy": "Copia",

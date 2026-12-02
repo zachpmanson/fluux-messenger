@@ -612,6 +612,13 @@
         "voiceRequestBody": "{{nick}} prašo žodžio kambaryje {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Gija",
+            "open": "Atverti giją",
+            "loadedOnly": "Rodomi tik šiame pokalbyje įkelti pranešimai.",
+            "messages": "Gijos pranešimai",
+            "empty": "Nėra įkeltų pranešimų iš šios gijos."
+        },
         "selection": {
             "count": "Pasirinkta: {{num}}",
             "copy": "Kopijuoti",

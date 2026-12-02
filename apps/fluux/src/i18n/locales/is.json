@@ -610,6 +610,13 @@
         "voiceRequestBody": "{{nick}} biður um orðið í {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Þráður",
+            "open": "Opna þráð",
+            "loadedOnly": "Aðeins skilaboð sem hafa verið hlaðin í þessu samtali eru sýnd.",
+            "messages": "Skilaboð í þræði",
+            "empty": "Engin skilaboð úr þessum þræði hafa verið hlaðin."
+        },
         "selection": {
             "count": "{{num}} valin",
             "copy": "Afrita",

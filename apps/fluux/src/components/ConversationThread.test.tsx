@@ -14,6 +14,7 @@
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, within } from '@testing-library/react'
+import { useFocusZones } from '@/hooks/useFocusZones'
 import type { Message, RoomMessage, Room } from '@fluux/sdk'
 import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import type { MessageListProps } from './conversation/MessageList'
@@ -317,6 +318,122 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
   })
 
   afterEach(() => { vi.useRealTimers() })
+
+  describe('explicit XMPP threads', () => {
+    it('shows exact matches in timeline order and leaves the original rows in place', () => {
+      const [first, second, third] = kind.messages()
+      const threaded = [
+        { ...first, threadId: 'Same ID', isDelayed: true },
+        { ...second, threadId: 'same ID' },
+        { ...third, threadId: 'Same ID', replyTo: { id: first.id } },
+        { ...third, id: 'reply-only', body: 'a reply only', replyTo: { id: first.id } },
+      ]
+      kind.activate(firstId, threaded)
+      const view = kind.mount()
+      const opener = within(rowOf(first.id)).getByRole('button', { name: 'chat.xmppThread.open' })
+      expect(within(screen.getByTestId('list')).getAllByRole('button', { name: 'chat.xmppThread.open' })).toHaveLength(3)
+      fireEvent.click(opener)
+
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      const close = within(panel).getByRole('button', { name: 'common.close' })
+      expect(close).toHaveFocus()
+      expect(within(panel).getAllByRole('listitem').map(row => row.querySelector('p')?.textContent)).toEqual([first.body, third.body])
+      expect(screen.getByTestId('list')).toContainElement(opener)
+      expect(screen.getAllByTestId('composer')).toHaveLength(1)
+      expect(panel).not.toContainElement(screen.getByTestId('composer'))
+      expect(baseActive.fetchOlderHistory).not.toHaveBeenCalled()
+      expect(baseActive.loadMessagesAround).not.toHaveBeenCalled()
+
+      const View = kind.name === 'chat' ? ChatView : RoomView
+      const arrival = { ...third, id: 'new-match', body: 'arrived while open', threadId: 'Same ID' }
+      kind.activate(firstId, [...threaded, arrival])
+      view.rerender(<View />)
+      expect(within(panel).getByText(arrival.body)).toBeInTheDocument()
+      fireEvent.keyDown(close, { key: 'Escape' })
+      expect(panel).not.toBeInTheDocument()
+      expect(opener).toHaveFocus()
+
+      fireEvent.click(opener)
+      kind.activate(secondId, threaded.map(message => message.type === 'chat' ? { ...message, conversationId: secondId } : { ...message, roomJid: secondId }))
+      view.rerender(<View />)
+      expect(screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })).not.toBeInTheDocument()
+      kind.activate(firstId, threaded)
+      view.rerender(<View />)
+      expect(screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })).not.toBeInTheDocument()
+    })
+
+    it('opens the keyboard-selected thread and operates the panel with production focus zones', () => {
+      const tab = (shiftKey = false) => expect(fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey })).toBe(false)
+      const [first, second, third] = kind.messages().map(message => ({ ...message, threadId: 'shared' }))
+      kind.activate(firstId, [first, second, third])
+      const View = kind.name === 'chat' ? ChatView : RoomView
+      function Layout() {
+        const sidebarList = React.useRef<HTMLDivElement>(null)
+        const mainContent = React.useRef<HTMLElement>(null)
+        const composer = React.useRef<HTMLDivElement>(null)
+        useFocusZones({ sidebarList, mainContent, composer })
+        return <><div ref={sidebarList} tabIndex={0}>Sidebar</div><View mainContentRef={mainContent} />
+          <div ref={composer} tabIndex={0}>Composer zone</div></>
+      }
+      render(<Layout />)
+      const timeline = document.querySelector<HTMLElement>('[data-date-focus-target]')!
+      const opener = within(rowOf(third.id)).getByRole('button', { name: 'chat.xmppThread.open' })
+      expect(timeline.querySelectorAll('[data-xmpp-thread-trigger][tabindex="0"]')).toHaveLength(0)
+      timeline.focus()
+      fireEvent.keyDown(timeline, { key: 'ArrowUp' })
+      expect(timeline.querySelectorAll('[data-xmpp-thread-trigger][tabindex="0"]')).toHaveLength(1)
+      tab()
+      expect(opener).toHaveFocus()
+      expect(fireEvent.keyDown(opener, { key: 'Enter' })).toBe(true)
+      fireEvent.click(opener) // jsdom doesn't dispatch the native button activation
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      const close = within(panel).getByRole('button', { name: 'common.close' })
+      const history = within(panel).getByRole('region', { name: 'chat.xmppThread.messages' })
+      expect(close).toHaveFocus()
+      tab()
+      expect(history).toHaveFocus()
+      for (const key of ['ArrowDown', 'ArrowUp', 'PageDown', ' ']) {
+        expect(fireEvent.keyDown(history, { key })).toBe(true)
+        expect(history).toHaveFocus()
+      }
+      expect(h.focus).not.toHaveBeenCalled()
+      tab()
+      expect(screen.getByText('Composer zone')).toHaveFocus()
+      tab(true)
+      expect(history).toHaveFocus()
+
+      // Simulate the responsive underlay; jsdom does not evaluate Tailwind's media rules.
+      const underlay = document.querySelector<HTMLElement>('[data-xmpp-thread-underlay]')!
+      underlay.style.visibility = 'hidden'
+      tab()
+      expect(close).toHaveFocus()
+      tab(true)
+      expect(history).toHaveFocus()
+      // If the opener and timeline remain hidden as the panel closes, don't focus either.
+      const focusOpener = vi.spyOn(opener, 'focus')
+      const focusTimeline = vi.spyOn(timeline, 'focus')
+      fireEvent.keyDown(history, { key: 'Escape' })
+      expect(panel).not.toBeInTheDocument()
+      expect(focusOpener).not.toHaveBeenCalled()
+      expect(focusTimeline).not.toHaveBeenCalled()
+    })
+
+    if (kind.name === 'room') it('omits whispers and corrected or retracted room rows from threads', () => {
+      const common = { threadId: 'shared' }
+      kind.activate(firstId, [
+        roomMessage('public', common),
+        roomMessage('private', { ...common, isPrivate: true, whisperWith: 'Alice', whisperWithOccupantId: 'alice-session' }),
+        roomMessage('corrected', { ...common, isEdited: true }),
+        roomMessage('spam', { ...common, isRetracted: true, isModerated: true, moderationReason: 'spam' }),
+      ])
+      kind.mount()
+      expect(within(rowOf('private')).queryByRole('button', { name: 'chat.xmppThread.open' })).toBeNull()
+      expect(within(rowOf('corrected')).queryByRole('button', { name: 'chat.xmppThread.open' })).toBeNull()
+      fireEvent.click(within(rowOf('public')).getByRole('button', { name: 'chat.xmppThread.open' }))
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      expect(within(panel).getAllByRole('listitem').map(row => row.querySelector('p')?.textContent)).toEqual(['body public'])
+    })
+  })
 
   describe('send highlight', () => {
     it('highlights the sent message and drops the highlight after 400 ms', async () => {

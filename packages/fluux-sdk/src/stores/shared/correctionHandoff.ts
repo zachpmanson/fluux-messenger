@@ -50,6 +50,13 @@ export function reconcileCorrectionHandoff<T extends Row>(held: T | undefined, i
       ...moderationMetadata(incoming),
     }),
   }
+  // A cache handoff can copy content using a reused room client ID. Do not
+  // let uncorroborated replacement content inherit a public thread.
+  if (result.type === 'groupchat' && result.threadId && (result.body !== held.body ||
+    result.attachment !== held.attachment || result.forwarded !== held.forwarded ||
+    result.unsupportedEncryption !== held.unsupportedEncryption || result.encryptedPayload !== held.encryptedPayload)) {
+    result.threadId = undefined
+  }
   return result.isRetracted ? {
     ...result, body: '', references: undefined, forwarded: undefined, originalBody: undefined, attachment: undefined,
     linkPreview: undefined, poll: undefined, pollClosed: undefined,

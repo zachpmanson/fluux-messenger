@@ -3348,6 +3348,7 @@ export class MAM extends BaseModule {
       isOutgoing,
       isDelayed: true,
       ...(parsed.noStyling && { noStyling: parsed.noStyling }),
+      ...(parsed.threadId && { threadId: parsed.threadId }),
       ...(parsed.replyTo && { replyTo: parsed.replyTo }),
       ...(parsed.attachment && { attachment: parsed.attachment }),
       ...(securityContext && { securityContext }),
@@ -3543,6 +3544,8 @@ export class MAM extends BaseModule {
       isOutgoing,
       isDelayed: true,
       ...(parsed.noStyling && { noStyling: parsed.noStyling }),
+      // Only a public groupchat stanza can establish thread membership here.
+      ...(messageEl.attrs.type === 'groupchat' && parsed.threadId && { threadId: parsed.threadId }),
       ...(parsed.replyTo && { replyTo: parsed.replyTo }),
       ...(parsed.attachment && { attachment: parsed.attachment }),
       occupantId: occupantId || undefined,

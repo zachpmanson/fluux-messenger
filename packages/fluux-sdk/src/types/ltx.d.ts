@@ -15,6 +15,7 @@ declare module 'ltx' {
     getChildren(name: string): Element[]
     getChildText(name: string): string | null
     getText(): string
+    getNS(): string | undefined
     text(): string
     is(name: string): boolean
     toString(): string

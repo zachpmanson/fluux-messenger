@@ -30,7 +30,7 @@ import { MessageReactorsSheet, type ReactorDetails } from './MessageReactorsShee
 import { isActionMessage, type WhisperThreadPosition } from './messageGrouping'
 import { messageRowId, messageWrapIdentity } from './messageRowIdentity'
 import { useWrappedCodeBlocksStore } from '@/stores/wrappedCodeBlocksStore'
-import { messageRowRef, type MessageRowRef } from '@fluux/sdk'
+import { messageRowRef, type MessageRowRef, type Message, type RoomMessage } from '@fluux/sdk'
 import { useRequestMessageTarget } from './messageTargetContext'
 import { resolveDisplayTrust } from './messageTrust'
 import { trustVisual } from '@/e2ee/trustVisual'
@@ -52,6 +52,7 @@ import { downloadAttachment } from '@/utils/download'
 import { roomMessageLinkFor } from '@/utils/roomMessageLink'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useSavedMessageAction } from './useSavedMessageAction'
+import { XmppThreadIndicator } from './XmppThreadPanel'
 
 type ReplyQuoteCardStyle = CSSProperties & {
   '--fluux-quote-frame-color': string
@@ -218,6 +219,14 @@ function arePropsEqual(prev: MessageBubbleProps, next: MessageBubbleProps): bool
   if (prev.message.id !== next.message.id) return false
   if (messageRowId(prev.message) !== messageRowId(next.message)) return false
   if (prev.message.body !== next.message.body) return false
+  if (prev.message.threadId !== next.message.threadId || prev.message.type !== next.message.type) return false
+  if (next.message.type === 'groupchat') {
+    const before = prev.message as RoomMessage
+    const after = next.message as RoomMessage
+    if (before.roomJid !== after.roomJid || before.isPrivate !== after.isPrivate) return false
+  } else if (next.message.threadId && (prev.message as Message).conversationId !== (next.message as Message).conversationId) {
+    return false
+  }
   if (JSON.stringify(prev.message.references) !== JSON.stringify(next.message.references)) return false
   if (prev.whisperWith !== next.whisperWith) return false
   if (prev.whisperThread !== next.whisperThread) return false
@@ -959,6 +968,8 @@ export const MessageBubble = memo(function MessageBubble({
             <PollClosedCard pollClosed={message.pollClosed} closedAt={message.timestamp} />
           )}
         </CollapsibleContent>
+
+        {message.threadId && <XmppThreadIndicator message={message} keyboardSelected={Boolean(isSelected && hasKeyboardSelection)} />}
 
         {/* Reactions display — filter out poll-vote emojis so votes don't double-show as reaction pills */}
         <MessageReactions

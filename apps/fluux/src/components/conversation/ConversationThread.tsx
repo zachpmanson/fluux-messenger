@@ -1,7 +1,9 @@
-import { useCallback, useLayoutEffect, useRef, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import type { Message, RoomMessage } from '@fluux/sdk'
 import { useTranslation } from 'react-i18next'
 import { Upload } from 'lucide-react'
 import { MediaAutoloadProvider } from '@/contexts'
+import { tryFocusVisible } from '@/utils/focusRings'
 import type { ConversationThreadLayout } from '@/hooks/useConversationThread'
 import { ConversationColumn, ConversationTail } from './ConversationColumn'
 import { FindOnPageBar } from './FindOnPageBar'
@@ -10,6 +12,7 @@ import { EasterEggMentions } from './EasterEggMentions'
 import { EasterEggAnimation } from '../easter-eggs/EasterEggAnimation'
 import { JumpToDateDialog } from './JumpToDateDialog'
 import { focusConversationActions, isDatePillVisible, observeDatePillsCoveredByFind } from './datePillFocus'
+import { OpenXmppThreadContext, XmppThreadPanel, type ThreadSelection } from './XmppThreadPanel'
 
 interface ConversationThreadProps {
   /** `layout` from useConversationThread. */
@@ -27,6 +30,8 @@ interface ConversationThreadProps {
   /** Between the header and the list: banners and dialogs of the conversation. */
   aboveList?: ReactNode
   list: ReactNode
+  /** The visible resident timeline, in its existing order. No thread-specific fetches. */
+  xmppMessages?: readonly (Message | RoomMessage)[]
   composer: ReactNode
   /** Beside the column: dialogs the column opens. */
   columnEnd?: ReactNode
@@ -39,11 +44,32 @@ interface ConversationThreadProps {
 /** The layout of a conversation: header, list in its focus zone, mentions and composer. */
 export function ConversationThread({
   thread, mainContentRef, mediaAutoLoad, rootClassName, covered, columnClassName,
-  header, aboveList, list, composer, columnEnd, aside, overlays,
+  header, aboveList, list, xmppMessages, composer, columnEnd, aside, overlays,
 }: ConversationThreadProps) {
   const { t } = useTranslation()
   const { id, find } = thread
   const rootRef = useRef<HTMLDivElement>(null)
+  const [opened, setOpened] = useState<{ id: typeof id; selection: ThreadSelection; opener: HTMLButtonElement } | null>(null)
+  // Reset before rendering on a conversation switch or when a foreground pane covers the view.
+  if (opened && (opened.id !== id || covered)) setOpened(null)
+  const selected = opened?.id === id && !covered ? opened : null
+  const restoreThreadFocus = useRef<HTMLButtonElement | null>(null)
+  const openXmppThread = useCallback((selection: ThreadSelection, opener: HTMLButtonElement) => {
+    setOpened({ id, selection, opener })
+  }, [id])
+  const closeXmppThread = () => {
+    restoreThreadFocus.current = selected?.opener ?? null
+    setOpened(null)
+  }
+  useLayoutEffect(() => {
+    const opener = restoreThreadFocus.current
+    if (!opener || selected) return
+    restoreThreadFocus.current = null
+    const root = rootRef.current
+    if (!root || covered || document.activeElement?.closest('[data-modal="true"]')) return
+    if (root.contains(opener) && tryFocusVisible(opener, { preventScroll: true })) return
+    tryFocusVisible(root.querySelector<HTMLElement>('[data-date-focus-target]'), { preventScroll: true })
+  }, [selected, covered])
   useLayoutEffect(() => {
     if (find.isOpen && rootRef.current) return observeDatePillsCoveredByFind(rootRef.current)
   }, [find.isOpen, id])
@@ -90,7 +116,9 @@ export function ConversationThread({
             onClose={find.close}
           />
         )}
-        <MediaAutoloadProvider autoLoad={mediaAutoLoad}>{list}</MediaAutoloadProvider>
+        <OpenXmppThreadContext.Provider value={xmppMessages ? openXmppThread : null}>
+          <MediaAutoloadProvider autoLoad={mediaAutoLoad}>{list}</MediaAutoloadProvider>
+        </OpenXmppThreadContext.Provider>
       </div>
 
       <ConversationTail>
@@ -121,8 +149,13 @@ export function ConversationThread({
         </div>
       )}
 
-      {columnClassName ? <div className={columnClassName}>{column}{columnEnd}</div> : <>{column}{columnEnd}</>}
-      {aside}
+      {columnClassName || xmppMessages ? (
+        <div data-xmpp-thread-underlay={selected ? '' : undefined} className={`${columnClassName ?? 'flex flex-col flex-1 min-w-0'}${selected ? ' max-xl:invisible' : ''}`}>
+          {column}{columnEnd}
+        </div>
+      ) : <>{column}{columnEnd}</>}
+      {aside && <div className={selected ? 'hidden xl:contents' : 'contents'}>{aside}</div>}
+      {selected && xmppMessages && <XmppThreadPanel selection={selected.selection} messages={xmppMessages} onClose={closeXmppThread} />}
 
       {/* Easter egg animation */}
       {thread.activeAnimation && (

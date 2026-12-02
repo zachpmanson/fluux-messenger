@@ -366,6 +366,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
         mainContentRef={mainContentRef}
         mediaAutoLoad={mediaAutoLoad}
         rootClassName="flex flex-1 min-h-0 relative"
+        xmppMessages={displayMessages}
         covered={covered}
         columnClassName="flex flex-col flex-1 min-w-0"
         header={

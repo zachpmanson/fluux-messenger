@@ -614,6 +614,13 @@
         "voiceRequestBody": "{{nick}} prosi za besedo v {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Nit",
+            "open": "Odpri nit",
+            "loadedOnly": "Prikazana so le sporočila, naložena v tem pogovoru.",
+            "messages": "Sporočila v niti",
+            "empty": "Iz te niti ni naloženo nobeno sporočilo."
+        },
         "selection": {
             "count": "Izbrano: {{num}}",
             "copy": "Kopiraj",
