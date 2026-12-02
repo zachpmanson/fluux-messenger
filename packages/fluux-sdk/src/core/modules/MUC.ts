@@ -270,10 +270,14 @@ export class MUC extends BaseModule {
   private readonly voice: MUCVoice
   /** Track pending room joins for timeout handling */
   private pendingJoins = new Map<string, PendingJoin>()
-  // A token exists only for a self-confirmed or stream-resumed membership.
-  // Config notices replace it so no earlier disco can confirm thread writes.
-  private readonly threadRoomVersions = new Map<string, symbol>()
+  // Only self-confirmed or stream-resumed memberships have a token. Config
+  // notices invalidate the thread proof without ending the membership.
+  private readonly threadRoomVersions = new Map<string, { membership: symbol; proof: symbol }>()
   private readonly affirmativePublicDisco = new WeakSet<RoomFeatures>()
+
+  private startThreadMembership(roomJid: string): void {
+    this.threadRoomVersions.set(roomJid, { membership: Symbol(), proof: Symbol() })
+  }
 
   /** @internal A fresh stream must not use discovery from a previous room session. */
   resetThreadDiscovery(): void {
@@ -287,15 +291,16 @@ export class MUC extends BaseModule {
   refreshUndiscoveredThreadRooms(): void {
     for (const room of this.deps.stores?.room.joinedRooms?.() ?? []) {
       if (room.threadPublicConfirmed === undefined && !this.threadRoomVersions.has(room.jid)) {
-        this.threadRoomVersions.set(room.jid, Symbol())
+        this.startThreadMembership(room.jid)
         void this.refreshThreadDiscovery(room.jid)
       }
     }
   }
 
   private invalidateThreadDiscovery(roomJid: string, membershipEnded = false): void {
+    const version = this.threadRoomVersions.get(roomJid)
     if (membershipEnded) this.threadRoomVersions.delete(roomJid)
-    else if (this.threadRoomVersions.has(roomJid)) this.threadRoomVersions.set(roomJid, Symbol())
+    else if (version) this.threadRoomVersions.set(roomJid, { ...version, proof: Symbol() })
     if (this.deps.stores?.room.getRoom(roomJid)?.threadPublicConfirmed) {
       this.deps.emitSDK('room:updated', { roomJid, updates: { threadPublicConfirmed: undefined } })
     }
@@ -306,11 +311,12 @@ export class MUC extends BaseModule {
     if (!version) return
     const session = this.captureQuery()
     const features = await this.queryRoomFeatures(roomJid)
-    if (!features || !session.isCurrent()) return
+    const current = this.threadRoomVersions.get(roomJid)
+    if (!features || !session.isCurrent() || !current || version.membership !== current.membership ||
+        !this.deps.stores?.room.getRoom(roomJid)?.joined) return
 
     const updates: Partial<Room> = {}
-    if (version === this.threadRoomVersions.get(roomJid) && this.deps.stores?.room.getRoom(roomJid)?.joined &&
-        this.affirmativePublicDisco.has(features)) {
+    if (version.proof === current.proof && this.affirmativePublicDisco.has(features)) {
       updates.threadPublicConfirmed = true
     }
     // Ordinary post-join recovery retains its baseline rules and shares this
@@ -638,7 +644,7 @@ export class MUC extends BaseModule {
       this.flushPendingOccupants(roomJid)
 
       // Start a new proof lifetime only after successful self-presence.
-      this.threadRoomVersions.set(roomJid, Symbol())
+      this.startThreadMembership(roomJid)
       // SDK events only - bindings call store methods
       this.deps.emitSDK('room:joined', { roomJid, joined: true })
       this.deps.emitSDK('room:self-occupant', { roomJid, occupant })

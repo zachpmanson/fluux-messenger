@@ -51,6 +51,7 @@ function makeMockModules() {
       autojoinRoom: vi.fn().mockResolvedValue(undefined),
       discoverMucService: vi.fn().mockResolvedValue(undefined),
       rejoinActiveRooms: vi.fn().mockResolvedValue(undefined),
+      refreshUndiscoveredThreadRooms: vi.fn(),
       queryRoomFeatures: vi.fn().mockResolvedValue(null),
       queueRoomJoin: vi.fn(),
     },
@@ -73,6 +74,7 @@ describe('SessionLifecycleEngine', () => {
   let engine: SessionLifecycleEngine
   let ensureE2EEManager: ReturnType<typeof vi.fn>
   let emitOnline: ReturnType<typeof vi.fn>
+  let transport: object | null
   let emitSessionPhase: ReturnType<typeof vi.fn<(phase: SessionPhase) => void>>
   let emitFreshSessionInputsReady: ReturnType<typeof vi.fn>
   let emitFreshSessionDiscoverySettled: ReturnType<typeof vi.fn>
@@ -102,11 +104,12 @@ describe('SessionLifecycleEngine', () => {
     emitFreshSessionInputsReady = vi.fn()
     emitFreshSessionDiscoverySettled = vi.fn()
     connectPresence = vi.fn()
+    transport = null
     const deps = {
       ...modules,
       getStores: () => stores as unknown as StoreBindings,
       getCurrentJid: () => 'me@example.com/web',
-      getXmpp: () => null,
+      getXmpp: () => transport,
       ensureE2EEManager,
       sendStanza: vi.fn().mockResolvedValue(undefined),
       emitSDK: client.emit,
@@ -142,6 +145,7 @@ describe('SessionLifecycleEngine', () => {
   it('routes an SM resumption without re-fetching the roster', async () => {
     // Cache marker present → normal resume path (no full-sync upgrade).
     localStorageMock.setItem('fluux:cache-marker:me@example.com/web', '123')
+    transport = {}
 
     await engine.handleConnectionSuccess(true)
 
@@ -149,6 +153,19 @@ describe('SessionLifecycleEngine', () => {
     expect(modules.roster.sendInitialPresence).toHaveBeenCalledTimes(1)
     expect(modules.push.checkSupport).not.toHaveBeenCalled()
     expect(engine.isSmResumed()).toBe(true)
+    expect(modules.muc.refreshUndiscoveredThreadRooms).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not rediscover retained rooms for a replaced resume transport', async () => {
+    localStorageMock.setItem('fluux:cache-marker:me@example.com/web', '123')
+    transport = {}
+    let finishPresence!: () => void
+    modules.roster.sendInitialPresence.mockReturnValueOnce(new Promise<void>(resolve => { finishPresence = resolve }))
+    const resumed = engine.handleConnectionSuccess(true)
+    transport = {}
+    finishPresence()
+    await resumed
+    expect(modules.muc.refreshUndiscoveredThreadRooms).not.toHaveBeenCalled()
   })
 
   it('increments the session generation on each connection so a stale run can bail', async () => {

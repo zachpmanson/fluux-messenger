@@ -117,6 +117,7 @@ export class SessionLifecycleEngine {
     // If the system sleeps during an await below and a reconnect fires, the new call increments
     // this counter again, causing the stale run to bail out at its next checkpoint.
     let generation = ++this.sessionGeneration
+    const transport = this.deps.getXmpp()
 
     // The side effects hear the phase before anything else runs, so each starts
     // from the same decision: resumed or fresh. A resumed stream whose local
@@ -153,6 +154,12 @@ export class SessionLifecycleEngine {
 
     // Only run post-session tasks if this generation is still current
     if (this.isSessionStale(generation)) return
+
+    // Only the still-current resumed setup can certify retained room memberships.
+    // A resume upgraded to fresh setup relies on new self-join presence instead.
+    if (this.smResumedSession && transport && this.deps.getXmpp() === transport) {
+      this.deps.muc.refreshUndiscoveredThreadRooms()
+    }
 
     // Write cache integrity marker (used to detect cache clear during SM resumption).
     // Written on both fresh and resumed sessions so the marker is always refreshed.
