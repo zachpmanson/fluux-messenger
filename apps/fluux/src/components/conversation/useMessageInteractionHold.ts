@@ -296,7 +296,8 @@ export function useMessageInteractionHold({
     }
     const onInput = (event: Event) => {
       const target = event.target instanceof Element ? event.target : null
-      if (target?.closest('.message-input') && !target.closest('[data-modal]') &&
+      // Only the main conversation's composer can release its held row and re-pin its list.
+      if (target?.closest('.message-input') && !target.closest('[data-modal], [data-xmpp-thread-panel]') &&
         held.current !== null && !menu.current) {
         cancel()
         ports.current.release(true)

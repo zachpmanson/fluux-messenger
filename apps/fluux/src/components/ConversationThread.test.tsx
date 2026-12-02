@@ -19,7 +19,6 @@ import { RoomThreadSendUnconfirmedError, type Message, type RoomMessage, type Ro
 import { createRoomThreadDrafts } from './conversation/roomThreadDrafts'
 import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import type { MessageListProps } from './conversation/MessageList'
-import type { MessageComposerHandle } from './MessageComposer'
 import { messageRowId } from './conversation/messageRowIdentity'
 import { reactionMentionStore } from '@/stores/reactionMentionStore'
 import { easterEggMentionStore } from '@/stores/easterEggMentionStore'
@@ -34,6 +33,7 @@ const h = vi.hoisted(() => ({
   roomObject: null as unknown,
   account: 'me@example.com',
   listProps: null as unknown,
+  previewListProps: null as unknown,
   composerProps: null as null | Record<string, unknown>,
   headerProps: null as null | Record<string, unknown>,
   focus: undefined as undefined | (() => void),
@@ -129,7 +129,8 @@ vi.mock('@/hooks/useConversationEncryptionState', async (importOriginal) => ({
 }))
 vi.mock('@/hooks/useHasHover', () => ({ useHasHover: () => true, hasHover: () => true }))
 vi.mock('./easter-eggs/EasterEggAnimation', () => ({ EasterEggAnimation: () => <div data-testid="easter-egg-animation" /> }))
-vi.mock('./OccupantPanel', () => ({ OccupantPanel: () => <div data-testid="occupant-panel" /> }))
+vi.mock('./OccupantPanel', () => ({ OccupantPanel: ({ onFocusClose, onClose }: import('./OccupantPanel').OccupantPanelProps) =>
+  <div data-testid="occupant-panel"><button ref={onFocusClose} onClick={onClose}>Close members</button></div> }))
 
 // The list boundary: records its props and draws every row through the view's own renderMessage.
 vi.mock('./conversation/MessageList', async (importOriginal) => {
@@ -139,6 +140,10 @@ vi.mock('./conversation/MessageList', async (importOriginal) => {
   return {
     ...actual,
     MessageList: (props: MessageListProps<Message>) => {
+      if (props.staticRows) {
+        h.previewListProps = props
+        return <actual.MessageList {...props} />
+      }
       h.listProps = props
       const rows = props.timeline.messages
       return (
@@ -160,8 +165,11 @@ vi.mock('./MessageComposer', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./MessageComposer')>()
   return {
     ...actual,
-    MessageComposer: function StubComposer(props: Record<string, unknown> & { ref?: React.Ref<MessageComposerHandle> }) {
-      h.composerProps = props
+    MessageComposer: (props: React.ComponentProps<typeof actual.MessageComposer>) => props.retainSubmittedText
+      ? <actual.MessageComposer {...props} /> : <StubComposer {...props} />,
+  }
+  function StubComposer(props: React.ComponentProps<typeof actual.MessageComposer>) {
+      h.composerProps = { ...props }
       React.useImperativeHandle(props.ref, () => ({
         focus: () => h.focus?.(),
         getText: () => '',
@@ -169,7 +177,6 @@ vi.mock('./MessageComposer', async (importOriginal) => {
         placeCaret: () => {},
       }))
       return <div data-testid="composer" />
-    },
   }
 })
 
@@ -307,6 +314,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     vi.clearAllMocks()
     baseActive.sendMessage.mockReset()
     h.listProps = null
+    h.previewListProps = null
     h.composerProps = null
     h.headerProps = null
     h.serverInfo = null
@@ -326,6 +334,9 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
   afterEach(() => { vi.useRealTimers() })
 
   describe('explicit XMPP threads', () => {
+    const panelRows = (panel: HTMLElement) => [...panel.querySelectorAll<HTMLElement>('[data-message-row-id]')]
+    const panelBodies = (panel: HTMLElement) => panelRows(panel).map(row => row.querySelector('[data-message-body]')?.getAttribute('data-message-body'))
+
     it('shows exact matches in timeline order and leaves the original rows in place', () => {
       const [first, second, third] = kind.messages()
       const threaded = [
@@ -343,7 +354,15 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
       const close = within(panel).getByRole('button', { name: 'common.close' })
       expect(close).toHaveFocus()
-      expect(within(panel).getAllByRole('listitem').map(row => row.querySelector('p')?.textContent)).toEqual([first.body, third.body])
+      expect(panelBodies(panel)).toEqual([first.body, third.body])
+      const threadList = h.previewListProps as MessageListProps<Message>
+      expect(threadList.conversationId).not.toBe(listProps().conversationId)
+      expect(threadList.timeline).not.toHaveProperty('history')
+      expect(threadList.timeline).not.toHaveProperty('window')
+      expect(threadList.readMarkers).toBeUndefined()
+      expect(threadList.handleRef).toBeUndefined()
+      expect(panel.querySelector('[data-message-toolbar], [data-xmpp-thread-trigger]')).toBeNull()
+      expect(panel.querySelector('[data-msg-sender]')).toBeInTheDocument()
       expect(screen.getByTestId('list')).toContainElement(opener)
       expect(screen.getAllByTestId('composer')).toHaveLength(1)
       expect(panel).not.toContainElement(screen.getByTestId('composer'))
@@ -405,19 +424,24 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         expect(history).toHaveFocus()
       }
       expect(h.focus).not.toHaveBeenCalled()
+      // The shared rows keep their own non-mutating affordances in the Tab order.
+      const lastHistoryControl = [...history.querySelectorAll<HTMLElement>('[tabindex="0"]')].at(-1)
+      lastHistoryControl?.focus()
       const editor = within(panel).queryByRole('textbox')
-      const submit = within(panel).queryByRole('button', { name: 'chat.xmppThread.send' })
+      const submit = within(panel).queryByRole('button', { name: 'Send' })
       if (editor) {
         tab()
         expect(editor).toHaveFocus()
         fireEvent.change(editor, { target: { value: 'thread draft' } })
+        tab()
+        expect(within(panel).getByRole('button', { name: 'Emoji picker' })).toHaveFocus()
         tab()
         expect(submit).toHaveFocus()
       }
       tab()
       expect(screen.getByText('Composer zone')).toHaveFocus()
       tab(true)
-      expect(submit ?? history).toHaveFocus()
+      expect(submit ?? lastHistoryControl ?? history).toHaveFocus()
 
       // Simulate the responsive underlay; jsdom does not evaluate Tailwind's media rules.
       const underlay = document.querySelector<HTMLElement>('[data-xmpp-thread-underlay]')!
@@ -425,7 +449,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       tab()
       expect(close).toHaveFocus()
       tab(true)
-      expect(submit ?? history).toHaveFocus()
+      expect(submit ?? lastHistoryControl ?? history).toHaveFocus()
       // If the opener and timeline remain hidden as the panel closes, don't focus either.
       const focusOpener = vi.spyOn(opener, 'focus')
       const focusTimeline = vi.spyOn(timeline, 'focus')
@@ -447,15 +471,18 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const start = within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' })
       fireEvent.click(start)
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
-      expect(within(panel).getByRole('listitem')).toHaveTextContent(head.body)
+      expect(panelRows(panel)[0]).toHaveTextContent(head.body)
       expect(baseActive.sendMessage).not.toHaveBeenCalled()
       const input = within(panel).getByRole('textbox')
-      const submit = within(panel).getByRole('button', { name: 'chat.xmppThread.send' })
+      const submit = within(panel).getByRole('button', { name: 'Send' })
       const form = submit.closest('form')!
       fireEvent.change(input, { target: { value: '  ' } })
       expect(submit).toBeDisabled()
       fireEvent.submit(form)
       expect(baseActive.sendMessage).not.toHaveBeenCalled()
+      expect(panel.querySelector('input[type="file"]')).toBeNull()
+      fireEvent.drop(input, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'attachment.png')] } })
+      expect(h.composerProps?.pendingAttachment).toBeFalsy()
       fireEvent.change(input, { target: { value: '  Thread text!  ' } })
       fireEvent.submit(form)
       fireEvent.submit(form)
@@ -486,10 +513,33 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const echo = roomMessage('new-reply', { threadId: token, isOutgoing: true, body: 'Thread text!' })
       kind.activate(firstId, [head, echo])
       view.rerender(<RoomView />)
-      expect(within(failedPanel).getAllByRole('listitem')).toHaveLength(2)
+      expect(panelRows(failedPanel)).toHaveLength(2)
       expect(within(failedPanel).getByText(echo.body)).toBeInTheDocument()
       expect(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.open' })).toBeInTheDocument()
       expect(head).not.toHaveProperty('threadId')
+    })
+
+    if (kind.name === 'room') it('switches between Members and Threads in the same room accessory', () => {
+      const width = window.innerWidth
+      window.innerWidth = 1100
+      try {
+        const head = roomMessage('head', { stanzaId: 'room-token' })
+        kind.activate(firstId, [head])
+        function Layout() {
+          const [members, setMembers] = React.useState(true)
+          return <RoomView showOccupants={members} onShowOccupantsChange={setMembers} />
+        }
+        render(<Layout />)
+        const slot = screen.getByTestId('occupant-panel').closest('[data-room-accessory]')
+        fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+        const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+        expect(screen.queryByTestId('occupant-panel')).toBeNull()
+        expect(panel.closest('[data-room-accessory]')).toBe(slot)
+        fireEvent.click(within(panel).getByRole('button', { name: 'rooms.members' }))
+        expect(panel).not.toBeInTheDocument()
+        expect(screen.getByTestId('occupant-panel').closest('[data-room-accessory]')).toBe(slot)
+        expect(screen.getByRole('button', { name: 'Close members' })).toHaveFocus()
+      } finally { window.innerWidth = width }
     })
 
     if (kind.name === 'room') it('starts a thread from the message action menu without sending', () => {
@@ -502,7 +552,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       fireEvent.click(start)
       expect(menu).not.toBeInTheDocument()
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
-      expect(within(panel).getByRole('listitem')).toHaveTextContent(head.body)
+      expect(panelRows(panel)[0]).toHaveTextContent(head.body)
       expect(within(panel).getByRole('button', { name: 'common.close' })).toHaveFocus()
       expect(baseActive.sendMessage).not.toHaveBeenCalled()
     })
@@ -510,7 +560,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     if (kind.name === 'room') it('discovers a loaded head before out-of-order replies without nesting or accepting aliases', async () => {
       const token = 'Room&Token'
       const common = { threadId: token }
-      const head = Object.freeze(roomMessage('head', { stanzaId: token }))
+      const head = Object.freeze(roomMessage('head', { stanzaId: token, timestamp: new Date('2024-01-16T10:00:00Z') }))
       const explicit = roomMessage('explicit', { ...common, stanzaId: 'different-token' })
       const alias = roomMessage(token, { originId: token })
       const invalid = roomMessage('wrong-authority', { from: 'alice@example.com', stanzaId: token })
@@ -528,16 +578,16 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const headIndicator = within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.open' })
       fireEvent.click(headIndicator)
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
-      const bodies = () => within(panel).getAllByRole('listitem').map(row => row.querySelector('p')?.textContent)
+      const bodies = () => panelBodies(panel)
       expect(bodies()).toEqual([head.body, explicit.body, second.body])
       fireEvent.keyDown(within(panel).getByRole('textbox'), { key: 'Escape' })
       fireEvent.click(within(rowOf(nested.id)).getByRole('button', { name: 'chat.xmppThread.open' }))
-      expect(within(screen.getByRole('complementary')).getAllByRole('listitem')).toHaveLength(1)
+      expect(panelRows(screen.getByRole('complementary'))).toHaveLength(1)
       fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'common.close' }))
       fireEvent.click(within(rowOf(explicit)).getByRole('button', { name: 'chat.xmppThread.open' }))
-      fireEvent.change(within(screen.getByRole('complementary')).getByRole('textbox'), { target: { value: 'explicit token' } })
-      await act(async () => { fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'chat.xmppThread.send' })) })
-      expect(baseActive.sendMessage).toHaveBeenCalledExactlyOnceWith(firstId, 'explicit token', { threadId: token })
+      fireEvent.change(within(screen.getByRole('complementary')).getByRole('textbox'), { target: { value: '/kick literal thread text' } })
+      await act(async () => { fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'Send' })) })
+      expect(baseActive.sendMessage).toHaveBeenCalledExactlyOnceWith(firstId, '/kick literal thread text', { threadId: token })
       expect(head).not.toHaveProperty('threadId')
       expect(baseActive.fetchOlderHistory).not.toHaveBeenCalled()
       expect(baseActive.loadMessagesAround).not.toHaveBeenCalled()
@@ -554,7 +604,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const original = render(<RoomView roomThreadDrafts={drafts} />)
       open(first)
       fireEvent.change(panel().getByRole('textbox'), { target: { value: 'Room A only' } })
-      await act(async () => { fireEvent.click(panel().getByRole('button', { name: 'chat.xmppThread.send' })) })
+      await act(async () => { fireEvent.click(panel().getByRole('button', { name: 'Send' })) })
       original.unmount()
       kind.activate(secondId, [second])
       const view = render(<RoomView roomThreadDrafts={drafts} />)
@@ -598,10 +648,10 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(draftOpener()).toHaveFocus()
       fireEvent.click(draftOpener()!)
       const panel = within(threadPanel()!)
-      expect(panel.queryByRole('listitem')).not.toBeInTheDocument()
+      expect(panelRows(threadPanel()!)).toHaveLength(0)
       expect(panel.getByRole('textbox')).toHaveValue('Keep for copying')
       expect(panel.getByRole('textbox')).toHaveAttribute('readonly')
-      const submit = panel.getByRole('button', { name: 'chat.xmppThread.send' })
+      const submit = panel.getByRole('button', { name: 'Send' })
       expect(submit).toBeDisabled()
       fireEvent.submit(submit.closest('form')!)
       expect(baseActive.sendMessage).not.toHaveBeenCalled()
@@ -620,7 +670,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
       expect(within(panel).getByRole('textbox')).toHaveAttribute('readonly')
-      const submit = within(panel).getByRole('button', { name: 'chat.xmppThread.send' })
+      const submit = within(panel).getByRole('button', { name: 'Send' })
       expect(submit).toBeDisabled()
       expect(within(panel).getByRole('status')).toHaveTextContent('chat.xmppThread.unavailable')
       fireEvent.submit(submit.closest('form')!)
@@ -640,7 +690,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(within(rowOf('corrected')).queryByRole('button', { name: 'chat.xmppThread.open' })).toBeNull()
       fireEvent.click(within(rowOf('public')).getByRole('button', { name: 'chat.xmppThread.open' }))
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
-      expect(within(panel).getAllByRole('listitem').map(row => row.querySelector('p')?.textContent)).toEqual(['body public'])
+      expect(panelBodies(panel)).toEqual(['body public'])
     })
   })
 

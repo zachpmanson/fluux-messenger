@@ -248,6 +248,19 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
       mediaAutoLoad={mediaAutoLoad}
       rootClassName="flex h-full min-h-0 relative"
       xmppMessages={activeMessages}
+      renderXmppList={(messages, listId) => (
+        <ChatMessageList
+          threadListId={listId}
+          messages={messages.filter(message => message.type === 'chat')}
+          conversationId={activeConversation.id}
+          conversationType={activeConversation.type}
+          contactsByJid={contactsByJid}
+          myBareJid={myBareJid}
+          ownAvatar={ownAvatar}
+          ownNickname={ownNickname}
+          isDarkMode={thread.isDarkMode}
+        />
+      )}
       header={
         <ChatHeader
           name={activeConversation.name}
@@ -391,6 +404,7 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
 
 export const ChatMessageList = memo(function ChatMessageList({
   messages,
+  threadListId,
   messageIngressVersion,
   interiorPlacementVersion = 0,
   contactsByJid,
@@ -407,7 +421,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onEdit,
   lastOutgoingMessageId,
   lastMessageId,
-  activeReactionPickerMessageId,
+  activeReactionPickerMessageId = null,
   onReactionPickerChange,
   retractMessage,
   retryMessage,
@@ -442,30 +456,32 @@ export const ChatMessageList = memo(function ChatMessageList({
   isCatchingUp,
 }: {
   messages: Message[]
+  /** Loaded-only thread preview; never connects to the active conversation controller. */
+  threadListId?: string
   messageIngressVersion?: number
   interiorPlacementVersion?: number
   contactsByJid: Map<string, ContactIdentity>
-  typingUsers: string[]
+  typingUsers?: string[]
   /** Holds the list's command handle; filled in while the list is mounted. */
-  listHandleRef: RefObject<MessageListHandle | null>
+  listHandleRef?: RefObject<MessageListHandle | null>
   onLiveEdgeMeasured?: (atEdge: boolean) => void
   conversationId: string
   conversationType: 'chat' | 'groupchat'
-  sendReaction: (to: string, messageId: ChatMessageTarget, emojis: string[], type: 'chat' | 'groupchat') => Promise<void>
+  sendReaction?: (to: string, messageId: ChatMessageTarget, emojis: string[], type: 'chat' | 'groupchat') => Promise<void>
   myBareJid?: string
   ownAvatar?: string | null
   ownNickname?: string | null
-  onReply: (message: Message) => void
-  onEdit: (message: Message) => void
-  lastOutgoingMessageId: string | null
-  lastMessageId: string | null
-  activeReactionPickerMessageId: string | null
-  onReactionPickerChange: (messageId: string, isOpen: boolean) => void
-  retractMessage: (conversationId: string, messageId: ChatMessageTarget) => Promise<void>
-  retryMessage: (conversationId: string, messageId: string) => Promise<void>
-  selectedMessageId: string | null
-  hasKeyboardSelection: boolean
-  showToolbarForSelection: boolean
+  onReply?: (message: Message) => void
+  onEdit?: (message: Message) => void
+  lastOutgoingMessageId?: string | null
+  lastMessageId?: string | null
+  activeReactionPickerMessageId?: string | null
+  onReactionPickerChange?: (messageId: string, isOpen: boolean) => void
+  retractMessage?: (conversationId: string, messageId: ChatMessageTarget) => Promise<void>
+  retryMessage?: (conversationId: string, messageId: string) => Promise<void>
+  selectedMessageId?: string | null
+  hasKeyboardSelection?: boolean
+  showToolbarForSelection?: boolean
   firstNewMessageRow?: MessageRowRef
   firstNewMessageIsProvisional?: boolean
   firstNewMessageCount?: number
@@ -475,7 +491,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   unreadCount?: number
   targetMessageId?: string | MessageRowRef | null
   clearTargetMessageId?: () => void
-  clearFirstNewMessageId: () => void
+  clearFirstNewMessageId?: () => void
   onMessageSeen?: (messageId: string) => void
   isDarkMode?: boolean
   onScrollToTop?: () => void
@@ -495,12 +511,13 @@ export const ChatMessageList = memo(function ChatMessageList({
   onCatchUpHistory?: (gapStart: number) => void
   isCatchingUp?: boolean
 }) {
+  const threadPreview = threadListId !== undefined
   const { t } = useTranslation()
   const { formatTime, effectiveTimeFormat } = useTimeFormat()
 
   // Selection-aware, hover-intent toolbar hover state (stable handler identities)
   const { hoveredMessageId, handleMessageHover, handleMessageLeave } =
-    useMessageHoverState({ list: listHandleRef, resetKey: conversationId })
+    useMessageHoverState({ list: listHandleRef, resetKey: threadListId ?? conversationId })
 
   const formatTypingUser = (jid: string) => {
     const bareJid = getBareJid(jid)
@@ -533,6 +550,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   const renderMessage = (msg: Message, idx: number, groupMessages: Message[], _showNewMarker: boolean, onMediaLoad: () => void) => (
     <ChatMessageBubble
       message={msg}
+      threadPreview={threadPreview}
       showAvatar={shouldShowAvatar(groupMessages, idx)}
       isGroupEnd={idx === groupMessages.length - 1 || shouldShowAvatar(groupMessages, idx + 1)}
       groupSecurityContext={groupMessages[groupHeaderIndex(groupMessages, idx)].securityContext}
@@ -558,8 +576,8 @@ export const ChatMessageList = memo(function ChatMessageList({
       isDarkMode={isDarkMode}
       onMediaLoad={onMediaLoad}
       isHovered={hoveredMessageId === messageRowId(msg)}
-      onMouseEnter={handleMessageHover}
-      onMouseLeave={handleMessageLeave}
+      onMouseEnter={threadPreview ? undefined : handleMessageHover}
+      onMouseLeave={threadPreview ? undefined : handleMessageLeave}
       formatTime={formatTime}
       timeFormat={effectiveTimeFormat}
       highlightTerms={highlightTerms}
@@ -567,6 +585,17 @@ export const ChatMessageList = memo(function ChatMessageList({
       resolveMentionColor={resolveMentionColor}
     />
   )
+
+  if (threadPreview) {
+    return <MessageListComponent
+      key={threadListId}
+      conversationId={threadListId}
+      timeline={{ messages }}
+      staticRows={{ preserveOrder: true, localRegionLabel: t('chat.xmppThread.messages') }}
+      renderMessage={renderMessage}
+      emptyState={<p className="text-sm text-fluux-muted">{t('chat.xmppThread.empty')}</p>}
+    />
+  }
 
   return (
     <MessageListComponent
@@ -602,7 +631,7 @@ export const ChatMessageList = memo(function ChatMessageList({
       }}
       target={{ id: targetMessageId, onConsumed: clearTargetMessageId }}
       handleRef={listHandleRef}
-      typing={{ users: typingUsers, format: formatTypingUser }}
+      typing={typingUsers && { users: typingUsers, format: formatTypingUser }}
       renderMessage={renderMessage}
       formatMessageForCopy={formatMessageForCopy}
       lastSentMessageId={lastSentMessageId}
@@ -620,6 +649,7 @@ export const ChatMessageList = memo(function ChatMessageList({
 
 interface ChatMessageBubbleProps {
   message: Message
+  threadPreview?: boolean
   showAvatar: boolean
   isGroupEnd: boolean
   /** Security context of this row's group header (see MessageBubble's groupSecurityContext). */
@@ -629,19 +659,19 @@ interface ChatMessageBubbleProps {
   ownNickname?: string | null
   conversationId: string
   conversationType: 'chat' | 'groupchat'
-  sendReaction: (to: string, messageId: ChatMessageTarget, emojis: string[], type: 'chat' | 'groupchat') => Promise<void>
+  sendReaction?: (to: string, messageId: ChatMessageTarget, emojis: string[], type: 'chat' | 'groupchat') => Promise<void>
   myBareJid?: string
   contactsByJid: Map<string, ContactIdentity>
-  onReply: (message: Message) => void
-  onEdit: (message: Message) => void
+  onReply?: (message: Message) => void
+  onEdit?: (message: Message) => void
   isLastOutgoing: boolean
   isLastMessage: boolean
   hideToolbar?: boolean
   // Receives the row's own id so the row can be passed a STABLE handler (the id
   // is bound inside the row, not via a per-render closure in the parent).
   onReactionPickerChange?: (messageId: string, isOpen: boolean) => void
-  retractMessage: (conversationId: string, messageId: ChatMessageTarget) => Promise<void>
-  retryMessage: (conversationId: string, messageId: string) => Promise<void>
+  retractMessage?: (conversationId: string, messageId: ChatMessageTarget) => Promise<void>
+  retryMessage?: (conversationId: string, messageId: string) => Promise<void>
   isSelected?: boolean
   hasKeyboardSelection?: boolean
   showToolbarForSelection?: boolean
@@ -666,6 +696,7 @@ interface ChatMessageBubbleProps {
 
 const ChatMessageBubble = memo(function ChatMessageBubble({
   message,
+  threadPreview,
   showAvatar,
   isGroupEnd,
   groupSecurityContext,
@@ -705,7 +736,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
   // Resolve the replied-to message reactively from the store. Reading a
   // render-time lookup here would freeze this memoized row on the XEP-0428
   // fallback when the quoted message only paginates in later.
-  const replyTarget = useReferencedMessage({ type: 'chat', conversationId, id: message.replyTo?.id })
+  const replyTarget = useReferencedMessage({ type: 'chat', conversationId, id: threadPreview ? undefined : message.replyTo?.id })
 
   // Use display name from roster, fall back to JID username
   // For outgoing messages, use own nickname if set
@@ -725,7 +756,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
 
   // Handle reaction toggle
   const handleReaction = (emoji: string) => {
-    if (!myBareJid) return
+    if (!myBareJid || !sendReaction) return
 
     const newReactions = myReactions.includes(emoji)
       ? myReactions.filter(e => e !== emoji)
@@ -787,6 +818,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
     <>
       <MessageBubble
         message={message}
+        threadPreview={threadPreview}
         showAvatar={showAvatar}
         isGroupEnd={isGroupEnd}
         groupSecurityContext={groupSecurityContext}
@@ -808,7 +840,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
         senderJid={message.isOutgoing ? myBareJid : getBareJid(message.from)}
         senderContact={message.isOutgoing ? undefined : senderContact}
         myReactions={myReactions}
-        onReaction={handleReaction}
+        onReaction={sendReaction ? handleReaction : undefined}
         getReactorName={getReactorName}
         getReactorDetails={(jid) => {
           const bareJid = getBareJid(jid)
@@ -818,10 +850,10 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
             avatarUrl: bareJid === myBareJid ? ownAvatar || undefined : contactsByJid.get(bareJid)?.avatar,
           }
         }}
-        onReply={() => onReply(message)}
-        onEdit={() => onEdit(message)}
+        onReply={() => onReply?.(message)}
+        onEdit={() => onEdit?.(message)}
         onDelete={async () => setShowDeleteConfirm(true)}
-        onRetry={message.deliveryError ? () => {
+        onRetry={message.deliveryError && retryMessage ? () => {
           retryMessage(conversationId, message.id).catch((err: unknown) => {
             const key = encryptionSendErrorKey(err)
             if (key) useToastStore.getState().addToast('error', t(key))
@@ -845,7 +877,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
           variant="danger"
           onConfirm={() => {
             setShowDeleteConfirm(false)
-            void retractMessage(conversationId, message)
+            void retractMessage?.(conversationId, message)
           }}
           onCancel={() => setShowDeleteConfirm(false)}
         />

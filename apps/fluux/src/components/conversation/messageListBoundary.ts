@@ -124,6 +124,10 @@ export type MessageListHandleCurrent = { readonly current: MessageListHandle | n
  * row, never auto-scroll, and stay outside the positioning controller.
  */
 export interface StaticRows<T extends BaseMessage> {
+  /** Keep caller-supplied order (a thread head may postdate a reply). */
+  preserveOrder?: boolean
+  /** A focusable preview beside a live list; it must not register global scroll shortcuts. */
+  localRegionLabel?: string
   /** Previews may override row handles, React keys and deduplication. Must match scroll targets. */
   getId?: (message: T) => string
   /**

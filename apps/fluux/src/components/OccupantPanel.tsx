@@ -37,6 +37,7 @@ export interface OccupantPanelProps {
   contactsByJid: Map<string, ContactIdentity>
   ownAvatar?: string | null
   onClose: () => void
+  onFocusClose?: (button: HTMLButtonElement | null) => void
   onStartChat?: (jid: string) => void
   /** Start a private "whisper" (XEP-0045 §7.5) with an occupant by nick */
   onWhisper?: (nick: string) => void
@@ -307,6 +308,7 @@ export function OccupantPanel({
   contactsByJid,
   ownAvatar,
   onClose,
+  onFocusClose,
   onStartChat,
   onWhisper,
   onShowProfile,
@@ -714,6 +716,7 @@ export function OccupantPanel({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              ref={onFocusClose}
               onClick={onClose}
               className="p-1 rounded hover:bg-fluux-hover text-fluux-muted hover:text-fluux-text transition-colors"
             >
@@ -727,6 +730,7 @@ export function OccupantPanel({
             <Tooltip content={t('rooms.closePanel')} position="left">
               <button
                 type="button"
+                ref={onFocusClose}
                 onClick={onClose}
                 aria-label={t('rooms.closePanel')}
                 className="p-1 rounded hover:bg-fluux-hover text-fluux-muted hover:text-fluux-text transition-colors tap-target"

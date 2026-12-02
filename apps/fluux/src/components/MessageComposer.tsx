@@ -179,6 +179,13 @@ interface MessageComposerProps {
   onSend: (text: string) => Promise<boolean>
   /** Consume the persisted draft at submission; return a rollback for a failed send. */
   onConsumeDraft?: () => () => void
+  /** The caller’s controlled draft owns pending text, cleanup and recovery. */
+  retainSubmittedText?: boolean
+  /** Keep a gated draft selectable without allowing edits. */
+  readOnly?: boolean
+  /** Do not offer the attachment/poll drawer. */
+  hideAttachmentControls?: boolean
+  inputLabel?: string
   /** Send easter egg animation */
   onSendEasterEgg?: (animation: string) => void
   /** Callback to open poll creator — when set, shows a poll button in the toolbar */
@@ -276,6 +283,10 @@ export function MessageComposer({
   onComposingChange,
   onSend,
   onConsumeDraft,
+  retainSubmittedText = false,
+  readOnly = false,
+  hideAttachmentControls = false,
+  inputLabel,
   onCreatePoll,
   onSendTypingState,
   typingNotificationsEnabled = true,
@@ -351,7 +362,7 @@ export function MessageComposer({
   const submitting = useRef(false)
   // A large photo still being prepared, failed, or too large for the server cannot be sent yet.
   const photoBlocked = !editingMessage && photoBlocksSend(pendingAttachment, encryptionState?.kind === 'encrypted')
-  const sendDisabled = sendGated || photoBlocked
+  const sendDisabled = readOnly || sendGated || photoBlocked
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const [editAttachmentRemoved, setEditAttachmentRemoved] = useState(false)
   // A caret offset only means something for the text it was measured against.
@@ -381,7 +392,7 @@ export function MessageComposer({
   const emojiAutocompleteListboxId = `${useId()}-emoji-autocomplete`
   // External overlays are already ordered by their owner (help, command, then
   // mention). Inline emoji completion is the final fallback in that priority.
-  const isEmojiAutocompleteActive = !hasExternalOverlay && emojiAutocomplete.state.isActive
+  const isEmojiAutocompleteActive = !readOnly && !hasExternalOverlay && emojiAutocomplete.state.isActive
   const selectedEmojiMatch = emojiAutocomplete.state.matches[emojiAutocomplete.state.selectedIndex]
   // Emoji completion is the composer's own overlay. An owner of the external
   // overlay slot (a room's mention list) replaces these with its own.
@@ -714,6 +725,7 @@ export function MessageComposer({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (disabled || sendDisabled) return
 
     const trimmed = text.trim()
 
@@ -725,7 +737,7 @@ export function MessageComposer({
     // For normal messages, require text OR pending attachment. For edits, allow empty to trigger retraction or attachment-only.
     const keepsForward = !!editingMessage?.forwardQuote
     if (!trimmed && !isEmptyEdit && !hasAttachmentOnly && !pendingAttachment && !keepsForward) return
-    if (submitting.current || photoBlocked) return
+    if (submitting.current) return
 
     // Transfer ownership out of the draft before any asynchronous work. Otherwise
     // unmounting can save this pending message as a fresh, sendable draft.
@@ -734,9 +746,10 @@ export function MessageComposer({
     const submittedText = text
     const submittedEditVersion = editBufferVersion.current
     const ownsSubmittedEdit = () => mounted.current && editBufferVersion.current === submittedEditVersion
-    const rollbackDraft = !editingMessage ? onConsumeDraft?.() : undefined
-    if (!editingMessage) setText('')
+    const rollbackDraft = !editingMessage && !retainSubmittedText ? onConsumeDraft?.() : undefined
+    if (!editingMessage && !retainSubmittedText) setText('')
     const restore = () => {
+      if (retainSubmittedText) return
       if (rollbackDraft) rollbackDraft()
       else if (mounted.current) setText(mergeFailedDraft(textRef.current, submittedText))
     }
@@ -811,12 +824,13 @@ export function MessageComposer({
   // A modal's focus trap listens on its panel and sees Tab before React's bubble handlers.
   // Accepting the suggestion in the capture phase marks the key as used before the trap runs.
   const handleKeyDownCapture = (e: React.KeyboardEvent<ComposerInputElement>) => {
-    if (e.key !== 'Tab' || !isEmojiAutocompleteActive) return
+    if (e.nativeEvent.isComposing || e.key !== 'Tab' || !isEmojiAutocompleteActive) return
     e.preventDefault()
     selectEmoji(emojiAutocomplete.state.selectedIndex)
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<ComposerInputElement>) => {
+    if (e.nativeEvent.isComposing) return
     // The capture handler above already accepted the suggestion for this key.
     if (e.key === 'Tab' && e.defaultPrevented) return
     const enterSends = e.key === 'Enter' && !e.shiftKey && !usesMobileEnterKey()
@@ -888,7 +902,7 @@ export function MessageComposer({
   // On Linux/Tauri, WebKitGTK may not expose clipboard images through the web API,
   // so we fall back to native clipboard reading via tauri-plugin-clipboard-manager.
   const handlePaste = (e: React.ClipboardEvent<HTMLElement>) => {
-    if (!onFileSelect) return
+    if (readOnly || hideAttachmentControls || !onFileSelect) return
 
     const clipboardData = e.clipboardData
     if (!clipboardData) return
@@ -973,6 +987,8 @@ export function MessageComposer({
       onSelect={handleSelect}
       onPaste={handlePaste}
       placeholder={effectivePlaceholder}
+      aria-label={inputLabel}
+      readOnly={readOnly}
       rows={1}
       spellCheck={true}
       autoCorrect="on"
@@ -1203,6 +1219,7 @@ export function MessageComposer({
       )}
 
       <div className="composer-actions">
+        {!hideAttachmentControls && <>
         {/* Hidden file input */}
         <input
           ref={fileInputRef}
@@ -1270,6 +1287,8 @@ export function MessageComposer({
           )}
         </div>
 
+        </>}
+
         {/* Leading encryption lock — calm gray reminder, teal once verified, amber ShieldAlert on blocked */}
         {lockInfo && (
           onEncryptionClick ? (
@@ -1317,9 +1336,10 @@ export function MessageComposer({
         </div>
 
         {/* Emoji button */}
-        <div className="relative [grid-area:emoji] composer-drawer-item" ref={emojiPickerRef}>
+        {!readOnly && <div className="relative [grid-area:emoji] composer-drawer-item" ref={emojiPickerRef}>
           <button
             type="button"
+            aria-label={inputLabel ? t('chat.emojiPicker', 'Emoji picker') : undefined}
             onMouseDown={handleEmojiMouseDown}
             onClick={() => setShowEmojiPicker(!showEmojiPicker)}
             onMouseEnter={() => { void emojiPickerImport() }}
@@ -1339,7 +1359,7 @@ export function MessageComposer({
               </Suspense>
             </div>
           )}
-        </div>
+        </div>}
 
         {/* Send button — liquid glass lit by the aurora when a message is ready
             to send (identity tied to the brand action); muted while empty.

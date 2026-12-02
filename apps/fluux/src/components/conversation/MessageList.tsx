@@ -83,6 +83,7 @@ import { ForwardMessageProvider } from './forwardMessageContext'
 
 // Selection is row-identified; an id-less row falls back to its client id.
 const EMPTY_TYPING_USERS: string[] = []
+const ignorePreviewMediaLoad = () => {}
 const getMessageId = (message: BaseMessage) => messageRowId(message) ?? message.id
 
 // ============================================================================
@@ -157,6 +158,9 @@ export function MessageList<T extends BaseMessage>({
   const formatTypingUser = typing?.format
   const staticMode = !!staticRows
   const getStaticMessageId = staticRows?.getId
+  const preserveOrder = staticRows?.preserveOrder
+  const localRegionLabel = staticRows?.localRegionLabel
+  const isolated = localRegionLabel !== undefined
   // The loading placeholder replaces the list only while the first load runs.
   const isLoading = !!loadingState
   // Detect render loops before they freeze the UI
@@ -212,7 +216,7 @@ export function MessageList<T extends BaseMessage>({
   // Group messages by date for rendering with separators. Memoized so the virtualizer
   // (and the legacy map) receive a stable array when messages are unchanged — an unstable
   // ref here amplifies the @tanstack measure-settling into a render burst.
-  const groupedMessages = useMemo(() => groupMessagesByDate(deduplicatedMessages), [deduplicatedMessages])
+  const groupedMessages = useMemo(() => groupMessagesByDate(deduplicatedMessages, preserveOrder), [deduplicatedMessages, preserveOrder])
   const rowKeys = useMemo(() => messageRowKeys(deduplicatedMessages), [deduplicatedMessages])
 
   // Compute derived values for scroll hook
@@ -589,6 +593,7 @@ export function MessageList<T extends BaseMessage>({
     lastMessageId,
     lastMessageRowKey,
     staticMode,
+    globalShortcuts: !isolated,
     virtualizer: activeVirtualizer,
     onInteractionEnd: () => cancelInteractionRef.current(),
   })
@@ -686,7 +691,7 @@ export function MessageList<T extends BaseMessage>({
   //
   // Gated on __FLUUX_ANOMALY__ — see the note on the offset probe above.
   useEffect(() => {
-    if (!__FLUUX_ANOMALY__ || typeof window === 'undefined') return
+    if (staticMode || !__FLUUX_ANOMALY__ || typeof window === 'undefined') return
 
     const devWindow = window as unknown as Record<string, unknown>
     devWindow.__fluuxTriggerLoadOlder = handleLoadEarlier
@@ -701,7 +706,7 @@ export function MessageList<T extends BaseMessage>({
         delete devWindow.__fluuxTriggerMediaLoad
       }
     }
-  }, [handleLoadEarlier, handleMediaLoad])
+  }, [handleLoadEarlier, handleMediaLoad, staticMode])
 
   // --------------------------------------------------------------------------
   // VIEWPORT OBSERVER (tracks the bottom-most visible row for the read pointer)
@@ -714,7 +719,7 @@ export function MessageList<T extends BaseMessage>({
     conversationId,
     onMessageSeen,
     onVisibleRows: !staticMode && onFocusedVisibleRows ? onVisibleRows : undefined,
-    enabled: !isLoading && messages.length > 0,
+    enabled: !staticMode && !isLoading && messages.length > 0,
   })
 
   // --------------------------------------------------------------------------
@@ -892,11 +897,14 @@ export function MessageList<T extends BaseMessage>({
       {/* Scrollable message container - always mounted to preserve scroll position */}
       <div
         ref={setScrollContainerRef}
-        onScroll={handleScroll}
-        onWheel={handleWheel}
+        onScroll={isolated ? undefined : handleScroll}
+        onWheel={isolated ? undefined : handleWheel}
         className="flex-1 overflow-y-auto overflow-x-hidden px-4 pt-4 pb-0 overscroll-contain"
         style={{ overflowAnchor: 'auto' }}
         data-message-list
+        role={isolated ? 'region' : undefined}
+        aria-label={localRegionLabel}
+        tabIndex={isolated ? 0 : undefined}
         data-message-interaction={interaction.heldMessageId ?? undefined}
       >
         {hasContent && <div aria-hidden="true" data-scroll-fade="top" className="message-scroll-fade-top" />}
@@ -1003,7 +1011,7 @@ export function MessageList<T extends BaseMessage>({
                     {showNewMarker && (
                       <NewMessageMarker count={dividerCount} provisional={firstNewMessageIsProvisional} />
                     )}
-                    <RegionErrorBoundary region="message" variant="message" resetKey={msg}>{renderMessage(msg, idx, group.messages, showNewMarker, handleMediaLoad)}</RegionErrorBoundary>
+                    <RegionErrorBoundary region="message" variant="message" resetKey={msg}>{renderMessage(msg, idx, group.messages, showNewMarker, isolated ? ignorePreviewMediaLoad : handleMediaLoad)}</RegionErrorBoundary>
                   </div>
                 )
               })}

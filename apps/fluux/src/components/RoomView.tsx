@@ -132,6 +132,7 @@ const triggerRoomAnimation = (id: string, animation: string, senderName: string)
 
 export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = false, onShowOccupantsChange, onStartChat, onShowProfile, findOnPageRef, onSearchInConversation, onShowSavedInConversation, covered = false, renderMobileOccupants, onCloseMobileOccupants, onRegisterDraftResume, roomThreadDrafts }: RoomViewProps) {
   const [localThreadDrafts] = useState(createRoomThreadDrafts)
+  const focusMembersOnOpen = useRef(false)
   const { t } = useTranslation()
   // Active-room state + messaging/scroll actions. Poll / moderation /
   // management actions come from the focused hooks below (they subscribe to no
@@ -246,6 +247,11 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   }
 
   const handleCloseOccupants = () => setShowOccupants(false)
+  const handleMemberCloseMount = useCallback((button: HTMLButtonElement | null) => {
+    if (!button || !focusMembersOnOpen.current) return
+    focusMembersOnOpen.current = false
+    button.focus({ preventScroll: true })
+  }, [])
 
   // Nick context menu state (right-click / long-press on nick in messages)
   const nickMenu = useContextMenu()
@@ -378,6 +384,17 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
         mediaAutoLoad={mediaAutoLoad}
         rootClassName="flex flex-1 min-h-0 relative"
         xmppMessages={displayMessages}
+        renderXmppList={(messages, listId) => (
+          <RoomMessageList
+            threadListId={listId}
+            messages={messages.filter(message => message.type === 'groupchat')}
+            room={stableRoom ?? activeRoom}
+            contactsByJid={contactsByJid}
+            ownAvatar={ownAvatar}
+            membershipPhase={membershipPhase}
+            isDarkMode={thread.isDarkMode}
+          />
+        )}
         xmppRoom={{
           allowHeads: !activeRoom.isPrivate && !activeRoom.isIrcGateway,
           jid: activeRoom.jid,
@@ -530,38 +547,42 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
           </>
         }
         columnEnd={<>{warningDialog}{passwordDialog}</>}
-        aside={
-          <>
-      {/* Occupant panel (>=768px; mobile uses the layout-owned pane below).
-          Below lg it's a right-edge drawer over a dimmed backdrop so it doesn't
-          squeeze the chat into a narrow column on tablets; at lg+ there's room
-          for it as an in-flow side column. */}
-      {showOccupants && !isSmallScreen() && (
-        <>
-          <button
-            type="button"
-            aria-hidden="true"
-            tabIndex={-1}
-            onClick={handleCloseOccupants}
-            className="fixed-below-titlebar z-[32] bg-black/50 lg:hidden"
-          />
-          <div className="fixed bottom-0 top-[var(--fluux-window-titlebar-height)] end-0 z-40 flex shadow-xl animate-drawer-in lg:static lg:z-auto lg:shadow-none lg:shrink-0 lg:@container/members lg:w-[clamp(13rem,calc(100%_-_16rem),16rem)]">
-            <RegionErrorBoundary region="occupants" variant="panel" resetKey={activeRoom.jid}>
-              <OccupantPanel
-                room={activeRoom}
-                contactsByJid={contactsByJid}
-                ownAvatar={ownAvatar}
-                onClose={handleCloseOccupants}
-                onStartChat={onStartChat}
-                onWhisper={enterWhisperMode}
-                onShowProfile={onShowProfile}
+        roomAccessory={{
+          membersOpen: showOccupants,
+          closeMembers: handleCloseOccupants,
+          openMembers: onShowOccupantsChange ? () => {
+            focusMembersOnOpen.current = true
+            setShowOccupants(true)
+          } : undefined,
+          render: (panel, closeThread) => {
+            if (!panel && (!showOccupants || isSmallScreen())) return null
+            return <>
+              {/* Under lg the shared accessory is a drawer; mobile Threads cover the view.
+                  Mobile Members still use the layout's existing navigable pane. */}
+              <button
+                type="button"
+                aria-hidden="true"
+                tabIndex={-1}
+                onClick={panel ? closeThread : handleCloseOccupants}
+                className="fixed-below-titlebar z-[32] bg-black/50 max-md:hidden lg:hidden"
               />
-            </RegionErrorBoundary>
-          </div>
-        </>
-      )}
-          </>
-        }
+              <div data-room-accessory className="absolute inset-0 z-20 flex min-h-0 md:fixed md:inset-auto md:bottom-0 md:top-[var(--fluux-window-titlebar-height)] md:end-0 md:z-40 md:shadow-xl md:animate-drawer-in lg:static lg:z-auto lg:shadow-none lg:shrink-0 lg:@container/members lg:w-[clamp(13rem,calc(100%_-_16rem),16rem)]">
+                {panel || <RegionErrorBoundary region="occupants" variant="panel" resetKey={activeRoom.jid}>
+                  <OccupantPanel
+                    room={activeRoom}
+                    contactsByJid={contactsByJid}
+                    ownAvatar={ownAvatar}
+                    onClose={handleCloseOccupants}
+                    onFocusClose={handleMemberCloseMount}
+                    onStartChat={onStartChat}
+                    onWhisper={enterWhisperMode}
+                    onShowProfile={onShowProfile}
+                  />
+                </RegionErrorBoundary>}
+              </div>
+            </>
+          },
+        }}
         overlays={
           <>
       {/* Nick context menu (right-click / long-press on nick in messages) */}
@@ -714,6 +735,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
           contactsByJid={contactsByJid}
           ownAvatar={ownAvatar}
           onClose={onCloseMobileOccupants ?? handleCloseOccupants}
+          onFocusClose={handleMemberCloseMount}
           onStartChat={onStartChat}
           onShowProfile={onShowProfile}
           onWhisper={(nick) => {
@@ -734,6 +756,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
 
 export const RoomMessageList = memo(function RoomMessageList({
   messages,
+  threadListId,
   identityMessages = messages,
   loadedMessageCount: suppliedLoadedMessageCount,
   messageIngressVersion,
@@ -753,7 +776,7 @@ export const RoomMessageList = memo(function RoomMessageList({
   lastOutgoingMessageId,
   lastMessageId,
   typingUsers,
-  activeReactionPickerMessageId,
+  activeReactionPickerMessageId = null,
   onReactionPickerChange,
   retractMessage,
   moderateMessage,
@@ -792,12 +815,14 @@ export const RoomMessageList = memo(function RoomMessageList({
   isCatchingUp,
 }: {
   messages: RoomMessage[]
+  /** Loaded-only thread preview; never connects to the active conversation controller. */
+  threadListId?: string
   identityMessages?: readonly RoomMessage[]
   loadedMessageCount?: number
   messageIngressVersion?: number
   interiorPlacementVersion?: number
   /** Holds the list's command handle; filled in while the list is mounted. */
-  listHandleRef: RefObject<MessageListHandle | null>
+  listHandleRef?: RefObject<MessageListHandle | null>
   onLiveEdgeMeasured?: (atEdge: boolean) => void
   room: Room
   peerReadMarkers?: RoomReadMarkers
@@ -810,29 +835,29 @@ export const RoomMessageList = memo(function RoomMessageList({
   unreadCount?: number
   contactsByJid: Map<string, ContactIdentity>
   ownAvatar?: string | null
-  sendReaction: (roomJid: string, messageId: string, emojis: string[]) => Promise<void>
-  votePoll: (roomJid: string, messageId: string, optionEmoji: string, currentMyReactions: string[], poll: PollData, isClosed?: boolean) => Promise<void>
-  closePoll: (roomJid: string, messageId: string) => Promise<string | null>
-  onReply: (message: RoomMessage) => void
-  onEdit: (message: RoomMessage) => void
-  lastOutgoingMessageId: string | null
-  lastMessageId: string | null
-  typingUsers: string[]
-  activeReactionPickerMessageId: string | null
-  onReactionPickerChange: (messageId: string, isOpen: boolean) => void
-  retractMessage: (roomJid: string, messageId: string) => Promise<void>
-  moderateMessage: (roomJid: string, stanzaId: string, reason?: string) => Promise<void>
+  sendReaction?: (roomJid: string, messageId: string, emojis: string[]) => Promise<void>
+  votePoll?: (roomJid: string, messageId: string, optionEmoji: string, currentMyReactions: string[], poll: PollData, isClosed?: boolean) => Promise<void>
+  closePoll?: (roomJid: string, messageId: string) => Promise<string | null>
+  onReply?: (message: RoomMessage) => void
+  onEdit?: (message: RoomMessage) => void
+  lastOutgoingMessageId?: string | null
+  lastMessageId?: string | null
+  typingUsers?: string[]
+  activeReactionPickerMessageId?: string | null
+  onReactionPickerChange?: (messageId: string, isOpen: boolean) => void
+  retractMessage?: (roomJid: string, messageId: string) => Promise<void>
+  moderateMessage?: (roomJid: string, stanzaId: string, reason?: string) => Promise<void>
   onModerateSender?: (message: RoomMessage, reason?: string) => void
-  selectedMessageId: string | null
-  hasKeyboardSelection: boolean
-  showToolbarForSelection: boolean
+  selectedMessageId?: string | null
+  hasKeyboardSelection?: boolean
+  showToolbarForSelection?: boolean
   firstNewMessageRow?: MessageRowRef
   firstNewMessageIsProvisional?: boolean
   firstNewMessageCount?: number
   readPointerRow?: MessageRowRef
   targetMessageId?: string | MessageRowRef | null
   clearTargetMessageId?: () => void
-  clearFirstNewMessageId: () => void
+  clearFirstNewMessageId?: () => void
   onMessageSeen?: (messageId: string) => void
   membershipPhase: ReturnType<typeof selectRoomMembershipPhase>
   isDarkMode?: boolean
@@ -847,7 +872,7 @@ export const RoomMessageList = memo(function RoomMessageList({
   onNickContextMenu?: (nick: string, e: React.MouseEvent) => void
   onNickTouchStart?: (nick: string, e: React.TouchEvent) => void
   onNickTouchEnd?: () => void
-  setAffiliation: (roomJid: string, userJid: string, affiliation: RoomAffiliation, reason?: string) => Promise<void>
+  setAffiliation?: (roomJid: string, userJid: string, affiliation: RoomAffiliation, reason?: string) => Promise<void>
   highlightTerms?: string[]
   currentMatchId?: string
   lastSentMessageId?: string | null
@@ -860,12 +885,13 @@ export const RoomMessageList = memo(function RoomMessageList({
   const sharingSnapshot = useCallback(() => peerReadMarkers?.isEnabledFor(room.jid) ?? false, [peerReadMarkers, room.jid])
   const collectViews = useSyncExternalStore(peerReadMarkers?.subscribe ?? noPeerMarkerSubscription, sharingSnapshot)
   useEffect(() => peerReadMarkers?.watchConsent(room.jid), [peerReadMarkers, room.jid])
+  const threadPreview = threadListId !== undefined
   const { t } = useTranslation()
   const { formatTime, effectiveTimeFormat } = useTimeFormat()
 
   // Selection-aware, hover-intent toolbar hover state (stable handler identities)
   const { hoveredMessageId, handleMessageHover, handleMessageLeave } =
-    useMessageHoverState({ list: listHandleRef, resetKey: room.jid })
+    useMessageHoverState({ list: listHandleRef, resetKey: threadListId ?? room.jid })
 
   // Set of original poll message IDs that have been closed (a poll-closed message references them).
   // Used to disable the "Close poll" button on already-closed polls. Each row receives a
@@ -897,6 +923,7 @@ export const RoomMessageList = memo(function RoomMessageList({
   const identityKey = JSON.stringify([getStorageScopeJid(), room.jid])
   const mentionColors = useMemo(() => {
     let identities = roomMentionIdentities.get(identityKey)
+    if (threadPreview) identities = new Map(identities)
     if (!identities) {
       identities = new Map()
       roomMentionIdentities.set(identityKey, identities)
@@ -904,7 +931,7 @@ export const RoomMessageList = memo(function RoomMessageList({
     rememberRoomNickIdentities(room, identityMessages, identities)
     const colors = resolveRoomMentionColors(room, contactsByJid, isDarkMode ?? true, identities, previousMentionColors)
     return colors
-  }, [identityKey, room, identityMessages, contactsByJid, isDarkMode, previousMentionColors])
+  }, [identityKey, room, identityMessages, contactsByJid, isDarkMode, previousMentionColors, threadPreview])
   if (mentionColors !== previousMentionColors) setPreviousMentionColors(mentionColors)
   const [previousKnownNicks, setPreviousKnownNicks] = useState<ReadonlySet<string>>(new Set())
   const knownNicks = stableNickSet(mentionColors, previousKnownNicks)
@@ -1014,7 +1041,7 @@ export const RoomMessageList = memo(function RoomMessageList({
     let replyAvatarUrl: string | undefined
     let replyAvatarIdentifier: string | undefined
     let replyBareJid: string | undefined
-    if (msg.replyTo) {
+    if (msg.replyTo && !threadPreview) {
       // Reply-target nick from the XEP-0461 `to` JID (room@server/nick). The reply BODY
       // is resolved reactively in the row via useReferencedMessage; only the preview
       // avatar is resolved here so it can be passed down as a memo-safe primitive.
@@ -1038,6 +1065,7 @@ export const RoomMessageList = memo(function RoomMessageList({
       <RoomMessageBubbleWrapper
         peerReadMarkers={collectViews ? peerReadMarkers : undefined}
         message={msg}
+        threadPreview={threadPreview}
         rowId={rowId}
         showAvatar={shouldShowAvatar(groupMessages, idx)}
         isGroupEnd={idx === groupMessages.length - 1 || shouldShowAvatar(groupMessages, idx + 1)}
@@ -1086,8 +1114,8 @@ export const RoomMessageList = memo(function RoomMessageList({
         isDarkMode={isDarkMode}
         onMediaLoad={onMediaLoad}
         isHovered={hoveredMessageId === rowId}
-        onMouseEnter={handleMessageHover}
-        onMouseLeave={handleMessageLeave}
+        onMouseEnter={threadPreview ? undefined : handleMessageHover}
+        onMouseLeave={threadPreview ? undefined : handleMessageLeave}
         formatTime={formatTime}
         timeFormat={effectiveTimeFormat}
         onNickContextMenu={onNickContextMenu}
@@ -1098,6 +1126,17 @@ export const RoomMessageList = memo(function RoomMessageList({
         isCurrentMatch={rowId === currentMatchId}
       />
     )
+  }
+
+  if (threadPreview) {
+    return <MessageList
+      key={threadListId}
+      conversationId={threadListId}
+      timeline={{ messages }}
+      staticRows={{ preserveOrder: true, localRegionLabel: t('chat.xmppThread.messages') }}
+      renderMessage={renderMessage}
+      emptyState={<p className="text-sm text-fluux-muted">{t('chat.xmppThread.empty')}</p>}
+    />
   }
 
   return (
@@ -1141,7 +1180,7 @@ export const RoomMessageList = memo(function RoomMessageList({
       }}
       target={{ id: targetMessageId, onConsumed: clearTargetMessageId }}
       handleRef={listHandleRef}
-      typing={{ users: typingUsers }}
+      typing={typingUsers && { users: typingUsers }}
       renderMessage={renderMessage}
       formatMessageForCopy={formatMessageForCopy}
       lastSentMessageId={lastSentMessageId}
@@ -1155,6 +1194,7 @@ export const RoomMessageList = memo(function RoomMessageList({
 interface RoomMessageBubbleWrapperProps {
   peerReadMarkers?: RoomReadMarkers
   message: RoomMessage
+  threadPreview?: boolean
   rowId: string
   showAvatar: boolean
   isGroupEnd: boolean
@@ -1193,18 +1233,18 @@ interface RoomMessageBubbleWrapperProps {
   contactsByJid: Map<string, ContactIdentity>
   mentionColors: ReadonlyMap<string, string>
   ownAvatar?: string | null
-  sendReaction: (roomJid: string, messageId: string, emojis: string[]) => Promise<void>
-  votePoll: (roomJid: string, messageId: string, optionEmoji: string, currentMyReactions: string[], poll: PollData, isClosed?: boolean) => Promise<void>
-  closePoll: (roomJid: string, messageId: string) => Promise<string | null>
-  onReply: (message: RoomMessage) => void
-  onEdit: (message: RoomMessage) => void
+  sendReaction?: (roomJid: string, messageId: string, emojis: string[]) => Promise<void>
+  votePoll?: (roomJid: string, messageId: string, optionEmoji: string, currentMyReactions: string[], poll: PollData, isClosed?: boolean) => Promise<void>
+  closePoll?: (roomJid: string, messageId: string) => Promise<string | null>
+  onReply?: (message: RoomMessage) => void
+  onEdit?: (message: RoomMessage) => void
   isLastOutgoing: boolean
   isLastMessage: boolean
   hideToolbar?: boolean
   // Receives the row's own id so the parent can pass a STABLE handler (id bound here).
   onReactionPickerChange?: (messageId: string, isOpen: boolean) => void
-  retractMessage: (roomJid: string, messageId: string) => Promise<void>
-  moderateMessage: (roomJid: string, stanzaId: string, reason?: string) => Promise<void>
+  retractMessage?: (roomJid: string, messageId: string) => Promise<void>
+  moderateMessage?: (roomJid: string, stanzaId: string, reason?: string) => Promise<void>
   onModerateSender?: (message: RoomMessage, reason?: string) => void
   isSelected?: boolean
   hasKeyboardSelection?: boolean
@@ -1225,7 +1265,7 @@ interface RoomMessageBubbleWrapperProps {
   onNickTouchStart?: (nick: string, e: React.TouchEvent) => void
   onNickTouchEnd?: () => void
   // Affiliation action (passed from parent to avoid useRoom() subscription)
-  setAffiliation: (roomJid: string, userJid: string, affiliation: RoomAffiliation, reason?: string) => Promise<void>
+  setAffiliation?: (roomJid: string, userJid: string, affiliation: RoomAffiliation, reason?: string) => Promise<void>
   // Per-message boolean: is this poll already closed? (to hide the close action).
   // A reactive prop, NOT a stable getter — so the memoized row updates when its own
   // poll closes instead of freezing a render-time lookup.
@@ -1239,6 +1279,7 @@ interface RoomMessageBubbleWrapperProps {
 const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
   peerReadMarkers,
   message,
+  threadPreview,
   rowId,
   showAvatar,
   isGroupEnd,
@@ -1312,9 +1353,9 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
     setShowModerateConfirm(false)
     const reason = moderateReason.trim() || undefined
     setModerateReason('')
-    void moderateMessage(roomJid, stanzaId, reason)
+    void moderateMessage?.(roomJid, stanzaId, reason)
     if (banAfterModerate && senderBareJidForBan) {
-      void setAffiliation(roomJid, senderBareJidForBan, 'outcast', reason)
+      void setAffiliation?.(roomJid, senderBareJidForBan, 'outcast', reason)
     }
     setBanAfterModerate(false)
   }
@@ -1334,7 +1375,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
   // Resolve the replied-to message reactively from the store. Reading a render-time
   // lookup here would freeze this memoized row on the XEP-0428 fallback when the quoted
   // message only paginates in later. Uses the roomJid prop (the row never sees `room`).
-  const replyTarget = useReferencedMessage({ type: 'groupchat', roomJid, id: message.replyTo?.id, from: message.replyTo?.to, cache: true })
+  const replyTarget = useReferencedMessage({ type: 'groupchat', roomJid, id: threadPreview ? undefined : message.replyTo?.id, from: message.replyTo?.to, cache: !threadPreview })
 
   const contact = senderBareJid ? contactsByJid.get(senderBareJid) : undefined
 
@@ -1354,13 +1395,13 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
 
   // Handle reaction toggle — poll-option emojis are routed through vote enforcement
   const handleReaction = (emoji: string) => {
-    if (!myNick) return
+    if (!myNick || !sendReaction) return
 
     // If this is a poll-option emoji, route through vote enforcement
     if (message.poll) {
       const pollEmojis = message.poll.options.map(o => o.emoji)
       if (pollEmojis.includes(emoji)) {
-        void votePoll(roomJid, archiveReference(message), emoji, myReactions, message.poll)
+        void votePoll?.(roomJid, archiveReference(message), emoji, myReactions, message.poll)
         return
       }
     }
@@ -1380,8 +1421,8 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
   }
 
   // Handle poll vote — uses SDK vote() which enforces single/multi-vote rules
-  const handlePollVote = message.poll ? (emoji: string) => {
-    void votePoll(roomJid, archiveReference(message), emoji, myReactions, message.poll!, !!message.pollClosedAt)
+  const handlePollVote = message.poll && votePoll ? (emoji: string) => {
+    void votePoll?.(roomJid, archiveReference(message), emoji, myReactions, message.poll!, !!message.pollClosedAt)
   } : undefined
 
   // Build reply context using shared helper (replyTarget resolved above)
@@ -1496,6 +1537,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
     <>
       <MessageBubble
         message={message}
+        threadPreview={threadPreview}
         showAvatar={showAvatar}
         isGroupEnd={isGroupEnd}
         groupSecurityContext={groupSecurityContext}
@@ -1523,14 +1565,14 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
         nickExtras={nickExtras}
         readMarkerBadge={readMarkerBadge}
         myReactions={myReactions}
-        onReaction={supportsReactions ? handleReaction : undefined}
+        onReaction={supportsReactions && sendReaction ? handleReaction : undefined}
         getReactorName={getReactorName}
         getReactorDetails={(reactorId) => reactorDetails[reactorId]}
         canModerate={canModerateMsg}
         supportsMAM={supportsMAM}
         isIrcGateway={isIrcGateway}
-        onReply={() => onReply(message)}
-        onEdit={() => onEdit(message)}
+        onReply={() => onReply?.(message)}
+        onEdit={() => onEdit?.(message)}
         onDelete={async () => {
           if (message.isOutgoing) {
             setShowDeleteConfirm(true)
@@ -1552,7 +1594,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
         onNickTouchEnd={!message.isOutgoing ? onNickTouchEnd : undefined}
         onReactionPickerChange={(isOpen) => onReactionPickerChange?.(rowId, isOpen)}
         onPollVote={handlePollVote}
-        onClosePoll={canClosePoll(message, isPollClosed) ? () => closePoll(roomJid, archiveReference(message)) : undefined}
+        onClosePoll={closePoll && canClosePoll(message, isPollClosed) ? () => closePoll(roomJid, archiveReference(message)) : undefined}
 
         formatTime={formatTime}
         timeFormat={timeFormat}
@@ -1570,7 +1612,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
           variant="danger"
           onConfirm={() => {
             setShowDeleteConfirm(false)
-            void retractMessage(roomJid, archiveReference(message))
+            void retractMessage?.(roomJid, archiveReference(message))
           }}
           onCancel={() => setShowDeleteConfirm(false)}
         />

@@ -9,6 +9,7 @@ import { MAX_COLLAPSED_HEIGHT } from './collapsedContentHeight'
 interface CollapsibleContentProps {
   /** Unique message ID for tracking expanded state */
   messageId: string
+  localExpansion?: boolean
   /** Content to render (may be collapsed if too tall) */
   children: ReactNode
   /** Optional className for the wrapper */
@@ -35,6 +36,7 @@ interface CollapsibleContentProps {
  */
 export function CollapsibleContent({
   messageId,
+  localExpansion = false,
   children,
   className = '',
   wrapIdentity,
@@ -44,7 +46,9 @@ export function CollapsibleContent({
   const contentRef = useRef<HTMLDivElement>(null)
   const [needsCollapsing, setNeedsCollapsing] = useState(false)
   const needsCollapsingRef = useRef(false)
-  const isExpanded = useExpandedMessagesStore((state) => state.isExpanded(messageId))
+  const [localExpanded, setLocalExpanded] = useState(false)
+  const persistedExpanded = useExpandedMessagesStore((state) => !localExpansion && state.isExpanded(messageId))
+  const isExpanded = localExpansion ? localExpanded : persistedExpanded
   const toggle = useExpandedMessagesStore((state) => state.toggle)
   // Wrapping a code block changes this message's height without changing its
   // children, so its toggles must trigger a re-measure.
@@ -106,7 +110,7 @@ export function CollapsibleContent({
       {needsCollapsing && (
         <button
           type="button"
-          onClick={() => toggle(messageId)}
+          onClick={() => localExpansion ? setLocalExpanded(value => !value) : toggle(messageId)}
           className="flex items-center gap-1 mt-1 text-sm text-fluux-muted hover:text-fluux-text transition-colors select-none"
         >
           {isExpanded ? (

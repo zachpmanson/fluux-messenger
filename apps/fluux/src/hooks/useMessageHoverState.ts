@@ -4,7 +4,7 @@ import { hasHover } from './useHasHover'
 
 export interface UseMessageHoverStateOptions {
   /** The message list's command handle — scopes mousedown/selection detection to its content */
-  list: MessageListHandleCurrent
+  list?: MessageListHandleCurrent
   /** Reset hover state when this changes (conversation id / room JID) */
   resetKey: string
   /** Hover-intent delay before the toolbar appears */
@@ -105,6 +105,7 @@ export function useMessageHoverState({
   // Document-level listeners. All mutable state lives in refs, so this effect
   // mounts once and is symmetric under StrictMode double-invocation.
   useEffect(() => {
+    if (!list) return
     const hasSelectionInContainer = () => {
       const sel = document.getSelection()
       return (

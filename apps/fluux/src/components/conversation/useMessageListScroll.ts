@@ -232,6 +232,7 @@ export interface UseMessageListScrollOptions {
    *  Used by read-only preview views (search context, activity context) that manage
    *  their own scroll positioning. */
   staticMode?: boolean
+  globalShortcuts?: boolean
   /** When present (virtualization flag ON), scroll math uses this interface instead
    *  of reading the DOM directly — so it works for unmounted rows. Absent → unchanged
    *  DOM-based behavior. */
@@ -374,6 +375,7 @@ export function useMessageListScroll({
   lastMessageId,
   lastMessageRowKey,
   staticMode = false,
+  globalShortcuts = true,
   virtualizer,
   onLiveEdgeMeasured,
   onInteractionEnd,
@@ -2514,6 +2516,7 @@ export function useMessageListScroll({
   // ==========================================================================
 
   useEffect(() => {
+    if (!globalShortcuts) return
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return
@@ -2532,7 +2535,7 @@ export function useMessageListScroll({
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [scrollToBottom, scrollToTop])
+  }, [scrollToBottom, scrollToTop, globalShortcuts])
 
   // Public jump-to-last-read entry point: issue the same controller-owned unread request used by
   // conversation entry. No-op without a live marker.

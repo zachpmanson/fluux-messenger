@@ -146,7 +146,9 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
       const focusedTrigger = activeElement?.matches('[data-xmpp-thread-trigger]') && main?.contains(activeElement) ? activeElement : null
       const threadStop = trigger ?? focusedTrigger
       const draftStops = [...(conversation?.querySelectorAll<HTMLElement>('[data-xmpp-thread-draft-stop]') ?? [])]
-      const panelStops = [...(conversation?.querySelectorAll<HTMLElement>('[data-xmpp-thread-panel-stop]') ?? [])]
+      const panel = conversation?.querySelector('[data-xmpp-thread-panel]')
+      const panelStops = [...(panel?.querySelectorAll<HTMLElement>('button, textarea, input, a[href], [tabindex]') ?? [])]
+        .filter(stop => stop.tabIndex >= 0 && !stop.matches(':disabled, input[type="hidden"]'))
       const underlay = conversation?.querySelector('[data-xmpp-thread-underlay]')
       const panelCoversConversation = !!underlay && getComputedStyle(underlay).visibility === 'hidden'
       if (dateStops.length || threadStop || draftStops.length || panelStops.length) {
@@ -168,7 +170,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
         e.preventDefault()
         for (let step = 1; step <= stops.length; step++) {
           const next = stops[(index + (e.shiftKey ? -step : step) + stops.length) % stops.length]
-          if (tryFocusVisible(next, { preventScroll: next !== threadStop && !draftStops.includes(next) })) break
+          if (tryFocusVisible(next, { preventScroll: next !== threadStop && !draftStops.includes(next) && !panelStops.includes(next) })) break
         }
         return
       }

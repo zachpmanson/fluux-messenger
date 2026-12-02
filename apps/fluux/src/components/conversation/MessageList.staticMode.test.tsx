@@ -21,6 +21,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render } from '@testing-library/react'
 import { FlatMessageList as MessageList } from './MessageList.flat-test-utils'
+import { MessageList as SharedMessageList } from './MessageList'
 import { createTestMessages } from './MessageList.test-utils'
 import { scrollStateManager } from '@/utils/scrollStateManager'
 
@@ -90,6 +91,26 @@ describe('MessageList staticMode — non-virtualized render path (search/preview
     )
 
     expect(container.querySelectorAll('[data-message-id]')).toHaveLength(COUNT)
+  })
+
+  it('keeps supplied thread order and does not install the live list shortcut', () => {
+    const [reply, head] = createTestMessages(2)
+    const { getByRole } = render(
+      <SharedMessageList
+        conversationId='thread-fixture'
+        timeline={{ messages: [head, reply] }}
+        renderMessage={renderMessage}
+        staticRows={{ preserveOrder: true, localRegionLabel: 'Thread messages' }}
+      />,
+    )
+    const scroller = getByRole('region', { name: 'Thread messages' })
+    const scrollTo = vi.fn()
+    scroller.scrollTo = scrollTo
+    expect([...scroller.querySelectorAll('[data-message-id]')].map(row => row.getAttribute('data-message-id')))
+      .toEqual([head.id, reply.id])
+    expect(scroller).toHaveAttribute('tabindex', '0')
+    fireEvent.keyDown(window, { key: 'Home' })
+    expect(scrollTo).not.toHaveBeenCalled()
   })
 
   it('keeps Home navigation inside the isolated static preview scroller', () => {

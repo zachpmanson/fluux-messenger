@@ -21,6 +21,7 @@ interface CardProps {
   /** Called when the card's file preview finishes loading, so the list can keep its scroll position. */
   onMediaLoad?: () => void
   isOwnMessage?: boolean
+  loadedOnly?: boolean
 }
 
 /**
@@ -33,7 +34,7 @@ interface CardProps {
  */
 export function ForwardedCopyCard(props: CardProps) {
   const link = forwardedCopyRoomLink(props.message)
-  return link ? <VerifiedCopyCard key={`${link.roomJid}/${link.stanzaId}`} {...props} link={link} /> : <CopyCardView {...props} />
+  return link && !props.loadedOnly ? <VerifiedCopyCard key={`${link.roomJid}/${link.stanzaId}`} {...props} link={link} /> : <CopyCardView {...props} />
 }
 
 /** A copy of a room message the reader can read: the room's own message replaces the forwarder's claim. Keyed by the link in the caller so the lookup state belongs to one target. */
@@ -42,7 +43,7 @@ function VerifiedCopyCard({ link, ...props }: CardProps & { link: NonNullable<Re
   return <CopyCardView {...props} real={readable} />
 }
 
-function CopyCardView({ message, formatTime, isDarkMode, onMediaLoad, isOwnMessage, real }: CardProps & {
+function CopyCardView({ message, formatTime, isDarkMode, onMediaLoad, isOwnMessage, real, loadedOnly }: CardProps & {
   /** The room's own message the copy links to, when the reader can read it. */
   real?: RoomMessage
 }) {
@@ -111,16 +112,16 @@ function CopyCardView({ message, formatTime, isDarkMode, onMediaLoad, isOwnMessa
   return (
     <div
       data-forwarded-copy
-      role="link"
-      tabIndex={0}
-      title={t('chat.forwardedCopyOpen')}
-      onClick={event => {
+      role={loadedOnly ? undefined : "link"}
+      tabIndex={loadedOnly ? undefined : 0}
+      title={loadedOnly ? undefined : t('chat.forwardedCopyOpen')}
+      onClick={loadedOnly ? undefined : event => {
         // A click on a link in the copy follows the link (the global handler), it does not open the original.
         // A click in the link's menu, portalled outside the card, still bubbles here through React: ignore it too.
         if ((event.target as Element).closest('a') || !event.currentTarget.contains(event.target as Node)) return
         void open()
       }}
-      onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget) { event.preventDefault(); void open() } }}
+      onKeyDown={loadedOnly ? undefined : event => { if (event.key === 'Enter' && event.target === event.currentTarget) { event.preventDefault(); void open() } }}
       className="mt-1.5 max-w-full cursor-pointer rounded-e border-s-[3px] bg-fluux-bg-secondary px-3 py-2 text-start shadow-sm transition-colors hover:bg-fluux-hover/50"
       style={{ borderInlineStartColor: color }}
     >

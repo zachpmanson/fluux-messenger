@@ -5,7 +5,7 @@ import { Upload } from 'lucide-react'
 import { MediaAutoloadProvider } from '@/contexts'
 import { tryFocusVisible } from '@/utils/focusRings'
 import type { ConversationThreadLayout } from '@/hooks/useConversationThread'
-import { ConversationColumn, ConversationTail } from './ConversationColumn'
+import { ConversationBody, ConversationColumn } from './ConversationColumn'
 import { FindOnPageBar } from './FindOnPageBar'
 import { ReactionMentions } from './ReactionMentions'
 import { EasterEggMentions } from './EasterEggMentions'
@@ -34,13 +34,20 @@ interface ConversationThreadProps {
   list: ReactNode
   /** The visible resident timeline, in its existing order. No thread-specific fetches. */
   xmppMessages?: readonly (Message | RoomMessage)[]
+  /** Render the filtered window with the view’s own message renderer. */
+  renderXmppList?: (messages: (Message | RoomMessage)[], listId: string) => ReactNode
   /** Only provided for rooms that support public thread heads. */
   xmppRoom?: { jid: string; allowHeads: boolean; account: string | null; drafts: RoomThreadDrafts; send?: (body: string, threadId: string) => Promise<string> }
   composer: ReactNode
   /** Beside the column: dialogs the column opens. */
   columnEnd?: ReactNode
-  /** Beside the column: a side panel. */
-  aside?: ReactNode
+  /** Rooms place Threads and Members in the same accessory slot. */
+  roomAccessory?: {
+    membersOpen: boolean
+    openMembers?: () => void
+    closeMembers: () => void
+    render: (thread: ReactNode, closeThread: () => void) => ReactNode
+  }
   /** Over the view: menus and modals. */
   overlays?: ReactNode
 }
@@ -48,7 +55,7 @@ interface ConversationThreadProps {
 /** The layout of a conversation: header, list in its focus zone, mentions and composer. */
 export function ConversationThread({
   thread, mainContentRef, mediaAutoLoad, rootClassName, covered, columnClassName,
-  header, aboveList, list, xmppMessages, xmppRoom, composer, columnEnd, aside, overlays,
+  header, aboveList, list, xmppMessages, renderXmppList, xmppRoom, composer, columnEnd, roomAccessory, overlays,
 }: ConversationThreadProps) {
   const { t } = useTranslation()
   const { id, find } = thread
@@ -56,12 +63,14 @@ export function ConversationThread({
   const account = xmppRoom?.account
   const [opened, setOpened] = useState<{ id: typeof id; account: typeof account; selection: ThreadSelection; opener: HTMLElement | null } | null>(null)
   // Reset before rendering on an account/conversation switch or when a foreground pane covers the view.
-  const selected = opened?.id === id && opened?.account === account && !covered ? opened : null
+  const selected = opened?.id === id && opened?.account === account && !covered && !roomAccessory?.membersOpen ? opened : null
   if (opened && !selected) setOpened(null)
   const restoreThreadFocus = useRef<{ opener: HTMLElement | null } | null>(null)
+  const closeMembers = roomAccessory?.membersOpen ? roomAccessory.closeMembers : undefined
   const openXmppThread = useCallback((selection: ThreadSelection, opener: HTMLElement | null) => {
+    closeMembers?.()
     setOpened({ id, account, selection, opener })
-  }, [id, account])
+  }, [id, account, closeMembers])
   const xmppRoomJid = xmppRoom?.jid
   const allowHeads = xmppRoom?.allowHeads
   const roomThreads = useMemo(() => allowHeads && xmppRoomJid && xmppMessages
@@ -102,13 +111,27 @@ export function ConversationThread({
     else focusConversationActions(root)
   }, [id])
 
+  const listId = selection && JSON.stringify(['xmpp-thread', account, selection.type, selection.conversationId, selection.threadId])
+  const panel = selection && listId && renderXmppList ? (
+    <XmppThreadPanel key={listId} selection={selection} onClose={closeXmppThread}
+      onOpenMembers={roomAccessory?.openMembers}
+      composer={isRoomThread && xmppRoom?.account ? {
+        draftKey: roomThreadDraftKey(xmppRoom.account, xmppRoom.jid, selection.threadId),
+        drafts: xmppRoom.drafts,
+        restoreOnly: !xmppRoom.allowHeads,
+        send: send ? body => send(body, selection.threadId) : undefined,
+      } : undefined}>
+      <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId)}</MediaAutoloadProvider>
+    </XmppThreadPanel>
+  ) : null
+
   const column = (
     <ConversationColumn>
       {header}
       {aboveList}
 
-      {/* Messages - focusable zone for Tab cycling */}
-      <div
+      <ConversationBody
+        list={<div
         ref={mainContentRef as RefObject<HTMLDivElement>}
         tabIndex={0}
         data-date-focus-target
@@ -136,9 +159,8 @@ export function ConversationThread({
         <OpenXmppThreadContext.Provider value={xmppMessages ? threadContext : null}>
           <MediaAutoloadProvider autoLoad={mediaAutoLoad}>{list}</MediaAutoloadProvider>
         </OpenXmppThreadContext.Provider>
-      </div>
-
-      <ConversationTail>
+      </div>}
+        composer={<>
         {/* Mention pills pinned above the composer */}
         {id && <ReactionMentions conversationId={id} onSee={thread.onSeeReaction} />}
         {id && <EasterEggMentions conversationId={id} onReplay={thread.onReplayEasterEgg} />}
@@ -146,7 +168,8 @@ export function ConversationThread({
           <RoomThreadDraftOpeners account={account} roomJid={xmppRoom.jid} drafts={xmppRoom.drafts} open={openXmppThread} />
         )}
         {composer}
-      </ConversationTail>
+        </>}
+      />
     </ConversationColumn>
   )
 
@@ -170,20 +193,11 @@ export function ConversationThread({
       )}
 
       {columnClassName || xmppMessages ? (
-        <div data-xmpp-thread-underlay={selected ? '' : undefined} className={`${columnClassName ?? 'flex flex-col flex-1 min-w-0'}${selected ? ' max-xl:invisible' : ''}`}>
+        <div data-xmpp-thread-underlay={panel ? '' : undefined} className={`${columnClassName ?? 'flex flex-col flex-1 min-w-0'}${panel ? (roomAccessory ? ' max-md:invisible' : ' max-xl:invisible') : ''}`}>
           {column}{columnEnd}
         </div>
       ) : <>{column}{columnEnd}</>}
-      {aside && <div className={selected ? 'hidden xl:contents' : 'contents'}>{aside}</div>}
-      {selection && xmppMessages && (
-        <XmppThreadPanel key={selection.threadId} selection={selection} messages={messages} onClose={closeXmppThread}
-          composer={isRoomThread && xmppRoom?.account ? {
-            draftKey: roomThreadDraftKey(xmppRoom.account, xmppRoom.jid, selection.threadId),
-            drafts: xmppRoom.drafts,
-            restoreOnly: !xmppRoom.allowHeads,
-            send: send ? body => send(body, selection.threadId) : undefined,
-          } : undefined} />
-      )}
+      {roomAccessory ? roomAccessory.render(panel, closeXmppThread) : panel}
 
       {/* Easter egg animation */}
       {thread.activeAnimation && (

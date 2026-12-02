@@ -30,14 +30,16 @@ export function createRoomThreadDrafts() {
     async submit(key: string, send: (body: string) => Promise<string>) {
       const current = store.getState().get(key)
       const body = current?.text.trim()
-      if (!body || !current || current.status === 'pending') return
+      if (!body || !current || current.status === 'pending') return false
       update(key, { text: current.text, status: 'pending' })
       try {
         // The thread SDK promise resolves on a matching room echo, not on the write.
         await send(body)
         update(key)
+        return true
       } catch (error) {
         update(key, { text: current.text, status: error instanceof RoomThreadSendUnconfirmedError ? 'uncertain' : 'failed' })
+        return false
       }
     },
   }
