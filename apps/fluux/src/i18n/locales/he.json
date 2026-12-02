@@ -611,6 +611,13 @@
         "voiceRequestBody": "{{nick}} מבקש את רשות הדיבור ב-{{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "שרשור",
+            "open": "פתיחת שרשור",
+            "loadedOnly": "מוצגות רק הודעות שנטענו בשיחה זו.",
+            "messages": "הודעות בשרשור",
+            "empty": "לא נטענו הודעות מהשרשור הזה."
+        },
         "selection": {
             "count": "{{num}} נבחרו",
             "copy": "העתק",

@@ -614,6 +614,13 @@
         "voiceRequestBody": "{{nick}} žádá o slovo v {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Vlákno",
+            "open": "Otevřít vlákno",
+            "loadedOnly": "Zobrazují se pouze zprávy načtené v této konverzaci.",
+            "messages": "Zprávy ve vlákně",
+            "empty": "Z tohoto vlákna nejsou načteny žádné zprávy."
+        },
         "selection": {
             "count": "Vybráno: {{num}}",
             "copy": "Kopírovat",

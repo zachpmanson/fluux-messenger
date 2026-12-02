@@ -610,6 +610,13 @@
         "voiceRequestBody": "{{nick}} ber om ordet i {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Tråd",
+            "open": "Åpne tråd",
+            "loadedOnly": "Bare meldinger som er lastet inn i denne samtalen, vises.",
+            "messages": "Meldinger i tråden",
+            "empty": "Ingen meldinger fra denne tråden er lastet inn."
+        },
         "selection": {
             "count": "{{num}} valgt",
             "copy": "Kopier",

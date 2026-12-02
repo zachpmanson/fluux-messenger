@@ -613,6 +613,13 @@
         "voiceRequestBody": "Tá {{nick}} ag iarraidh cead cainte in {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Snáithe",
+            "open": "Oscail an snáithe",
+            "loadedOnly": "Ní thaispeántar ach na teachtaireachtaí atá lódáilte sa chomhrá seo.",
+            "messages": "Teachtaireachtaí sa snáithe",
+            "empty": "Níl aon teachtaireacht ón snáithe seo lódáilte."
+        },
         "selection": {
             "count": "{{num}} roghnaithe",
             "copy": "Cóipeáil",

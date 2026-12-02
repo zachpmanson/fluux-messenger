@@ -613,6 +613,13 @@
         "voiceRequestBody": "{{nick}} pide la palabra en {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Hilo",
+            "open": "Abrir hilo",
+            "loadedOnly": "Solo se muestran los mensajes cargados en esta conversación.",
+            "messages": "Mensajes del hilo",
+            "empty": "No se ha cargado ningún mensaje de este hilo."
+        },
         "selection": {
             "count": "{{num}} seleccionados",
             "copy": "Copiar",

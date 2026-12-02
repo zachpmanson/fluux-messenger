@@ -246,7 +246,8 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
       thread={thread.layout}
       mainContentRef={mainContentRef}
       mediaAutoLoad={mediaAutoLoad}
-      rootClassName="flex flex-col h-full min-h-0 relative"
+      rootClassName="flex h-full min-h-0 relative"
+      xmppMessages={activeMessages}
       header={
         <ChatHeader
           name={activeConversation.name}

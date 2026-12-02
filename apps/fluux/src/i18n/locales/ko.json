@@ -610,6 +610,13 @@
         "voiceRequestBody": "{{nick}} 님이 {{room}}에서 발언권을 요청했습니다"
     },
     "chat": {
+        "xmppThread": {
+            "title": "스레드",
+            "open": "스레드 열기",
+            "loadedOnly": "이 대화에서 불러온 메시지만 표시됩니다.",
+            "messages": "스레드 메시지",
+            "empty": "이 스레드에서 불러온 메시지가 없습니다."
+        },
         "selection": {
             "count": "{{num}}개 선택됨",
             "copy": "복사",

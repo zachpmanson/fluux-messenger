@@ -610,6 +610,13 @@
         "voiceRequestBody": "{{nick}} pyytää puheenvuoroa huoneessa {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Ketju",
+            "open": "Avaa ketju",
+            "loadedOnly": "Vain tähän keskusteluun ladatut viestit näytetään.",
+            "messages": "Ketjun viestit",
+            "empty": "Tästä ketjusta ei ole ladattu viestejä."
+        },
         "selection": {
             "count": "{{num}} valittu",
             "copy": "Kopioi",

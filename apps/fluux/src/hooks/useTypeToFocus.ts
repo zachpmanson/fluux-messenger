@@ -28,7 +28,7 @@ export function useTypeToFocus(
     if (!enabled) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof Element && e.target.closest('[data-modal="true"]')) return
+      if (e.target instanceof Element && e.target.closest('[data-modal="true"], [data-xmpp-thread-panel]')) return
       // Skip if target is already an input field
       const target = e.target as HTMLElement
       if (

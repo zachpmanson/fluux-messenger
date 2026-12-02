@@ -613,6 +613,13 @@
         "voiceRequestBody": "{{nick}} cere cuvântul în {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Fir de discuție",
+            "open": "Deschide firul",
+            "loadedOnly": "Sunt afișate doar mesajele încărcate în această conversație.",
+            "messages": "Mesaje din fir",
+            "empty": "Nu a fost încărcat niciun mesaj din acest fir."
+        },
         "selection": {
             "count": "{{num}} selectate",
             "copy": "Copiază",

@@ -610,6 +610,13 @@
         "voiceRequestBody": "{{nick}} vraagt het woord in {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Discussie",
+            "open": "Discussie openen",
+            "loadedOnly": "Alleen berichten die in dit gesprek zijn geladen, worden getoond.",
+            "messages": "Berichten in de discussie",
+            "empty": "Er zijn geen berichten uit deze discussie geladen."
+        },
         "selection": {
             "count": "{{num}} geselecteerd",
             "copy": "Kopiëren",

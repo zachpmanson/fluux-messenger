@@ -612,6 +612,13 @@
         "voiceRequestBody": "{{nick}} lūdz vārdu istabā {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Pavediens",
+            "open": "Atvērt pavedienu",
+            "loadedOnly": "Tiek rādītas tikai šajā sarunā ielādētās ziņas.",
+            "messages": "Pavediena ziņas",
+            "empty": "No šī pavediena nav ielādēta neviena ziņa."
+        },
         "selection": {
             "count": "Atlasīti: {{num}}",
             "copy": "Kopēt",

@@ -99,6 +99,36 @@ describe('messageCache', () => {
     expect(stored?.forwarded).toBeUndefined()
   })
 
+  it('loads explicit threads from new standalone DM and public room cache rows, but not whispers', async () => {
+    const address = 'team@conference.example.com'
+    await messageCache.saveMessage('chat', createMockMessage(address, { threadId: 'Dm' }))
+    await messageCache.saveMessages('room', [
+      createMockRoomMessage(address, { id: 'public', threadId: 'Room' }),
+      createMockRoomMessage(address, { id: 'private', isPrivate: true, threadId: 'Room' }),
+    ])
+    expect((await messageCache.getMessages('chat', address))[0]?.threadId).toBe('Dm')
+    const rows = await messageCache.getMessages('room', address)
+    expect(rows.find(row => row.id === 'public')?.threadId).toBe('Room')
+    expect(rows.find(row => row.id === 'private')).toMatchObject({ isPrivate: true, threadId: undefined })
+  })
+
+  it.each([false, true])('does not carry a room thread through delivery reconciliation (retractionsOnly=%s)', async retractionsOnly => {
+    const room = 'team@conference.example.com'
+    const held = createMockRoomMessage(room, { id: 'same-client-id', body: 'private text', isPrivate: true })
+    const page = { ...held, body: 'public text', isPrivate: false, threadId: 'Room', isDelayed: true }
+    const [fresh] = await messageCache.reconcileHistoryMessages('room', [page], () => [], null, retractionsOnly)
+    expect(fresh.threadId).toBe('Room')
+    const [againstResident] = await messageCache.reconcileHistoryMessages('room', [page], () => [held], null, retractionsOnly)
+    expect(againstResident.threadId).toBeUndefined()
+    await messageCache.saveMessage('room', held)
+    const [againstCache] = await messageCache.reconcileHistoryMessages('room', [page], () => [], null, retractionsOnly)
+    expect(againstCache.threadId).toBeUndefined()
+    await messageCache.saveMessage('room', page)
+    const rows = await messageCache.getMessages('room', room)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].threadId).toBeUndefined()
+  })
+
   it('gets mixed chat and sender-scoped room references in one batch', async () => {
     const roomJid = 'team@conference.example.com'
     await messageCache.saveMessage('chat', createMockMessage('alice@example.com', {

@@ -550,11 +550,17 @@ export interface ParsedMessageContent {
   ownArchiveBy?: string
   originId?: string
   noStyling: boolean
+  threadId?: string
   replyTo?: ReplyInfo
   attachment?: FileAttachment
   processedBody: string
   references?: MessageReference[]
   forwarded?: ForwardedCopy
+}
+
+/** The XMPP thread is in the stanza namespace. Its ID is opaque and must not be trimmed. */
+export function parseThreadId(messageEl: Element): string | undefined {
+  return messageEl.getChildren('thread').find(el => el.getNS() === messageEl.getNS())?.getText() || undefined
 }
 
 /**
@@ -678,6 +684,7 @@ export function parseMessageContent(options: ParseMessageContentOptions): Parsed
     ownArchiveBy: expectedStanzaIdBy ? getBareJid(expectedStanzaIdBy) : undefined,
     originId,
     noStyling,
+    threadId: parseThreadId(messageEl),
     replyTo,
     attachment,
     processedBody: finalBody,

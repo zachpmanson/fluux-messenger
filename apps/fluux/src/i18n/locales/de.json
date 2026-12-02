@@ -612,6 +612,13 @@
         "voiceRequestBody": "{{nick}} bittet in {{room}} um das Wort"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Thread",
+            "open": "Thread öffnen",
+            "loadedOnly": "Es werden nur Nachrichten angezeigt, die in dieser Unterhaltung geladen sind.",
+            "messages": "Nachrichten im Thread",
+            "empty": "Aus diesem Thread sind keine Nachrichten geladen."
+        },
         "selection": {
             "count": "{{num}} ausgewählt",
             "copy": "Kopieren",

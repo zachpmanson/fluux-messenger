@@ -479,6 +479,7 @@ function serializeRoomMessage(message: RoomMessage): StoredRoomMessage {
   const { liveCorrection: _liveCorrection, ...stored } = message as RoomMessage & MessageImplState
   return {
     ...withoutLegacyRoomAuthority(stored),
+    ...(message.isPrivate && { threadId: undefined }),
     cacheKey: canonicalKey(roomScope(message.roomJid), message),
     identityKeys: [...identityKeys(roomScope(message.roomJid), message), ...correctionReferenceKeys(roomScope(message.roomJid), message)],
     ids: [message.id],
@@ -495,6 +496,7 @@ function serializeRoomMessage(message: RoomMessage): StoredRoomMessage {
 function deserializeRoomMessage(stored: StoredRoomMessage): RoomMessage {
   return {
     ...withoutLegacyRoomAuthority(stored),
+    ...(stored.isPrivate && { threadId: undefined }),
     stanzaId: stored.stanzaId,
     originId: stored.originId,
     occupantId: stored.occupantId,
@@ -1157,7 +1159,7 @@ function stableStringify(v: unknown): string {
 type CanonicalRow = Pick<
   StoredRoomMessage,
   | 'cacheKey' | 'identityKeys' | 'ids' | 'timestamp' | 'from' | 'id' | 'body'
-  | 'stanzaId' | 'localRowRef' | 'originId' | 'occupantId' | 'reactions' | 'reactionTimestamps' | 'isEdited' | 'correctionTimestamp' | 'correctionTimestampSource' | 'correctionRevision' | 'correctionStanzaIds' | 'correctionAlternatives'
+  | 'stanzaId' | 'localRowRef' | 'originId' | 'threadId' | 'occupantId' | 'reactions' | 'reactionTimestamps' | 'isEdited' | 'correctionTimestamp' | 'correctionTimestampSource' | 'correctionRevision' | 'correctionStanzaIds' | 'correctionAlternatives'
   | 'isRetracted' | 'retractedAt' | 'isModerated' | 'moderatedBy' | 'moderationReason'
   | 'isMention' | 'pollClosed' | 'pollClosedAt' | 'deliveryError'
   | 'encryptedPayload' | 'contentAvailability' | 'unsupportedEncryption'
@@ -1173,7 +1175,7 @@ type CanonicalRow = Pick<
  */
 function contentProjection(m: CanonicalRow): unknown {
   const {
-    stanzaId: _s, localRowRef: _lr, originId: _o, occupantId: _oi, timestamp: _t, reactions: _r, reactionTimestamps: _rts,
+    stanzaId: _s, localRowRef: _lr, originId: _o, threadId: _thread, occupantId: _oi, timestamp: _t, reactions: _r, reactionTimestamps: _rts,
     receivedAt: _ra2, isDelayed: _d,
     identityKeys: _ik, ids: _ids, correctionStanzaIds: _cs, correctionRevision: _cr, correctionAlternatives: _ca,
     isRetracted: _rt, retractedAt: _ra, isModerated: _m, moderatedBy: _mb, moderationReason: _mr,
@@ -1274,16 +1276,19 @@ function roomMergeRows(a: StoredRoomMessage, b: StoredRoomMessage): StoredRoomMe
     cacheKey: canonicalKey(roomScope(row.roomJid), row),
     identityKeys: unionSorted(row.identityKeys, [...identityKeys(roomScope(row.roomJid), row), ...correctionReferenceKeys(roomScope(row.roomJid), row)]),
   }))
-  const row = { ...merged, ...mergeRoomStanzaId(a, b, merged) }
+  // The cache may match copies by only from+id. Neither content ownership nor
+  // adopted delivery evidence proves thread membership for the merged row.
+  const row = { ...merged, ...mergeRoomStanzaId(a, b, merged), threadId: undefined }
   return { ...row, cacheKey: canonicalKey(roomScope(row.roomJid), row), identityKeys: reconciledRoomIdentityKeys(row) }
 }
 
 /** {@link mergeCanonicalRows} bound to the chat store's conversation-scoped keys. */
 function chatMergeRows(a: StoredMessage, b: StoredMessage): StoredMessage {
-  return mergeCanonicalRows(a, b, (row) => ({
+  const row = mergeCanonicalRows(a, b, (row) => ({
     cacheKey: chatCacheKey(row),
     identityKeys: unionSorted(row.identityKeys, [...identityKeys(CHAT_SCOPE, row), ...correctionReferenceKeys(CHAT_SCOPE, row)]),
   }))
+  return { ...row, threadId: a.threadId === b.threadId ? a.threadId : undefined }
 }
 
 /**
@@ -1496,7 +1501,11 @@ async function roomReconcileHistoryMessages(
   scopeJid: string | null = getStorageScopeJid(),
   retractionsOnly = false,
 ): Promise<RoomMessage[]> {
-  const reconcile = retractionsOnly ? reconcileRoomRetractionRow : reconcileHistoryRow
+  const reconcile = (page: StoredRoomMessage, held: StoredRoomMessage): StoredRoomMessage => ({
+    ...(retractionsOnly ? reconcileRoomRetractionRow(page, held) : reconcileHistoryRow(page, held)),
+    // Do not expose a thread from either side once the row has been reconciled.
+    threadId: undefined,
+  })
   let rows = messages.map(serializeRoomMessage)
   if (rows.length && isIndexedDBAvailable()) {
     try {

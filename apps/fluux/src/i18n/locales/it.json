@@ -613,6 +613,13 @@
         "voiceRequestBody": "{{nick}} chiede la parola in {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "title": "Discussione",
+            "open": "Apri discussione",
+            "loadedOnly": "Vengono mostrati solo i messaggi caricati in questa conversazione.",
+            "messages": "Messaggi della discussione",
+            "empty": "Non è stato caricato alcun messaggio di questa discussione."
+        },
         "selection": {
             "count": "{{num}} selezionati",
             "copy": "Copia",
