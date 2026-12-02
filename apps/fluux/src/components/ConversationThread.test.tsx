@@ -20,6 +20,7 @@ import { createRoomThreadDrafts } from './conversation/roomThreadDrafts'
 import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import type { MessageListProps } from './conversation/MessageList'
 import { messageRowId } from './conversation/messageRowIdentity'
+import { ThreadUnderlayCoveredContext } from './conversation/threadUnderlayContext'
 import { reactionMentionStore } from '@/stores/reactionMentionStore'
 import { easterEggMentionStore } from '@/stores/easterEggMentionStore'
 import { ChatView } from './ChatView'
@@ -140,6 +141,7 @@ vi.mock('./conversation/MessageList', async (importOriginal) => {
   return {
     ...actual,
     MessageList: (props: MessageListProps<Message>) => {
+      const covered = React.useContext(ThreadUnderlayCoveredContext)
       if (props.staticRows) {
         h.previewListProps = props
         return <actual.MessageList {...props} />
@@ -147,7 +149,7 @@ vi.mock('./conversation/MessageList', async (importOriginal) => {
       h.listProps = props
       const rows = props.timeline.messages
       return (
-        <div data-testid="list">
+        <div data-testid="list" data-read-suspended={covered}>
           {rows[0] && <DateSeparator date={localDayValue(rows[0].timestamp)} onSelect={props.timeline.window?.onJumpToDate} />}
           {rows.map((m, i) => (
             <div key={messageRowId(m)} data-message-row-id={messageRowId(m)} data-message-id={messageRowId(m)}>
@@ -457,6 +459,69 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(panel).not.toBeInTheDocument()
       expect(focusOpener).not.toHaveBeenCalled()
       expect(focusTimeline).not.toHaveBeenCalled()
+    })
+
+    it('suspends only the main timeline in overlay mode and resumes on docking or close', () => {
+      const dockQuery = kind.name === 'room' ? '(width < 64rem)' : '(width < 80rem)'
+      const media = Object.assign(new EventTarget(), { media: dockQuery, matches: false, onchange: null,
+        addListener: vi.fn(), removeListener: vi.fn() }) as MediaQueryList
+      const matchMedia = window.matchMedia.bind(window)
+      const mockedMedia = vi.spyOn(window, 'matchMedia').mockImplementation(query => query === dockQuery ? media : matchMedia(query))
+      const setOverlay = (matches: boolean) => act(() => {
+        Object.assign(media, { matches })
+        media.dispatchEvent(new Event('change'))
+      })
+      try {
+        const rows = kind.messages().map(message => ({ ...message, threadId: 'shared' }))
+        kind.activate(firstId, rows)
+        kind.mount()
+        const main = screen.getByTestId('list')
+        const opener = within(rowOf(rows[0])).getByRole('button', { name: 'chat.xmppThread.open' })
+        fireEvent.click(opener)
+        const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+        const underlay = main.closest('[data-xmpp-thread-underlay]')!
+        expect(main).toHaveAttribute('data-read-suspended', 'false')
+        expect(underlay).not.toHaveAttribute('inert')
+
+        setOverlay(true)
+        expect(main).toHaveAttribute('data-read-suspended', 'true')
+        expect(underlay).toHaveAttribute('inert')
+        expect(panel.closest('[inert], [aria-hidden="true"]')).toBeNull()
+        const history = within(panel).getByRole('region', { name: 'chat.xmppThread.messages' })
+        history.focus()
+        expect(history).toHaveFocus()
+        expect(fireEvent.keyDown(history, { key: 'PageDown' })).toBe(true)
+
+        setOverlay(false)
+        expect(main).toHaveAttribute('data-read-suspended', 'false')
+        expect(underlay).not.toHaveAttribute('inert')
+        expect(history).toHaveFocus()
+
+        setOverlay(true)
+        fireEvent.click(within(panel).getByRole('button', { name: 'common.close' }))
+        expect(main).toHaveAttribute('data-read-suspended', 'false')
+        expect(underlay).not.toHaveAttribute('inert')
+        expect(opener).toHaveFocus()
+      } finally { mockedMedia.mockRestore() }
+    })
+
+    if (kind.name === 'room') it('does not take focus back after a slow accepted thread send', async () => {
+      const head = roomMessage('head', { stanzaId: 'room-token' })
+      kind.activate(firstId, [head])
+      let accept!: (id: string) => void
+      baseActive.sendMessage.mockReturnValueOnce(new Promise<string>(resolve => { accept = resolve }))
+      render(<><RoomView /><button>Outside thread</button></>)
+      fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      const panel = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))
+      const input = panel.getByRole('combobox', { name: 'chat.xmppThread.write' })
+      fireEvent.change(input, { target: { value: 'Slow send' } })
+      fireEvent.click(panel.getByRole('button', { name: 'Send' }))
+      expect(input).toHaveFocus()
+      const outside = screen.getByRole('button', { name: 'Outside thread' })
+      outside.focus()
+      await act(async () => { accept('reply-id') })
+      expect(input).toHaveValue('')
+      expect(outside).toHaveFocus()
     })
 
     if (kind.name === 'room') it('starts from a verified head, preserves the main draft, and submits only thread text', async () => {

@@ -169,6 +169,7 @@ function ThreadComposer({ draftKey, drafts, restoreOnly, send }: ComposerProps) 
         onValueChange={value => drafts.edit(draftKey, value)}
         readOnly={!send || sending}
         retainSubmittedText
+        refocusAfterSend={false}
         hideAttachmentControls
         commandsEnabled={false}
         onSend={async () => {

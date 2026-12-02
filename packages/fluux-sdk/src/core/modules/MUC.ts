@@ -270,8 +270,9 @@ export class MUC extends BaseModule {
   private readonly voice: MUCVoice
   /** Track pending room joins for timeout handling */
   private pendingJoins = new Map<string, PendingJoin>()
-  // Only self-confirmed or stream-resumed memberships have a token. Config
-  // notices invalidate the thread proof without ending the membership.
+  // Only self-confirmed memberships have a token; retained joined rows on
+  // stream resume do not prove membership. Config notices invalidate the
+  // thread proof without ending the membership.
   private readonly threadRoomVersions = new Map<string, { membership: symbol; proof: symbol }>()
   private readonly affirmativePublicDisco = new WeakSet<RoomFeatures>()
 
@@ -284,16 +285,6 @@ export class MUC extends BaseModule {
     this.threadRoomVersions.clear()
     for (const room of this.deps.stores?.room.joinedRooms?.() ?? []) {
       if (room.threadPublicConfirmed) this.deps.emitSDK('room:updated', { roomJid: room.jid, updates: { threadPublicConfirmed: undefined } })
-    }
-  }
-
-  /** @internal Discover again for memberships retained by a successful stream resume. */
-  refreshUndiscoveredThreadRooms(): void {
-    for (const room of this.deps.stores?.room.joinedRooms?.() ?? []) {
-      if (room.threadPublicConfirmed === undefined && !this.threadRoomVersions.has(room.jid)) {
-        this.startThreadMembership(room.jid)
-        void this.refreshThreadDiscovery(room.jid)
-      }
     }
   }
 

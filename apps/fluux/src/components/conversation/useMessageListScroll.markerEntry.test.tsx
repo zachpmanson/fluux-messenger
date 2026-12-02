@@ -63,6 +63,8 @@ function markerEntry({ bottomFraction = 0, contentKind = 'system-notice', marker
   const selectionScrollRef: React.RefObject<HTMLElement | null> = { current: null }
   const scrollToMarker = { current: () => {} }
   const showScrollToBottom = { current: false }
+  const measureAfterKeyboardScroll = { current: () => {} }
+  let readEvidenceSuspended = false
   let hasTypingIndicator = false
   let rowGrowthSignature = ''
   let scroller!: HTMLDivElement
@@ -89,7 +91,7 @@ function markerEntry({ bottomFraction = 0, contentKind = 'system-notice', marker
     cancelPendingScroll: () => write(scroller.scrollTop),
     setScrollWriteObserver: observer => { writeObserver = observer },
   }
-  const marker = rows[markerIndex].rowId
+  const marker = rows[markerIndex]?.rowId
 
   function HookHarness() {
     const result = useMessageListScroll({
@@ -103,6 +105,7 @@ function markerEntry({ bottomFraction = 0, contentKind = 'system-notice', marker
       windowAtLiveEdge: true,
       virtualizer,
       onLiveEdgeMeasured,
+      readEvidenceSuspended,
       clearFirstNewMessageId,
     })
     const observeKeyboardNavigationRef = React.useRef(result.observeKeyboardNavigation)
@@ -119,7 +122,8 @@ function markerEntry({ bottomFraction = 0, contentKind = 'system-notice', marker
     })
     React.useLayoutEffect(() => {
       scrollToMarker.current = result.scrollToMarker
-    }, [result.scrollToMarker])
+      measureAfterKeyboardScroll.current = () => result.observeKeyboardNavigation('room-a')
+    }, [result.scrollToMarker, result.observeKeyboardNavigation])
     React.useLayoutEffect(() => {
       showScrollToBottom.current = result.showScrollToBottom
     }, [result.showScrollToBottom])
@@ -172,6 +176,11 @@ function markerEntry({ bottomFraction = 0, contentKind = 'system-notice', marker
   return {
     geometry, rows, onLiveEdgeMeasured, clearFirstNewMessageId,
     scrollToMarker: () => scrollToMarker.current(),
+    measureAfterKeyboardScroll: () => act(() => measureAfterKeyboardScroll.current()),
+    setReadEvidenceSuspended: (suspended: boolean) => {
+      readEvidenceSuspended = suspended
+      view.rerender(<HookHarness />)
+    },
     get showScrollToBottom() { return showScrollToBottom.current },
     get scroller() { return scroller },
     /** Rows below the reader measure taller; scrollTop does not move, so no scroll event follows. */
@@ -208,6 +217,28 @@ function markerEntry({ bottomFraction = 0, contentKind = 'system-notice', marker
     },
   }
 }
+
+it('revokes arrival read evidence on cover and reports freshly measured geometry on reveal', () => {
+  const entry = markerEntry({ markerIndex: -1 }) // no unread-marker hold
+  runFrame()
+  entry.scroller.scrollTop = entry.geometry.height
+  entry.measureAfterKeyboardScroll()
+  expect(entry.onLiveEdgeMeasured).toHaveBeenLastCalledWith(true)
+  entry.onLiveEdgeMeasured.mockClear()
+
+  entry.setReadEvidenceSuspended(true)
+  expect(entry.onLiveEdgeMeasured).toHaveBeenCalledExactlyOnceWith(false)
+  entry.scroller.scrollTop = 200
+  entry.measureAfterKeyboardScroll()
+  expect(entry.onLiveEdgeMeasured).toHaveBeenCalledTimes(1)
+
+  entry.setReadEvidenceSuspended(false)
+  expect(entry.onLiveEdgeMeasured).toHaveBeenCalledTimes(2)
+  expect(entry.onLiveEdgeMeasured).toHaveBeenLastCalledWith(false)
+  entry.scroller.scrollTop = entry.geometry.height
+  entry.measureAfterKeyboardScroll()
+  expect(entry.onLiveEdgeMeasured).toHaveBeenLastCalledWith(true)
+})
 
 it('shows the scroll-to-bottom button immediately when a marker landing is outside the following band', () => {
   const entry = markerEntry({ markerIndex: 53 })

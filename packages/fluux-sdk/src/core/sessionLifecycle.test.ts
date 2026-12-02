@@ -10,6 +10,7 @@
  * merge mapping — using mock modules the global client never sees.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { xml } from '@xmpp/client'
 import { createMockClient, localStorageMock } from './sideEffects.testHelpers'
 
 Object.defineProperty(globalThis, 'localStorage', {
@@ -26,7 +27,7 @@ import { roomStore } from '../stores/roomStore'
 import { chatStore } from '../stores/chatStore'
 import { connectionStore } from '../stores/connectionStore'
 import { setupBackgroundSyncSideEffects } from './backgroundSync'
-import { NS_MAM } from './namespaces'
+import { NS_DISCO_INFO, NS_MAM } from './namespaces'
 import { MUC } from './modules/MUC'
 import type { MAM } from './modules/MAM'
 import type { ModuleDependencies } from './modules/BaseModule'
@@ -51,7 +52,6 @@ function makeMockModules() {
       autojoinRoom: vi.fn().mockResolvedValue(undefined),
       discoverMucService: vi.fn().mockResolvedValue(undefined),
       rejoinActiveRooms: vi.fn().mockResolvedValue(undefined),
-      refreshUndiscoveredThreadRooms: vi.fn(),
       queryRoomFeatures: vi.fn().mockResolvedValue(null),
       queueRoomJoin: vi.fn(),
     },
@@ -72,6 +72,8 @@ describe('SessionLifecycleEngine', () => {
   let modules: ReturnType<typeof makeMockModules>
   let stores: MockStoreBindings
   let engine: SessionLifecycleEngine
+  let deps: SessionLifecycleDeps
+  let roomDisco: ReturnType<typeof vi.fn>
   let ensureE2EEManager: ReturnType<typeof vi.fn>
   let emitOnline: ReturnType<typeof vi.fn>
   let transport: object | null
@@ -96,7 +98,11 @@ describe('SessionLifecycleEngine', () => {
     unsubscribe = createStoreBindings(client, () => ({
       ...refs, room: roomStore.getState(), events: eventsStore.getState(),
     }))
-    queueOwner = new MUC({ stores, emitSDK: client.emit } as unknown as ModuleDependencies, {} as MAM)
+    roomDisco = vi.fn()
+    queueOwner = new MUC({
+      stores, emitSDK: client.emit, sendIQ: roomDisco,
+      getCurrentJid: () => 'me@example.com/web', getXmpp: () => transport,
+    } as unknown as ModuleDependencies, {} as MAM)
     modules.muc.queueRoomJoin.mockImplementation(jid => vi.fn(queueOwner.queueRoomJoin(jid)))
     ensureE2EEManager = vi.fn()
     emitOnline = vi.fn()
@@ -105,7 +111,7 @@ describe('SessionLifecycleEngine', () => {
     emitFreshSessionDiscoverySettled = vi.fn()
     connectPresence = vi.fn()
     transport = null
-    const deps = {
+    deps = {
       ...modules,
       getStores: () => stores as unknown as StoreBindings,
       getCurrentJid: () => 'me@example.com/web',
@@ -145,7 +151,6 @@ describe('SessionLifecycleEngine', () => {
   it('routes an SM resumption without re-fetching the roster', async () => {
     // Cache marker present → normal resume path (no full-sync upgrade).
     localStorageMock.setItem('fluux:cache-marker:me@example.com/web', '123')
-    transport = {}
 
     await engine.handleConnectionSuccess(true)
 
@@ -153,19 +158,27 @@ describe('SessionLifecycleEngine', () => {
     expect(modules.roster.sendInitialPresence).toHaveBeenCalledTimes(1)
     expect(modules.push.checkSupport).not.toHaveBeenCalled()
     expect(engine.isSmResumed()).toBe(true)
-    expect(modules.muc.refreshUndiscoveredThreadRooms).toHaveBeenCalledTimes(1)
   })
 
-  it('does not rediscover retained rooms for a replaced resume transport', async () => {
+  it('does not discover thread permission for a joined row left over from before fresh setup', async () => {
     localStorageMock.setItem('fluux:cache-marker:me@example.com/web', '123')
     transport = {}
-    let finishPresence!: () => void
-    modules.roster.sendInitialPresence.mockReturnValueOnce(new Promise<void>(resolve => { finishPresence = resolve }))
-    const resumed = engine.handleConnectionSuccess(true)
-    transport = {}
-    finishPresence()
-    await resumed
-    expect(modules.muc.refreshUndiscoveredThreadRooms).not.toHaveBeenCalled()
+    const room = createMockRoom('retained@conference.example.com', { joined: true })
+    roomStore.getState().addRoom(room)
+    stores.room.joinedRooms.mockReturnValue([room])
+    // The stream can drop before fresh setup clears the joined flags in the store.
+    queueOwner.resetThreadDiscovery()
+    roomDisco.mockResolvedValue(xml('iq', { type: 'result', from: room.jid },
+      xml('query', { xmlns: NS_DISCO_INFO }, xml('identity', { category: 'conference', type: 'text' }),
+        xml('feature', { var: 'muc_public' }))))
+    engine = new SessionLifecycleEngine({ ...deps, muc: queueOwner })
+
+    await engine.handleConnectionSuccess(true, [room], 5_000)
+
+    expect(engine.isSmResumed()).toBe(true)
+    expect(roomStore.getState().getRoom(room.jid)).toMatchObject({ joined: true })
+    expect(roomStore.getState().getRoom(room.jid)?.threadPublicConfirmed).toBeUndefined()
+    expect(roomDisco).not.toHaveBeenCalled()
   })
 
   it('increments the session generation on each connection so a stale run can bail', async () => {

@@ -38,6 +38,8 @@ interface UseViewportObserverOptions {
   onVisibleRows?: (rowIds: readonly string[], isCurrent: () => boolean) => void
   /** Whether the observer is active (e.g., skip while loading) */
   enabled?: boolean
+  /** A covered timeline cannot publish or flush either kind of read evidence. */
+  suspended?: boolean
 }
 
 export function useViewportObserver({
@@ -46,6 +48,7 @@ export function useViewportObserver({
   onMessageSeen,
   onVisibleRows,
   enabled = true,
+  suspended = false,
 }: UseViewportObserverOptions) {
   const lastReportedRef = useRef<string | null>(null)
   const lastReportedTimeRef = useRef(0)
@@ -71,10 +74,17 @@ export function useViewportObserver({
     }
   }, [])
 
+  const suspendedRef = useRef(suspended)
+  useLayoutEffect(() => {
+    suspendedRef.current = suspended
+    // Drop throttled local reads before passive teardown can flush or run them.
+    if (suspended) resetReporting()
+  }, [suspended, resetReporting])
+
   // Wrapped in useCallback so it can be listed in useEffect deps.
   // Only reads refs — no state dependencies, so the empty dep array is correct.
   const reportMessageSeen = useCallback((rowId: string) => {
-    if (!onMessageSeenRef.current) return
+    if (suspendedRef.current || !onMessageSeenRef.current) return
     if (rowId === lastReportedRef.current) return
 
     const now = Date.now()
@@ -120,7 +130,7 @@ export function useViewportObserver({
       // Flush pending report using the callback captured at setup time,
       // ensuring readPointerId is updated for the CORRECT conversation
       // before onDeactivate() clears the marker.
-      if (pendingMessageIdRef.current && pendingMessageIdRef.current !== lastReportedRef.current) {
+      if (!suspendedRef.current && pendingMessageIdRef.current && pendingMessageIdRef.current !== lastReportedRef.current) {
         callbackForFlush?.(pendingMessageIdRef.current)
       }
       // Reset tracking state on conversation switch
@@ -129,10 +139,13 @@ export function useViewportObserver({
   }, [conversationId, resetReporting])
 
   useEffect(() => {
-    if (!enabled || (!onMessageSeenRef.current && !onVisibleRowsRef.current)) return
+    if (!enabled || suspended || (!onMessageSeenRef.current && !onVisibleRowsRef.current)) return
 
     const scrollContainer = scrollContainerRef.current
     if (!scrollContainer) return
+
+    let active = true
+    const canReport = () => active && !suspendedRef.current
 
     // Find the bottom-most visible message from a set of intersection entries.
     // Uses live getBoundingClientRect() instead of stale IO snapshots, because
@@ -182,6 +195,7 @@ export function useViewportObserver({
       return rows
     }
     const measureVisibleRows = () => {
+      if (!canReport()) return
       // Re-measure after the deferred private read, not from cached intersections.
       invalidateView()
       const rows = visibleRows()
@@ -194,18 +208,20 @@ export function useViewportObserver({
       const version = viewVersion
       const ids = [...rows].sort((a, b) => a[1] - b[1]).map(([id]) => id)
       onVisibleRowsRef.current?.(ids, () => {
+        if (!canReport()) return false
         const current = visibleRows()
         return version === viewVersion && scrollContainer.isConnected && document.hasFocus()
           && document.visibilityState === 'visible' && !isViewportCovered(scrollContainer) && ids.every(id => current.has(id))
       })
     }
     const reportVisibleRows = () => {
-      if (!onVisibleRowsRef.current || viewingTimer !== undefined) return
+      if (!canReport() || !onVisibleRowsRef.current || viewingTimer !== undefined) return
       viewingTimer = setTimeout(() => { viewingTimer = undefined; measureVisibleRows() }, THROTTLE_MS)
     }
 
     const observer = new IntersectionObserver(
       (entries) => {
+        if (!canReport()) return
         // Update the visible entries map
         for (const entry of entries) {
           if (entry.isIntersecting) {
@@ -288,6 +304,7 @@ export function useViewportObserver({
     // all entries. This listener uses live rects to ensure the read marker
     // advances after scroll-to-bottom corrections.
     const handleScroll = () => {
+      if (!canReport()) return
       invalidateView()
       if (visibleEntries.size === 0) return
       reportVisibleRows()
@@ -304,6 +321,7 @@ export function useViewportObserver({
     // a cached row (the reader may have scrolled while the window was hidden).
     // The SDK still owns focus, live-window and current bottom-evidence guards.
     const handleFocus = () => {
+      if (!canReport()) return
       invalidateView()
       if (!document.hasFocus()) return
       resetReporting()
@@ -319,6 +337,7 @@ export function useViewportObserver({
     scrollContainer.addEventListener('scroll', handleScroll, { passive: true })
 
     return () => {
+      active = false
       invalidateView()
       window.removeEventListener('blur', invalidateView)
       window.removeEventListener('focus', handleFocus)
@@ -330,5 +349,5 @@ export function useViewportObserver({
       visibleEntries.clear()
       resetReporting()
     }
-  }, [conversationId, enabled, watchesViews, scrollContainerRef, reportMessageSeen, resetReporting])
+  }, [conversationId, enabled, suspended, watchesViews, scrollContainerRef, reportMessageSeen, resetReporting])
 }

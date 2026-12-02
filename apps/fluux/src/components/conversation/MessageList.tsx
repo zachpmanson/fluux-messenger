@@ -13,7 +13,7 @@ import { latestJumpVisible } from './fabVisibility'
  * docs/2026-07-23-scroll-positioning-contract.md.
  */
 import { findMessageRowIndex } from '@fluux/sdk'
-import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback, useImperativeHandle, type ReactNode } from 'react'
+import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback, useContext, useImperativeHandle, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BaseMessage } from '@fluux/sdk'
 import { useMessageCopyFormatter, useMessageRangeSelection } from '@/hooks'
@@ -80,6 +80,7 @@ import { MessageSelectionBar } from './MessageSelectionBar'
 import { findResidentRowIndex, lastVisibleRowId, messageRowId, messageRowKey, messageRowKeys, messageRowReceipt } from './messageRowIdentity'
 import { useArrivalJump } from './useArrivalJump'
 import { ForwardMessageProvider } from './forwardMessageContext'
+import { ThreadUnderlayCoveredContext } from './threadUnderlayContext'
 
 // Selection is row-identified; an id-less row falls back to its client id.
 const EMPTY_TYPING_USERS: string[] = []
@@ -540,6 +541,7 @@ export function MessageList<T extends BaseMessage>({
     [groupedMessages, gaps, onCatchUpHistory],
   )
 
+  const readEvidenceSuspended = useContext(ThreadUnderlayCoveredContext)
   const typingBandRef = useRef<HTMLDivElement>(null)
   const cancelInteractionRef = useRef<() => void>(() => {})
   const {
@@ -579,6 +581,7 @@ export function MessageList<T extends BaseMessage>({
     targetMessageId,
     onTargetMessageConsumed,
     onLiveEdgeMeasured,
+    readEvidenceSuspended,
     onScrollToTop,
     onLoadAround,
     isLoadingOlder,
@@ -712,7 +715,7 @@ export function MessageList<T extends BaseMessage>({
   // VIEWPORT OBSERVER (tracks the bottom-most visible row for the read pointer)
   // --------------------------------------------------------------------------
 
-  const onVisibleRows = useFocusedVisibleRows(scrollContainerRef, messages, onFocusedVisibleRows, !staticMode && !isLoading, conversationId)
+  const onVisibleRows = useFocusedVisibleRows(scrollContainerRef, messages, onFocusedVisibleRows, !staticMode && !isLoading && !readEvidenceSuspended, conversationId)
 
   useViewportObserver({
     scrollContainerRef,
@@ -720,6 +723,7 @@ export function MessageList<T extends BaseMessage>({
     onMessageSeen,
     onVisibleRows: !staticMode && onFocusedVisibleRows ? onVisibleRows : undefined,
     enabled: !staticMode && !isLoading && messages.length > 0,
+    suspended: readEvidenceSuspended,
   })
 
   // --------------------------------------------------------------------------

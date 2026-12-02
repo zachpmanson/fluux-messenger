@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import type { Message, RoomMessage } from '@fluux/sdk'
 import { useTranslation } from 'react-i18next'
 import { Upload } from 'lucide-react'
@@ -15,6 +15,19 @@ import { focusConversationActions, isDatePillVisible, observeDatePillsCoveredByF
 import { roomThreadDraftKey, type RoomThreadDrafts } from './roomThreadDrafts'
 import { OpenXmppThreadContext, RoomThreadDraftOpeners, XmppThreadPanel } from './XmppThreadPanel'
 import { indexRoomThreads, loadedThreadMessages, type ThreadSelection } from './xmppThread'
+import { ThreadUnderlayCoveredContext } from './threadUnderlayContext'
+
+function useThreadOverlay(open: boolean, room: boolean): boolean {
+  const media = useMemo(() => open && typeof window !== 'undefined' && window.matchMedia
+    // RoomView's accessory is a drawer below lg (including the dimmed md underlay).
+    // The direct-message panel is an overlay below xl.
+    ? window.matchMedia(room ? '(width < 64rem)' : '(width < 80rem)') : null, [open, room])
+  const subscribe = useCallback((notify: () => void) => {
+    media?.addEventListener('change', notify)
+    return () => media?.removeEventListener('change', notify)
+  }, [media])
+  return useSyncExternalStore(subscribe, () => media?.matches ?? false, () => false)
+}
 
 interface ConversationThreadProps {
   /** `layout` from useConversationThread. */
@@ -124,6 +137,7 @@ export function ConversationThread({
       <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId)}</MediaAutoloadProvider>
     </XmppThreadPanel>
   ) : null
+  const underlayCovered = useThreadOverlay(!!panel, !!roomAccessory)
 
   const column = (
     <ConversationColumn>
@@ -193,8 +207,10 @@ export function ConversationThread({
       )}
 
       {columnClassName || xmppMessages ? (
-        <div data-xmpp-thread-underlay={panel ? '' : undefined} className={`${columnClassName ?? 'flex flex-col flex-1 min-w-0'}${panel ? (roomAccessory ? ' max-md:invisible' : ' max-xl:invisible') : ''}`}>
-          {column}{columnEnd}
+        <div data-xmpp-thread-underlay={panel ? '' : undefined} inert={underlayCovered || undefined} aria-hidden={underlayCovered || undefined}
+          className={`${columnClassName ?? 'flex flex-col flex-1 min-w-0'}${panel ? (roomAccessory ? ' max-md:invisible' : ' max-xl:invisible') : ''}`}>
+          <ThreadUnderlayCoveredContext.Provider value={underlayCovered}>{column}</ThreadUnderlayCoveredContext.Provider>
+          {columnEnd}
         </div>
       ) : <>{column}{columnEnd}</>}
       {roomAccessory ? roomAccessory.render(panel, closeXmppThread) : panel}

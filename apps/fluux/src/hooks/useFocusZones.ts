@@ -150,7 +150,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
       const panelStops = [...(panel?.querySelectorAll<HTMLElement>('button, textarea, input, a[href], [tabindex]') ?? [])]
         .filter(stop => stop.tabIndex >= 0 && !stop.matches(':disabled, input[type="hidden"]'))
       const underlay = conversation?.querySelector('[data-xmpp-thread-underlay]')
-      const panelCoversConversation = !!underlay && getComputedStyle(underlay).visibility === 'hidden'
+      const panelCoversConversation = !!underlay && (underlay.hasAttribute('inert') || getComputedStyle(underlay).visibility === 'hidden')
       if (dateStops.length || threadStop || draftStops.length || panelStops.length) {
         const stops = panelCoversConversation ? panelStops : ZONE_ORDER.flatMap(zone => {
           const element = refsRef.current[zone]?.current

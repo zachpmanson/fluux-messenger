@@ -181,6 +181,8 @@ interface MessageComposerProps {
   onConsumeDraft?: () => () => void
   /** The caller’s controlled draft owns pending text, cleanup and recovery. */
   retainSubmittedText?: boolean
+  /** Refocus after an accepted send; turn off when the caller focuses at submission. */
+  refocusAfterSend?: boolean
   /** Keep a gated draft selectable without allowing edits. */
   readOnly?: boolean
   /** Do not offer the attachment/poll drawer. */
@@ -284,6 +286,7 @@ export function MessageComposer({
   onSend,
   onConsumeDraft,
   retainSubmittedText = false,
+  refocusAfterSend = true,
   readOnly = false,
   hideAttachmentControls = false,
   inputLabel,
@@ -796,7 +799,7 @@ export function MessageComposer({
           // Do not clear again: the user may have started their next draft.
           setLaunching(true)
           onCancelReply?.()
-          inputRef.current?.focus()
+          if (refocusAfterSend) inputRef.current?.focus()
         } else {
           restore()
         }
