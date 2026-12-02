@@ -440,7 +440,10 @@ export function patchSmResumeQueue(xmppClient: Client, onResumed?: (session: str
     const notReceived = sm.outbound_q.slice(Math.max(0, h - sm.outbound))
     sm.outbound = h
     // xmpp.js throws on an address it cannot parse, which would abort the resumption.
-    sm.outbound_q = notReceived.filter(({ stanza }) => stanza?.name === 'message' && !hasUnparsableAddress(stanza))
+    // A room thread write is never replayed automatically: neither the old
+    // discovery nor the lack of a room echo grants permission on this transport.
+    sm.outbound_q = notReceived.filter(({ stanza }) => stanza?.name === 'message' && !hasUnparsableAddress(stanza) &&
+      !(stanza.attrs.type === 'groupchat' && stanza.getChild('thread')))
   })
 }
 

@@ -53,7 +53,8 @@ import { downloadAttachment } from '@/utils/download'
 import { roomMessageLinkFor } from '@/utils/roomMessageLink'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useSavedMessageAction } from './useSavedMessageAction'
-import { XmppThreadIndicator } from './XmppThreadPanel'
+import { OpenXmppThreadContext, XmppThreadIndicator } from './XmppThreadPanel'
+import { explicitThreadSelection, roomThreadHeadId, type ThreadMessage, type ThreadSelection } from './xmppThread'
 
 type ReplyQuoteCardStyle = CSSProperties & {
   '--fluux-quote-frame-color': string
@@ -144,6 +145,8 @@ export interface MessageBubbleProps {
   onMediaLoad?: () => void
   /** A read-only preview (search results): the pointer menu hides Reply, Edit and Delete, which do nothing there. */
   readOnlyActions?: boolean
+  /** Render resident content, without actions or source lookups into the live conversation. */
+  threadPreview?: boolean
 
   // Reply context (view-specific rendering)
   replyContext?: {
@@ -225,7 +228,7 @@ function arePropsEqual(prev: MessageBubbleProps, next: MessageBubbleProps): bool
   if (next.message.type === 'groupchat') {
     const before = prev.message as RoomMessage
     const after = next.message as RoomMessage
-    if (before.roomJid !== after.roomJid || before.isPrivate !== after.isPrivate) return false
+    if (before.roomJid !== after.roomJid || before.isPrivate !== after.isPrivate || before.from !== after.from) return false
   } else if (next.message.threadId && (prev.message as Message).conversationId !== (next.message as Message).conversationId) {
     return false
   }
@@ -285,6 +288,7 @@ function arePropsEqual(prev: MessageBubbleProps, next: MessageBubbleProps): bool
   if (prev.hasKeyboardSelection !== next.hasKeyboardSelection) return false
   if (prev.showToolbarForSelection !== next.showToolbarForSelection) return false
   if (prev.hideToolbar !== next.hideToolbar) return false
+  if (prev.threadPreview !== next.threadPreview) return false
   if (prev.isLastOutgoing !== next.isLastOutgoing) return false
   if (prev.isLastMessage !== next.isLastMessage) return false
   if (prev.isGroupEnd !== next.isGroupEnd) return false
@@ -394,6 +398,7 @@ export const MessageBubble = memo(function MessageBubble({
   onRetry,
   onMediaLoad,
   readOnlyActions,
+  threadPreview,
   replyContext,
   mentions,
   nickname,
@@ -424,14 +429,24 @@ export const MessageBubble = memo(function MessageBubble({
   const [showMoreMenu, setShowMoreMenuState] = useState(false)
   const interaction = useContext(MessageInteractionContext)
   const bubbleRef = useRef<HTMLDivElement>(null)
+  const openThreadContext = useContext(OpenXmppThreadContext)
+  const threadContext = threadPreview ? null : openThreadContext
+  const threadRoom = threadContext?.room
+  const headId = threadRoom && roomThreadHeadId(message as ThreadMessage, threadRoom.jid)
+  const headThread: ThreadSelection | undefined = threadRoom && headId && threadRoom.heads.get(headId)
+    ? { type: 'groupchat', conversationId: threadRoom.jid, threadId: headId } : undefined
+  const threadSelection = threadContext && (explicitThreadSelection(message as ThreadMessage) ??
+    (headThread && threadRoom?.tokens.has(headThread.threadId) ? headThread : undefined))
+  const startThread = threadContext && headThread && !threadSelection && !readOnlyActions
+    ? (opener?: HTMLButtonElement) => threadContext.open(headThread, opener ?? null) : undefined
   const rowId = messageRowId(message)
   // Stable between renders so the memoized body does not re-render; the late fields
   // (archive/origin/occupant ids) only change when backfill supplies them.
   const { id: msgId, type: msgType, from: msgFrom, originId, stanzaId, timestamp } = message
   const { conversationId, roomJid, occupantId, receivedAt } = message as { conversationId?: string; roomJid?: string; occupantId?: string; receivedAt?: Date }
   const wrapIdentity = useMemo(
-    () => messageWrapIdentity({ id: msgId, type: msgType, conversationId, roomJid, from: msgFrom, originId, occupantId, stanzaId, timestamp, receivedAt }),
-    [msgId, msgType, conversationId, roomJid, msgFrom, originId, occupantId, stanzaId, timestamp, receivedAt],
+    () => threadPreview ? undefined : messageWrapIdentity({ id: msgId, type: msgType, conversationId, roomJid, from: msgFrom, originId, occupantId, stanzaId, timestamp, receivedAt }),
+    [msgId, msgType, conversationId, roomJid, msgFrom, originId, occupantId, stanzaId, timestamp, receivedAt, threadPreview],
   )
   // This row's own backfill (same mounted occurrence gaining archive/origin ids) carries its stored
   // wrap choice along; an unmounted row or a look-alike twin never inherits one.
@@ -596,8 +611,8 @@ export const MessageBubble = memo(function MessageBubble({
   const messageLink = roomMessageLinkFor(message, supportsMAM)
   const { isSaved, onToggleSaved, onRemoveSaved } = useSavedMessageAction(message)
   const hasSavedMarker = isSaved && !message.isRetracted
-  const hasSavedAction = hasSavedMarker && !readOnlyActions
-  const hasPassiveSavedMarker = hasSavedMarker && readOnlyActions
+  const hasSavedAction = hasSavedMarker && !readOnlyActions && !threadPreview
+  const hasPassiveSavedMarker = hasSavedMarker && (readOnlyActions || threadPreview)
   const savedButtonRef = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return
     // React detaches the ref before removing the focused control, including remote removals.
@@ -646,7 +661,7 @@ export const MessageBubble = memo(function MessageBubble({
   useEffect(() => {
     if (!hasViewableReactions) setReactorEmoji(null)
   }, [hasViewableReactions])
-  const hasMessageActions = !message.isRetracted && (actions.canReact || canReply || canEdit || canDelete || canCopyBody || !!saveableAttachment || hasViewableReactions || !!messageLink || !!onForward || !!onToggleSaved)
+  const hasMessageActions = !message.isRetracted && (actions.canReact || canReply || canEdit || canDelete || canCopyBody || !!saveableAttachment || hasViewableReactions || !!messageLink || !!onForward || !!onToggleSaved || !!startThread)
 
   // Long-press (touch) → open the action menu; scrolling (touchmove) or lifting
   // before the threshold cancels it. longPressFired suppresses the click that a
@@ -719,6 +734,7 @@ export const MessageBubble = memo(function MessageBubble({
   useEffect(() => { if (!readable) messageMenu.close() }, [readable, messageMenu.close]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const showSenderHeader = showAvatar && !isActionMessage(message.body)
+  const ReplyCard = threadPreview ? 'div' : 'button'
   return (
     <div
       ref={bubbleRef}
@@ -783,11 +799,12 @@ export const MessageBubble = memo(function MessageBubble({
       </div>
 
       {/* Floating hover toolbar - hidden when user is composing or message is retracted */}
-      {!message.isRetracted && (
+      {!threadPreview && !message.isRetracted && (
         <MessageToolbar
           onReaction={handleReaction}
           showAvatar={showAvatar}
           onReply={onReply}
+          onStartThread={startThread}
           onEdit={onEdit}
           onDelete={onDelete}
           onCopyMessageLink={onCopyMessageLink}
@@ -825,13 +842,13 @@ export const MessageBubble = memo(function MessageBubble({
         data-msg-whisper={inThread ? '' : undefined}
         // Paint selection on the outer row without changing this content box.
         data-msg-selected={isSelected ? '' : undefined}
-        onTouchStart={handleContentTouchStart}
+        onTouchStart={threadPreview ? undefined : handleContentTouchStart}
         onTouchEnd={cancelLongPress}
         onTouchCancel={cancelLongPress}
         onTouchMove={cancelLongPress}
         onClickCapture={swallowPostLongPressClick}
-        onMouseDown={handleContentMouseDown}
-        onContextMenu={handleContentContextMenu}
+        onMouseDown={threadPreview ? undefined : handleContentMouseDown}
+        onContextMenu={threadPreview ? undefined : handleContentContextMenu}
       >
         {threadStart && (counterpartGone ? (
           <div className="flex items-center gap-1.5 pb-1 text-xs font-medium text-fluux-private">
@@ -907,9 +924,8 @@ export const MessageBubble = memo(function MessageBubble({
 
         {/* Reply context - show what message this is replying to (hidden for retracted messages) */}
         {!message.isRetracted && replyContext && (
-          <button
-            type="button"
-            onClick={() => requestMessageTarget(replyContext.messageId)}
+          <ReplyCard
+            {...(!threadPreview && { type: 'button', onClick: () => requestMessageTarget(replyContext.messageId) })}
             className="reply-quote-card flex items-start gap-1.5 py-1 pe-2 ps-2 mb-1.5 border-s-2 text-start min-w-0 max-w-full bg-fluux-bg-secondary hover:bg-fluux-hover/50 rounded-e transition-colors cursor-pointer select-none"
             // Bulk-copy selection frames the reply card with its sender hue.
             style={replyQuoteCardStyle(replyContext.senderColor)}
@@ -925,11 +941,11 @@ export const MessageBubble = memo(function MessageBubble({
               ><NickText nick={replyContext.senderName} /></span>
               <div className="reply-quote-preview min-w-0 max-w-full [overflow-wrap:anywhere] opacity-75 max-h-16 overflow-hidden">{renderQuotePreview(replyContext.body)}</div>
             </div>
-          </button>
+          </ReplyCard>
         )}
 
         {/* Collapsible wrapper for long messages */}
-        <CollapsibleContent messageId={messageRowId(message) ?? message.id} wrapIdentity={wrapIdentity} hasMedia={!!(message.attachment || message.linkPreview)}>
+        <CollapsibleContent localExpansion={threadPreview} messageId={messageRowId(message) ?? message.id} wrapIdentity={wrapIdentity} hasMedia={!!(message.attachment || message.linkPreview)}>
           {/* Encryption placeholders take precedence over body text so the
               sender's plaintext fallback never reaches the UI. encryptedPayload:
               an E2EE stanza we couldn't decrypt. unsupportedEncryption: a
@@ -968,11 +984,11 @@ export const MessageBubble = memo(function MessageBubble({
           )}
 
           {copyShown && (
-            <ForwardedCopyCard message={message} formatTime={formatTime} isDarkMode={isDarkMode} onMediaLoad={handleMediaLoad} isOwnMessage={message.isOutgoing} />
+            <ForwardedCopyCard loadedOnly={threadPreview} message={message} formatTime={formatTime} isDarkMode={isDarkMode} onMediaLoad={handleMediaLoad} isOwnMessage={message.isOutgoing} />
           )}
 
           {/* A structured copy already shows the source, so no second preview of the same link. */}
-          {!(message.forwarded && !message.isRetracted) && <RoomMessageLinkPreview message={message} formatTime={formatTime} isDarkMode={isDarkMode} onSourceShown={hasForwardFallback ? setSourceShown : undefined} />}
+          {!threadPreview && !(message.forwarded && !message.isRetracted) && <RoomMessageLinkPreview message={message} formatTime={formatTime} isDarkMode={isDarkMode} onSourceShown={hasForwardFallback ? setSourceShown : undefined} />}
 
           {/* File attachments (image, video, audio, text preview, document card) - hidden for retracted */}
           {/* A forwarded copy draws the file inside its own quote. */}
@@ -987,7 +1003,7 @@ export const MessageBubble = memo(function MessageBubble({
               poll={message.poll}
               reactions={message.reactions ?? {}}
               myReactions={myReactions}
-              onVote={onPollVote ?? handleReaction}
+              onVote={threadPreview ? undefined : (onPollVote ?? handleReaction)}
               onClosePoll={onClosePoll}
               isClosed={!!message.pollClosedAt}
               getReactorName={getReactorName}
@@ -1000,7 +1016,7 @@ export const MessageBubble = memo(function MessageBubble({
           )}
         </CollapsibleContent>
 
-        {message.threadId && <XmppThreadIndicator message={message} keyboardSelected={Boolean(isSelected && hasKeyboardSelection)} />}
+        {threadSelection && <XmppThreadIndicator selection={threadSelection} keyboardSelected={Boolean(isSelected && hasKeyboardSelection)} />}
 
         {/* Reactions display — filter out poll-vote emojis so votes don't double-show as reaction pills */}
         <MessageReactions
@@ -1113,6 +1129,7 @@ export const MessageBubble = memo(function MessageBubble({
         onShowReactors={hasViewableReactions ? () => setReactorEmoji(Object.keys(filteredReactions)[0]) : undefined}
         body={canCopyBody ? message.body : undefined}
         onReply={onReply}
+        onStartThread={startThread}
         onEdit={onEdit}
         onDelete={onDelete}
         onCopyMessageLink={onCopyMessageLink}
@@ -1142,6 +1159,7 @@ export const MessageBubble = memo(function MessageBubble({
           onShowReactors={hasViewableReactions ? () => setReactorEmoji(Object.keys(filteredReactions)[0]) : undefined}
           body={canCopyBody ? message.body : undefined}
           onReply={onReply}
+          onStartThread={startThread}
           onEdit={onEdit}
           onDelete={onDelete}
           onCopyMessageLink={onCopyMessageLink}

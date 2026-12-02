@@ -10,6 +10,7 @@
  * merge mapping — using mock modules the global client never sees.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { xml } from '@xmpp/client'
 import { createMockClient, localStorageMock } from './sideEffects.testHelpers'
 
 Object.defineProperty(globalThis, 'localStorage', {
@@ -26,7 +27,7 @@ import { roomStore } from '../stores/roomStore'
 import { chatStore } from '../stores/chatStore'
 import { connectionStore } from '../stores/connectionStore'
 import { setupBackgroundSyncSideEffects } from './backgroundSync'
-import { NS_MAM } from './namespaces'
+import { NS_DISCO_INFO, NS_MAM } from './namespaces'
 import { MUC } from './modules/MUC'
 import type { MAM } from './modules/MAM'
 import type { ModuleDependencies } from './modules/BaseModule'
@@ -71,8 +72,11 @@ describe('SessionLifecycleEngine', () => {
   let modules: ReturnType<typeof makeMockModules>
   let stores: MockStoreBindings
   let engine: SessionLifecycleEngine
+  let deps: SessionLifecycleDeps
+  let roomDisco: ReturnType<typeof vi.fn>
   let ensureE2EEManager: ReturnType<typeof vi.fn>
   let emitOnline: ReturnType<typeof vi.fn>
+  let transport: object | null
   let emitSessionPhase: ReturnType<typeof vi.fn<(phase: SessionPhase) => void>>
   let emitFreshSessionInputsReady: ReturnType<typeof vi.fn>
   let emitFreshSessionDiscoverySettled: ReturnType<typeof vi.fn>
@@ -94,7 +98,11 @@ describe('SessionLifecycleEngine', () => {
     unsubscribe = createStoreBindings(client, () => ({
       ...refs, room: roomStore.getState(), events: eventsStore.getState(),
     }))
-    queueOwner = new MUC({ stores, emitSDK: client.emit } as unknown as ModuleDependencies, {} as MAM)
+    roomDisco = vi.fn()
+    queueOwner = new MUC({
+      stores, emitSDK: client.emit, sendIQ: roomDisco,
+      getCurrentJid: () => 'me@example.com/web', getXmpp: () => transport,
+    } as unknown as ModuleDependencies, {} as MAM)
     modules.muc.queueRoomJoin.mockImplementation(jid => vi.fn(queueOwner.queueRoomJoin(jid)))
     ensureE2EEManager = vi.fn()
     emitOnline = vi.fn()
@@ -102,11 +110,12 @@ describe('SessionLifecycleEngine', () => {
     emitFreshSessionInputsReady = vi.fn()
     emitFreshSessionDiscoverySettled = vi.fn()
     connectPresence = vi.fn()
-    const deps = {
+    transport = null
+    deps = {
       ...modules,
       getStores: () => stores as unknown as StoreBindings,
       getCurrentJid: () => 'me@example.com/web',
-      getXmpp: () => null,
+      getXmpp: () => transport,
       ensureE2EEManager,
       sendStanza: vi.fn().mockResolvedValue(undefined),
       emitSDK: client.emit,
@@ -149,6 +158,27 @@ describe('SessionLifecycleEngine', () => {
     expect(modules.roster.sendInitialPresence).toHaveBeenCalledTimes(1)
     expect(modules.push.checkSupport).not.toHaveBeenCalled()
     expect(engine.isSmResumed()).toBe(true)
+  })
+
+  it('does not discover thread permission for a joined row left over from before fresh setup', async () => {
+    localStorageMock.setItem('fluux:cache-marker:me@example.com/web', '123')
+    transport = {}
+    const room = createMockRoom('retained@conference.example.com', { joined: true })
+    roomStore.getState().addRoom(room)
+    stores.room.joinedRooms.mockReturnValue([room])
+    // The stream can drop before fresh setup clears the joined flags in the store.
+    queueOwner.resetThreadDiscovery()
+    roomDisco.mockResolvedValue(xml('iq', { type: 'result', from: room.jid },
+      xml('query', { xmlns: NS_DISCO_INFO }, xml('identity', { category: 'conference', type: 'text' }),
+        xml('feature', { var: 'muc_public' }))))
+    engine = new SessionLifecycleEngine({ ...deps, muc: queueOwner })
+
+    await engine.handleConnectionSuccess(true, [room], 5_000)
+
+    expect(engine.isSmResumed()).toBe(true)
+    expect(roomStore.getState().getRoom(room.jid)).toMatchObject({ joined: true })
+    expect(roomStore.getState().getRoom(room.jid)?.threadPublicConfirmed).toBeUndefined()
+    expect(roomDisco).not.toHaveBeenCalled()
   })
 
   it('increments the session generation on each connection so a stale run can bail', async () => {

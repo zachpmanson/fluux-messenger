@@ -231,6 +231,31 @@ describe('linked room message lookup', () => {
     expect(h.sendIQ).not.toHaveBeenCalled()
   })
 
+  it('records detached cache encryption before reconciling a linked quote', async () => {
+    const row = { ...rows[40], unsupportedEncryption: { namespace: 'urn:xmpp:omemo:2', name: 'OMEMO' } }
+    await cache.saveMessages('room', [row])
+    const state = roomStore.getState()
+    const reconcile = state.reconcileHistoryMessages
+    const reconciliation = vi.spyOn(state, 'reconcileHistoryMessages').mockImplementation((...args) => {
+      expect(roomStore.getState().roomEntities.get(ROOM)?.hasEncryptedRoomTraffic).toBe(true)
+      return reconcile(...args)
+    })
+    const h = harness()
+    expect(await h.mam.readRoomMessagePreview(ROOM, row.stanzaId)).toMatchObject({ kind: 'found' })
+    expect(reconciliation).toHaveBeenCalled()
+    expect(h.sendIQ).not.toHaveBeenCalled()
+    expect(roomStore.getState().messages.get(ROOM)).toEqual([])
+  })
+
+  it('does not record detached cache encryption after switching storage accounts', async () => {
+    const row = { ...rows[40], unsupportedEncryption: { namespace: 'urn:xmpp:omemo:2', name: 'OMEMO' } }
+    await cache.saveMessages('room', [row])
+    const reading = roomStore.getState().getMessageByArchiveId(ROOM, row.stanzaId)
+    setStorageScopeJid('second@example.org')
+    expect(await reading).toBeNull()
+    expect(roomStore.getState().roomEntities.get(ROOM)?.hasEncryptedRoomTraffic).toBeUndefined()
+  })
+
   // Intent: FLM-323 — a link to an old message must not make the client walk the whole room archive.
   it('stops the forward archive walk after a bounded number of pages and reports unknown', async () => {
     const long = Array.from({ length: 400 }, (_, index) => ({ ...rows[0], id: `long-${index}`, stanzaId: String(1731490100000000 + index),

@@ -105,6 +105,8 @@ export interface ReplyTarget {
  * @category Chat
  */
 export interface SendMessageOptions {
+  /** Exact XMPP thread token (public groupchat only), independent of an ordinary reply. */
+  threadId?: string
   /** Reply to an earlier message (XEP-0461). */
   replyTo?: ReplyTarget
   /** Mention or resource references (XEP-0372); pasted room links are added automatically. */

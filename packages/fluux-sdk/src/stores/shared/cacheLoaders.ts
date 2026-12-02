@@ -38,6 +38,8 @@ export interface CacheLoaderAdapter<M extends Row, S> {
   reachLiveEdge(state: S, entityId: string, update: Partial<S> | null): Partial<S> | null
   /** The window was moved away from the live edge, so a latest slice must not be spliced onto it. */
   parked(state: S, entityId: string): boolean
+  /** Observe evidence from a current cache read, before any timeline filtering. */
+  observeRows?: (entityId: string, rows: readonly M[]) => void
   /** Runs once cached rows are about to become resident (the room flushes pending occupants). */
   beforePublish?: (entityId: string) => void
   /** A newer batch made only of hidden rows moves the read on instead of ending it. */
@@ -70,7 +72,9 @@ export function createCacheLoaders<M extends Row, S extends { messages: Map<stri
       if (!isCurrent()) return { status: 'ok', value: [] }
       const read = await messageCache.readMessages(kind, entityId, { limit, latest: true })
       if (read.status === 'unavailable') return read as messageCache.CacheRead<M[]>
-      return { status: 'ok', value: await refreshCachedCorrections(read.value as M[], isCurrent) }
+      const value = await refreshCachedCorrections(read.value as M[], isCurrent)
+      if (isCurrent()) adapter.observeRows?.(entityId, value)
+      return { status: 'ok', value }
     }) as Promise<messageCache.CacheRead<M[]>>
   }
 
@@ -91,7 +95,8 @@ export function createCacheLoaders<M extends Row, S extends { messages: Map<stri
           latest: !options.before && !options.oldest,
         }).then(messages => refreshCachedCorrections(messages as M[], isCurrent))
         if (!isCurrent()) return []
-        // `peek` is a pure read, used to compute a catch-up cursor for a non-active entity
+        adapter.observeRows?.(entityId, cached)
+        // `peek` does not modify the timeline; it is used to compute a catch-up cursor for a non-active entity
         // without pulling its history into RAM; `oldest` is always one too, since the cache
         // bottom must never become the resident window and tear the UI off the live edge.
         if (!options.peek && !options.oldest && cached.length > 0) {
@@ -139,6 +144,7 @@ export function createCacheLoaders<M extends Row, S extends { messages: Map<stri
             ).newestEvicted
           })
         if (!canPublish()) return []
+        adapter.observeRows?.(entityId, slice)
         if (slice.length > 0) {
           adapter.beforePublish?.(entityId)
           set((state) => !canPublish() ? state : adapter.mergeAround(state, entityId, slice, anchorRow, contextBefore, tailTruncated) ?? state)
@@ -163,6 +169,7 @@ export function createCacheLoaders<M extends Row, S extends { messages: Map<stri
           before: resident[0].timestamp,
         }).then(messages => refreshCachedCorrections(messages as M[], isCurrent))
         if (!isCurrent()) return []
+        adapter.observeRows?.(entityId, older)
         if (older.length > 0) {
           adapter.beforePublish?.(entityId)
           set((state) => {
@@ -200,6 +207,7 @@ export function createCacheLoaders<M extends Row, S extends { messages: Map<stri
           const newer = await refreshCachedCorrections(read.value as M[], isCurrent)
           if (!isCurrent()) return []
 
+          adapter.observeRows?.(entityId, newer)
           // Fewer rows than asked means nothing newer remains in the cache, so the window has
           // reached the tail whether the batch was empty or partial.
           const reachedTail = newer.length < limit

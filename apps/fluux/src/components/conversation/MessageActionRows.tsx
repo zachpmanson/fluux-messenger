@@ -1,7 +1,7 @@
 /** The message actions, in one order, for both menus: the touch sheet and the pointer menu. */
 import type { Ref } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Reply, Pencil, Trash2, Copy, SmilePlus, Link2, Forward, BookmarkPlus, BookmarkMinus } from 'lucide-react'
+import { Reply, MessagesSquare, Pencil, Trash2, Copy, SmilePlus, Link2, Forward, BookmarkPlus, BookmarkMinus } from 'lucide-react'
 import { MenuButton } from '../sidebar-components/SidebarListMenu'
 import { SaveActionIcon, saveActionLabelKey } from '@/utils/saveAction'
 
@@ -12,6 +12,7 @@ export interface MessageActionRowsProps {
   run: (fn: () => void | Promise<void>) => void
   onShowReactors?: () => void
   onReply: () => void
+  onStartThread?: () => void
   onEdit: () => void
   onDelete: () => void | Promise<void>
   /** Copies the message text; undefined hides Copy text. */
@@ -31,7 +32,7 @@ export interface MessageActionRowsProps {
 }
 
 export function MessageActionRows({
-  touch, run, onShowReactors, onReply, onEdit, onDelete, onCopyText, onForward, onToggleSaved, isSaved, onCopyMessageLink,
+  touch, run, onShowReactors, onReply, onStartThread, onEdit, onDelete, onCopyText, onForward, onToggleSaved, isSaved, onCopyMessageLink,
   onCopyLink, copyLinkRef, onSaveAttachment, canReply, canEdit, canDelete,
 }: MessageActionRowsProps) {
   const { t } = useTranslation()
@@ -45,6 +46,9 @@ export function MessageActionRows({
       )}
       {canReply && (
         <MenuButton onClick={() => run(onReply)} icon={<Reply className={`rtl-mirror ${icon}`} />} label={t('chat.reply')} className={className} />
+      )}
+      {onStartThread && (
+        <MenuButton onClick={() => run(onStartThread)} icon={<MessagesSquare className={icon} />} label={t('chat.xmppThread.start')} className={className} />
       )}
       {onCopyText && (
         <MenuButton onClick={onCopyText} icon={<Copy className={icon} />} label={t('chat.copyMessage')} className={className} />

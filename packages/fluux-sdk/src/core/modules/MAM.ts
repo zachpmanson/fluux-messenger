@@ -1,3 +1,4 @@
+import { hasKnownRoomEncryptionEnvelope, isEncryptedPublicRoomRow } from '../roomThreadPolicy'
 import { badgeMessageKey } from '../../diagnostics/badgeIdentity'
 import { isStandaloneRoomReadMarker } from './RoomReadMarkers'
 /**
@@ -2626,7 +2627,20 @@ export class MAM extends BaseModule {
       const roomPrivate = archiveJid === undefined && this.isArchivedRoomPrivateMessage(messageEl)
       const archiveId = result.attrs.id
       if (!roomPrivate) this.correctionReceipts.observe(messageEl, true, archiveId)
+      if (archiveJid && stanza.attrs.from && messageEl.attrs.type === 'groupchat' && getBareJid(messageEl.attrs.from ?? '') === archiveJid) {
+        // Do not wait for <fin/> or a page/decrypt drain to publish encryption evidence.
+        const manager = this.deps.getE2EEManager?.()
+        if (stanzaHasEMEHint(messageEl) || hasKnownRoomEncryptionEnvelope(messageEl) ||
+            (manager && stanzaHasE2EEClaim(messageEl, manager))) this.observeRoomEncryption(archiveJid)
+      }
       onMessage({ forwarded, messageEl, archiveId, roomPrivate })
+    }
+  }
+
+  private observeRoomEncryption(roomJid: string): void {
+    const room = this.deps.stores?.room.getRoom(roomJid)
+    if (room && !room.hasEncryptedRoomTraffic) {
+      this.deps.emitSDK('room:updated', { roomJid, updates: { hasEncryptedRoomTraffic: true } })
     }
   }
 
@@ -3149,6 +3163,10 @@ export class MAM extends BaseModule {
     const from = getBareJid(messageEl.attrs.from ?? '')
     const manager = this.deps.getE2EEManager?.()
     const encrypted = stanzaHasEMEHint(messageEl) || (!!manager && stanzaHasE2EEClaim(messageEl, manager))
+    if (entityKind === 'room' && messageEl.attrs.type === 'groupchat' && from === peer &&
+        (encrypted || hasKnownRoomEncryptionEnvelope(messageEl))) {
+      this.observeRoomEncryption(peer)
+    }
     if (archiveId && encrypted && chat?.getArchiveSignal) {
       const known = await chat.getArchiveSignal(peer, archiveId, from)
       session.assertCurrent()
@@ -3785,6 +3803,7 @@ export class MAM extends BaseModule {
     signal?.throwIfAborted()
     session.assertCurrent()
     if (!joined()) return { kind: 'unknown' }
+    if (message?.roomJid === roomJid && isEncryptedPublicRoomRow(message)) this.observeRoomEncryption(roomJid)
     if (!message) {
       const found = await this.findArchivedEntry(roomJid, true, stanzaId, signal)
       signal?.throwIfAborted()
@@ -3890,7 +3909,10 @@ export class MAM extends BaseModule {
     session.assertCurrent()
     if (!this.deps.stores.room.getRoom(roomJid)?.joined) return { kind: 'unknown' }
     const resident = this.deps.stores.room.getMessage(roomJid, stanzaId)
-    if (resident?.stanzaId === stanzaId && !resident.isPrivate) return resident.isRetracted ? { kind: 'absent' } : { kind: 'found', message: resident, source: 'resident' }
+    if (resident?.stanzaId === stanzaId && !resident.isPrivate) {
+      if (resident.roomJid === roomJid && isEncryptedPublicRoomRow(resident)) this.observeRoomEncryption(roomJid)
+      return resident.isRetracted ? { kind: 'absent' } : { kind: 'found', message: resident, source: 'resident' }
+    }
     const cached = await this.deps.stores.room.getMessageByArchiveId?.(roomJid, stanzaId)
     session.assertCurrent()
     if (cached && !cached.isPrivate) return cached.isRetracted ? { kind: 'absent' } : { kind: 'found', message: cached, source: 'cache' }

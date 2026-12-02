@@ -86,6 +86,7 @@ interface SerializedRoom {
   supportsReactions?: boolean
   supportsHats?: boolean
   isIrcGateway?: boolean
+  hasEncryptedRoomTraffic?: boolean
   /**
    * Where the user has read to (#1081). A snapshot without it restores rooms
    * with no read position at all, and a pointerless room then counts from its
@@ -197,6 +198,7 @@ function serializeRoom(r: Room, window: RoomMessage[]): SerializedRoom {
     supportsReactions: r.supportsReactions,
     supportsHats: r.supportsHats,
     isIrcGateway: r.isIrcGateway,
+    hasEncryptedRoomTraffic: r.hasEncryptedRoomTraffic,
     readPointer: r.readPointer ? serializeReadPointer(r.readPointer) : undefined,
     messages: window.slice(-MAX_MESSAGES_PER_ROOM).map(serializeRoomMessage),
   }
@@ -205,6 +207,7 @@ function serializeRoom(r: Room, window: RoomMessage[]): SerializedRoom {
 function deserializeRoom(r: SerializedRoom): Room {
   return {
     ...r,
+    threadPublicConfirmed: undefined,
     occupants: new Map(r.occupants),
     typingUsers: new Set<string>(),
     messages: (r.messages || []).map(deserializeRoomMessage),

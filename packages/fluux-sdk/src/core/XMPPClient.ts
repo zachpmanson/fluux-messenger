@@ -856,6 +856,8 @@ export class XMPPClient {
     // arrival. ensureE2EEManager rebuilds it if the next session is for
     // another identity.
     this.connection.setSessionEndedHandler(() => {
+      this.rooms.resetThreadDiscovery()
+      this.messages.interruptRoomThreadSends()
       void this.roomReadMarkers.invalidateSession()
       void this.tearDownE2EEManager()
     })
@@ -866,6 +868,7 @@ export class XMPPClient {
     // refreshed may be out of date. A manager for another account is left
     // alone; ensureE2EEManager replaces it.
     this.connection.setSessionStartedHandler((isResumption) => {
+      if (!isResumption) this.rooms.resetThreadDiscovery()
       void this.roomReadMarkers.invalidateSession()
       const manager = this.e2ee
       if (!manager || !this.currentJid || manager.getAccountJid() !== getBareJid(this.currentJid)) return
@@ -888,7 +891,7 @@ export class XMPPClient {
       routeStanza(
         stanza,
         [this.#internal.pubsub, this.blocking, this.poll, this.messages, this.rooms, this.contacts],
-        [this.#internal.lastActivity],
+        [this.#internal.lastActivity, this.rooms],
       )
     })
 
@@ -981,10 +984,20 @@ export class XMPPClient {
       this.subscribe('room:occupant-left', ({ roomJid, nick }) => {
         this.profile.invalidateOccupantProfiles(roomJid, nick)
       })
+      this.subscribe('connection:status', ({ status }) => {
+        if (status === 'offline' || status === 'reconnecting' || status === 'error') {
+          this.rooms.resetThreadDiscovery()
+          this.messages.interruptRoomThreadSends()
+        }
+      })
       this.subscribe('room:joined', ({ roomJid, joined }) => {
-        if (!joined) this.profile.invalidateOccupantProfiles(roomJid)
+        if (!joined) {
+          this.messages.interruptRoomThreadSends(roomJid)
+          this.profile.invalidateOccupantProfiles(roomJid)
+        }
       })
       this.subscribe('room:updated', ({ roomJid, updates }) => {
+        if (updates.joined === false) this.messages.interruptRoomThreadSends(roomJid)
         if (updates.occupants) this.profile.invalidateOccupantProfiles(roomJid)
       })
 
@@ -1512,6 +1525,7 @@ export class XMPPClient {
 
     // MUC cleanup emits voice-state events that must reach the store bindings
     // before those bindings are detached.
+    this.messages?.interruptRoomThreadSends()
     this.rooms?.cleanup()
 
     // Clean up all subscriptions (store bindings, side effects, presence sync,

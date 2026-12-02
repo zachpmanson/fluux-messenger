@@ -118,6 +118,15 @@ describe('Resending after a resumption (patchSmResumeQueue)', () => {
     expect(stanzasOn(harness.wire).map(stanza => stanza.attrs.id)).toEqual(['7b1f0a22'])
   })
 
+  it('does not replay unconfirmed room thread writes, but still replays ordinary room sends', async () => {
+    const groupchat = (id: string, threaded = false) => xml('message', { to: 'room@conference.localhost', type: 'groupchat', id },
+      xml('body', {}, 'room text'), ...(threaded ? [xml('thread', {}, 'room-token')] : []))
+    const harness = resumingClient(30, [groupchat('threaded', true), groupchat('ordinary')])
+    await resumeWith(harness, 30)
+    expect(stanzasOn(harness.wire).map(stanza => stanza.attrs.id)).toEqual(['ordinary'])
+    expect(harness.xmppClient.streamManagement.outbound_q.map(item => item.stanza?.attrs.id)).toEqual(['ordinary'])
+  })
+
   it('does not replay requests or presence the server did not receive', async () => {
     const request = xml('iq', { type: 'get', id: 'blocklist_1', xmlns: 'jabber:client' },
       xml('blocklist', { xmlns: 'urn:xmpp:blocking' }))

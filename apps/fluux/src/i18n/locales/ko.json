@@ -611,6 +611,13 @@
     },
     "chat": {
         "xmppThread": {
+            "start": "Start thread",
+            "write": "Write in thread",
+            "send": "Send",
+            "sending": "Sending…",
+            "failed": "Could not send. Your text is still here.",
+            "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
+            "unavailable": "Sending to this thread is unavailable.",
             "title": "스레드",
             "open": "스레드 열기",
             "loadedOnly": "이 대화에서 불러온 메시지만 표시됩니다.",

@@ -105,6 +105,8 @@ export interface MessageListHandle {
   noteKeyboardNavigation(phase?: 'start' | 'scrolled'): void
   /** Is the newest message on screen? `false` for a list that is not mounted. */
   isAtBottom(): boolean
+  /** A covered list still scrolls but cannot offer read evidence. */
+  isReadEvidenceSuspended?(): boolean
   /** The handle of the lowest row overlapping the viewport, or null when none is mounted. */
   lastVisibleRowId(): string | null
   /** Does this node sit inside the list's scrolling content? */
@@ -124,6 +126,10 @@ export type MessageListHandleCurrent = { readonly current: MessageListHandle | n
  * row, never auto-scroll, and stay outside the positioning controller.
  */
 export interface StaticRows<T extends BaseMessage> {
+  /** Keep caller-supplied order (a thread head may postdate a reply). */
+  preserveOrder?: boolean
+  /** A focusable preview beside a live list; it must not register global scroll shortcuts. */
+  localRegionLabel?: string
   /** Previews may override row handles, React keys and deduplication. Must match scroll targets. */
   getId?: (message: T) => string
   /**

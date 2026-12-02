@@ -232,6 +232,7 @@ export interface UseMessageListScrollOptions {
    *  Used by read-only preview views (search context, activity context) that manage
    *  their own scroll positioning. */
   staticMode?: boolean
+  globalShortcuts?: boolean
   /** When present (virtualization flag ON), scroll math uses this interface instead
    *  of reading the DOM directly — so it works for unmounted rows. Absent → unchanged
    *  DOM-based behavior. */
@@ -250,6 +251,8 @@ export interface UseMessageListScrollOptions {
    * reader saw something. Evidence stays unknown until it has been measured.
    */
   onLiveEdgeMeasured?: (atEdge: boolean) => void
+  /** Withhold read evidence, without changing the positioning controller. */
+  readEvidenceSuspended?: boolean
   onInteractionEnd?: () => void
 }
 
@@ -374,8 +377,10 @@ export function useMessageListScroll({
   lastMessageId,
   lastMessageRowKey,
   staticMode = false,
+  globalShortcuts = true,
   virtualizer,
   onLiveEdgeMeasured,
+  readEvidenceSuspended = false,
   onInteractionEnd,
 }: UseMessageListScrollOptions): UseMessageListScrollResult {
   const targetMessageId = targetMessageReference == null ? targetMessageReference : messageTargetRowId(targetMessageReference)
@@ -405,7 +410,7 @@ export function useMessageListScroll({
     targetMessageId,
     onTargetMessageConsumed,
     isLoadingOlder,
-    onLiveEdgeMeasured,
+    onLiveEdgeMeasured: readEvidenceSuspended ? undefined : onLiveEdgeMeasured,
     onInteractionEnd,
     shadowReachability: () => ({ kind: 'empty-window' }),
     writeObserver: undefined,
@@ -427,7 +432,7 @@ export function useMessageListScroll({
   live.targetMessageId = targetMessageId
   live.onTargetMessageConsumed = onTargetMessageConsumed
   live.isLoadingOlder = isLoadingOlder
-  live.onLiveEdgeMeasured = onLiveEdgeMeasured
+  live.onLiveEdgeMeasured = readEvidenceSuspended ? undefined : onLiveEdgeMeasured
   live.onInteractionEnd = onInteractionEnd
 
   const engineRef = useRef<Engine | null>(null)
@@ -2527,6 +2532,7 @@ export function useMessageListScroll({
   // ==========================================================================
 
   useEffect(() => {
+    if (!globalShortcuts) return
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return
@@ -2545,7 +2551,7 @@ export function useMessageListScroll({
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [scrollToBottom, scrollToTop])
+  }, [scrollToBottom, scrollToTop, globalShortcuts])
 
   // Public jump-to-last-read entry point: issue the same controller-owned unread request used by
   // conversation entry. No-op without a live marker.
@@ -2654,6 +2660,27 @@ export function useMessageListScroll({
     flow.passiveEvents = passiveEvents(events)
     for (const event of layoutEvents(events)) runLayoutEvent(event)
   })
+
+  const wasReadEvidenceSuspended = useRef(false)
+  useLayoutEffect(() => {
+    const wasSuspended = wasReadEvidenceSuspended.current
+    wasReadEvidenceSuspended.current = readEvidenceSuspended
+    if (staticMode || !onLiveEdgeMeasured) return
+    if (readEvidenceSuspended) {
+      // Revoke a previous edge report so arrivals cannot read behind the overlay.
+      onLiveEdgeMeasured(false)
+    } else if (wasSuspended) {
+      // Uncovering can leave geometry unchanged (no scroll/resize callback).
+      // Measure again; never restore the report from before the overlay.
+      const scroller = scrollerRef.current
+      if (!scroller?.isConnected || scroller.clientHeight <= 0 || messageCount === 0) return
+      const controller = positioningControllerRef.current
+      if (controller?.hasInteractionHold() || controller?.hasUnreadMarkerHold(conversationId)) return
+      onLiveEdgeMeasured(windowAtLiveEdge !== false && deriveAtLiveEdge(
+        readScrollGeometry(scroller), controller?.hasInteractionPosition() ? 1 : AT_BOTTOM_THRESHOLD,
+      ))
+    }
+  }, [readEvidenceSuspended, onLiveEdgeMeasured, staticMode, messageCount, conversationId, windowAtLiveEdge])
 
   useEffect(() => {
     const events = flow.passiveEvents
