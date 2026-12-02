@@ -25,6 +25,20 @@ describe('room message window', () => {
     expect(roomStore.getState().messages.get('a@x')!.map((m) => m.id)).toEqual(['m1'])
   })
 
+  it('retains public encryption evidence even when a parked window never displays the message', async () => {
+    const jid = 'a@x'
+    const encrypted = { unsupportedEncryption: { namespace: 'urn:xmpp:omemo:2', name: 'OMEMO' } }
+    roomStore.getState().addRoom(createRoom(jid, { joined: true }))
+    await roomStore.getState().addMessage(jid, createRoomMessage(jid, 'nick', 'head', { id: 'head' }))
+    roomStore.setState({ windowAtLiveEdge: new Map([[jid, false]]) })
+    await roomStore.getState().addMessage(jid, createRoomMessage(jid, 'nick', 'whisper', { ...encrypted, isPrivate: true }))
+    expect(roomStore.getState().getRoom(jid)?.hasEncryptedRoomTraffic).toBeFalsy()
+    await roomStore.getState().addMessage(jid, createRoomMessage(jid, 'nick', 'encrypted', { id: 'encrypted', ...encrypted }))
+    expect(roomStore.getState().messages.get(jid)?.map(row => row.id)).toEqual(['head'])
+    expect(roomStore.getState().roomEntities.get(jid)?.hasEncryptedRoomTraffic).toBe(true)
+    expect(roomStore.getState().getRoom(jid)?.hasEncryptedRoomTraffic).toBe(true)
+  })
+
   it('accumulates across several appends', () => {
     roomStore.getState().addRoom(createRoom('a@x', { joined: true }))
     for (const id of ['m1', 'm2', 'm3']) {

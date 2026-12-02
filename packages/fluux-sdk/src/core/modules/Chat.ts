@@ -76,11 +76,12 @@ import type {
   PollClosedData,
 } from '../types'
 import { getCorrectionStanzaIds, withCorrectionStanzaId, type StoredMessage, type StoredRoomMessage } from '../types/message-internal'
-import { parseMessageContent, parseForwardedCopy, forwardedCopyElement, parseMessageReferences, parseOgpFastening, applyRetraction, applyCorrection, createOriginIdElement, parseStanzaId, hasRenderableContent, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, correctionMarks } from './messagingUtils'
+import { parseMessageContent, parseForwardedCopy, forwardedCopyElement, parseMessageReferences, parseOgpFastening, applyRetraction, applyCorrection, createOriginIdElement, parseOriginId, parseStanzaId, hasRenderableContent, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, correctionMarks } from './messagingUtils'
 import { checkForMention } from '../mentionDetection'
 import { parsePollElement, parsePollClosedElement } from '../poll'
 import { logWarn } from '../logger'
 import { parseXMPPError, formatXMPPError } from '../../utils/xmppError'
+import { canSendRoomThread, hasKnownRoomEncryptionEnvelope, RoomThreadSendUnconfirmedError } from '../roomThreadPolicy'
 import { archiveReference, senderReference } from '../../utils/messageIdentity'
 import type { MAM } from './MAM'
 import type { CorrectionReceipts } from './CorrectionReceipts'
@@ -205,7 +206,59 @@ function forwardedCopyFor(copy: { from: string; text: string; timestamp?: number
   return parsed && copy.fromEncrypted ? { ...parsed, fromEncrypted: true } : parsed
 }
 
+const ROOM_THREAD_ACCEPTANCE_TIMEOUT_MS = 20_000
+
 export class Chat extends BaseModule {
+  private threadTransportGeneration = 0
+  private readonly pendingRoomThreads = new Map<string, {
+    roomJid: string; threadId: string; nick: string; occupantId?: string
+    finish: (result: 'accepted' | 'rejected' | 'uncertain' | 'not-written') => void
+  }>()
+
+  /** @internal Stop waiting on an interrupted transport. Never retry on behalf of the caller. */
+  interruptRoomThreadSends(roomJid?: string): void {
+    if (!roomJid) this.threadTransportGeneration++
+    for (const pending of this.pendingRoomThreads.values()) {
+      if (!roomJid || pending.roomJid === roomJid) pending.finish('uncertain')
+    }
+  }
+
+  private sendRoomThread(stanza: Element, roomJid: string, threadId: string, id: string): Promise<string> {
+    const scope = captureStorageScope()
+    const jid = this.deps.getCurrentJid()
+    const generation = this.threadTransportGeneration
+    return new Promise((resolve, reject) => {
+      let startedWrite = false
+      let settled = false
+      const finish = (result: 'accepted' | 'rejected' | 'uncertain' | 'not-written') => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        this.pendingRoomThreads.delete(id)
+        if (result === 'accepted') resolve(id)
+        else if (result === 'uncertain') reject(new RoomThreadSendUnconfirmedError())
+        else reject(new Error(result === 'rejected' ? 'Room rejected the thread message' : 'Thread messages require a joined public room with permission to send'))
+      }
+      const timer = setTimeout(() => finish(startedWrite ? 'uncertain' : 'not-written'), ROOM_THREAD_ACCEPTANCE_TIMEOUT_MS)
+      // Install acceptance before writing, without a gap in which a room echo can be lost.
+      // A successful socket write alone does not settle the promise.
+      const beforeWrite = () => {
+        const room = this.deps.stores?.room.getRoom(roomJid)
+        const self = room?.selfOccupant
+        if (settled || generation !== this.threadTransportGeneration || !scope.isCurrent() || !jid ||
+            this.deps.getCurrentJid() !== jid || !canSendRoomThread(room) || !self) {
+          throw new Error('Thread messages require a joined public room with permission to send')
+        }
+        startedWrite = true
+        this.pendingRoomThreads.set(id, { roomJid, threadId, nick: self.nick, occupantId: self.occupantId, finish })
+      }
+      try {
+        void this.deps.sendStanza(stanza, beforeWrite).catch(() => finish(startedWrite ? 'uncertain' : 'not-written'))
+      } catch {
+        finish(startedWrite ? 'uncertain' : 'not-written')
+      }
+    })
+  }
   private mamModule: MAM
   private correctionReceipts: CorrectionReceipts
   // Live encrypted messages still being decrypted: they reach the store only
@@ -277,6 +330,14 @@ export class Chat extends BaseModule {
 
     this.correctionReceipts.observe(stanza)
 
+    const roomFrom = stanza.attrs.type === 'groupchat' && stanza.attrs.from && getBareJid(stanza.attrs.from)
+    if (roomFrom && !isSentCarbon) {
+      const room = this.deps.stores?.room.getRoom(roomFrom)
+      if (room && !room.hasEncryptedRoomTraffic && (stanzaHasEMEHint(stanza) || hasKnownRoomEncryptionEnvelope(stanza))) {
+        this.deps.emitSDK('room:updated', { roomJid: roomFrom, updates: { hasEncryptedRoomTraffic: true } })
+      }
+    }
+
     // E2EE decrypt hook: if a registered plugin claims one of the stanza's
     // children, decrypt asynchronously, then re-enter this method with the
     // plaintext body in place of the encrypted element. Returning
@@ -310,7 +371,7 @@ export class Chat extends BaseModule {
     const hasMucUserElement = !!stanza.getChild('x', NS_MUC_USER)
 
     if (type === 'error') {
-      this.handleErrorMessage(stanza, from)
+      this.handleErrorMessage(stanza, from, isCarbonCopy)
       return { handled: true }
     }
 
@@ -556,6 +617,13 @@ export class Chat extends BaseModule {
     const manager = this.deps.getE2EEManager?.()
     if (!manager) return false
     if (!stanzaHasE2EEClaim(stanza, manager)) return false
+    if (stanza.attrs.type === 'groupchat' && stanza.attrs.from && !context.isSentCarbon) {
+      const roomJid = getBareJid(stanza.attrs.from)
+      const room = this.deps.stores?.room.getRoom(roomJid)
+      if (room && !room.hasEncryptedRoomTraffic) {
+        this.deps.emitSDK('room:updated', { roomJid, updates: { hasEncryptedRoomTraffic: true } })
+      }
+    }
     const pending = this.decryptAndReprocess(manager, stanza, context)
     this.liveDecrypts.add(pending)
     const settle = () => { this.liveDecrypts.delete(pending) }
@@ -949,7 +1017,7 @@ export class Chat extends BaseModule {
    * @param to - Recipient JID (user for chat, room for groupchat)
    * @param body - Message text content
    * @param options - Reply, mentions and attachment. See {@link SendMessageOptions}.
-   * @returns The message ID
+   * @returns The message ID. For a threaded room send, resolves only after its own room echo.
    *
    * @example Simple message
    * ```typescript
@@ -986,10 +1054,8 @@ export class Chat extends BaseModule {
     }
     const type = this.conversationKind(to)
     if (threadId !== undefined) {
-      const room = this.deps.stores?.room.getRoom(to)
-      const role = room?.selfOccupant?.role ?? room?.occupants?.get(room.nickname)?.role
       if (!threadId || !body.trim() || type !== 'groupchat' || to !== getBareJid(to) ||
-          !room?.joined || room.isPrivate || room.isIrcGateway || role === 'visitor' || role === 'none') {
+          !canSendRoomThread(this.deps.stores?.room.getRoom(to))) {
         throw new Error('Thread messages require a joined public room with permission to send')
       }
     }
@@ -1123,6 +1189,7 @@ export class Chat extends BaseModule {
     }
 
     const message = xml('message', { to: recipient, type, id }, ...children)
+    if (threadId !== undefined) return this.sendRoomThread(message, recipient, threadId, id)
     await this.deps.sendStanza(message)
 
     if (type === 'chat') {
@@ -2009,12 +2076,23 @@ export class Chat extends BaseModule {
    * element is echoed back inside the error stanza, letting us detect the
    * specific failure and surface it to the UI.
    */
-  private handleErrorMessage(stanza: Element, from: string): void {
+  private handleErrorMessage(stanza: Element, from: string, isCarbonCopy: boolean): void {
     const bareFrom = from ? getBareJid(from) : undefined
     if (!bareFrom) return
 
     const error = parseXMPPError(stanza)
     if (!error) return
+
+    // Errors from the bare room are authoritative; an occupant cannot reject a send.
+    if (!isCarbonCopy && from === bareFrom) {
+      for (const id of [stanza.attrs.id, parseOriginId(stanza)]) {
+        const pending = id && this.pendingRoomThreads.get(id)
+        if (pending && pending.roomJid === bareFrom) {
+          pending.finish('rejected')
+          return
+        }
+      }
+    }
 
     // Check if this is a bounced MUC invitation
     const mucUser = stanza.getChild('x', NS_MUC_USER)
@@ -2524,7 +2602,7 @@ export class Chat extends BaseModule {
     return message
   }
 
-  private processRoomMessage(stanza: Element, from: string, bareFrom: string, body: string, _isCarbonCopy: boolean, isSentCarbon: boolean): RoomMessage | null {
+  private processRoomMessage(stanza: Element, from: string, bareFrom: string, body: string, isCarbonCopy: boolean, isSentCarbon: boolean): RoomMessage | null {
     const roomJid = bareFrom
     const nick = getResource(from) || ''
     const room = this.getRoomWithOccupants(roomJid)
@@ -2641,6 +2719,22 @@ export class Chat extends BaseModule {
         message.isMentionAll = isMentionAll
       }
       if (mentions.length > 0) message.mentions = mentions.filter((ref): ref is MentionReference => ref.type === 'mention')
+    }
+
+    if (!isCarbonCopy && stanza.attrs.type === 'groupchat' && !message.isDelayed && !isCorrection && message.threadId && room.joined) {
+      const self = room.selfOccupant
+      for (const id of [stanza.attrs.id, message.originId, message.stanzaId]) {
+        const pending = id && this.pendingRoomThreads.get(id)
+        // The raw route is a public room reflection, not a sent carbon or another
+        // occupant's lookup hit. A contradictory occupant-id is never our echo.
+        if (pending && pending.roomJid === roomJid && pending.threadId === message.threadId &&
+            nick && self?.nick === nick && pending.nick === nick &&
+            (!pending.occupantId || !occupantId || pending.occupantId === occupantId) &&
+            (!self.occupantId || !occupantId || self.occupantId === occupantId)) {
+          pending.finish('accepted')
+          break
+        }
+      }
     }
 
     // SDK event only - binding calls store.addMessage

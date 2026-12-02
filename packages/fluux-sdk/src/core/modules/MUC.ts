@@ -270,6 +270,45 @@ export class MUC extends BaseModule {
   private readonly voice: MUCVoice
   /** Track pending room joins for timeout handling */
   private pendingJoins = new Map<string, PendingJoin>()
+  private threadDiscoverySession = 0
+  private readonly threadRoomVersions = new Map<string, symbol>()
+  private readonly publicDiscoProofs = new WeakMap<RoomFeatures, { roomJid: string; session: number; version?: symbol }>()
+
+  private hasPublicDiscoProof(roomJid: string, features: RoomFeatures | null): boolean {
+    const proof = features && this.publicDiscoProofs.get(features)
+    return !!proof && proof.roomJid === roomJid && proof.session === this.threadDiscoverySession &&
+      proof.version === this.threadRoomVersions.get(roomJid)
+  }
+
+  /** @internal A fresh stream must not use discovery from a previous room session. */
+  resetThreadDiscovery(): void {
+    this.threadDiscoverySession++
+    this.threadRoomVersions.clear()
+    for (const room of this.deps.stores?.room.joinedRooms?.() ?? []) {
+      if (room.threadPublicConfirmed) this.deps.emitSDK('room:updated', { roomJid: room.jid, updates: { threadPublicConfirmed: undefined } })
+    }
+  }
+
+  /** @internal Recover proof for a joined room restored without its discovery on a cold resume. */
+  refreshUndiscoveredThreadRooms(): void {
+    for (const room of this.deps.stores?.room.joinedRooms?.() ?? []) {
+      if (room.threadPublicConfirmed === undefined) void this.refreshThreadDiscovery(room.jid)
+    }
+  }
+
+  private invalidateThreadDiscovery(roomJid: string): void {
+    this.threadRoomVersions.set(roomJid, Symbol())
+    if (this.deps.stores?.room.getRoom(roomJid)?.threadPublicConfirmed) {
+      this.deps.emitSDK('room:updated', { roomJid, updates: { threadPublicConfirmed: undefined } })
+    }
+  }
+
+  private async refreshThreadDiscovery(roomJid: string): Promise<void> {
+    const features = await this.queryRoomFeatures(roomJid)
+    if (this.hasPublicDiscoProof(roomJid, features) && this.deps.stores?.room.getRoom(roomJid)?.joined) {
+      this.deps.emitSDK('room:updated', { roomJid, updates: { threadPublicConfirmed: true } })
+    }
+  }
 
   /** Queue claims are separate from joins that have actually started. */
   private queuedJoins = new Map<string, symbol>()
@@ -364,6 +403,15 @@ export class MUC extends BaseModule {
    * otherwise declines, and Roster's broader presence claim picks it up.
    */
   readonly claims = MUC_CLAIMS
+  readonly observes = [{ kind: 'message', type: 'groupchat', child: { name: 'x', ns: NS_MUC_USER } }] as const
+
+  observe(stanza: Element): void {
+    const roomJid = stanza.attrs.from
+    if (!roomJid || getResource(roomJid) || !this.deps.stores?.room.getRoom(roomJid)?.joined) return
+    if (!stanza.getChild('x', NS_MUC_USER)?.getChildren('status').some(status => status.attrs.code === '104')) return
+    this.invalidateThreadDiscovery(roomJid)
+    void this.refreshThreadDiscovery(roomJid)
+  }
 
   handle(stanza: Element): boolean | void {
     if (stanza.is('message')) return this.voice.handle(stanza)
@@ -618,9 +666,15 @@ export class MUC extends BaseModule {
       // This recovers from transient disco failures (e.g. IRC gateways that
       // only respond after join) while keeping genuinely unsupported rooms disabled.
       if (room && room.supportsReactions === false) {
+        const session = this.threadDiscoverySession
+        const version = this.threadRoomVersions.get(roomJid)
         this.queryRoomFeatures(roomJid).then(features => {
+          if (session !== this.threadDiscoverySession || version !== this.threadRoomVersions.get(roomJid)) return
           if (features) {
             const updates: Partial<Room> = {}
+            if (this.deps.stores?.room.getRoom(roomJid)?.joined) {
+              updates.threadPublicConfirmed = this.hasPublicDiscoProof(roomJid, features)
+            }
             if (features.supportsReactions === true) updates.supportsReactions = true
             if (features.supportsMAM === true && !room.supportsMAM) updates.supportsMAM = true
             if (features.supportsHats === true && !room.supportsHats) updates.supportsHats = true
@@ -636,6 +690,8 @@ export class MUC extends BaseModule {
         }).catch(() => {
           // Ignore re-query errors - room was already joined with conservative defaults
         })
+      } else if (room && room.threadPublicConfirmed === undefined) {
+        void this.refreshThreadDiscovery(roomJid)
       }
 
       // SDK event only - binding calls store.addOccupant
@@ -830,6 +886,7 @@ export class MUC extends BaseModule {
    * call this cleanup.
    */
   cleanup(): void {
+    this.resetThreadDiscovery()
     this.voice.cleanup()
     // Clear all pending join timeouts
     for (const pending of Array.from(this.pendingJoins.values())) {
@@ -1009,7 +1066,7 @@ export class MUC extends BaseModule {
     // FLM-269: discovery is part of joining, not an idle bookmarked-room state.
     // Publish the intent before its first await, including for a newly opened room.
     if (existingRoom) {
-      this.deps.emitSDK('room:updated', { roomJid, updates: { isJoining: true } })
+      this.deps.emitSDK('room:updated', { roomJid, updates: { isJoining: true, threadPublicConfirmed: undefined } })
     } else {
       this.deps.emitSDK('room:added', { room: {
         jid: roomJid, name: getLocalPart(roomJid), nickname,
@@ -1019,12 +1076,18 @@ export class MUC extends BaseModule {
       } })
     }
 
+    const session = this.threadDiscoverySession
+    const trustedKnownFeatures = this.hasPublicDiscoProof(roomJid, options?.knownFeatures ?? null)
+    const version = Symbol()
+    this.threadRoomVersions.set(roomJid, version)
     // Query room features to get room name and detect MAM support.
     // Callers that already inspected the room before joining (e.g. the pre-join
     // exposure check) can pass knownFeatures to skip a redundant disco#info query.
     // For quickchats, we still query to get the room name (set by creator)
     // but skip MAM since quickchats are transient
     const roomFeatures = options?.knownFeatures ?? await this.queryRoomFeatures(roomJid)
+    const discoveryCurrent = session === this.threadDiscoverySession && version === this.threadRoomVersions.get(roomJid)
+    const threadPublicConfirmed = trustedKnownFeatures || this.hasPublicDiscoProof(roomJid, roomFeatures)
     const supportsMAM = isQuickChat ? false : (roomFeatures?.supportsMAM ?? false)
     const supportsReactions = roomFeatures?.supportsReactions ?? false
     const supportsHats = roomFeatures?.supportsHats ?? false
@@ -1046,6 +1109,7 @@ export class MUC extends BaseModule {
       supportsHats,
       isNonAnonymous,
       isPrivate,
+      ...(discoveryCurrent && { threadPublicConfirmed: threadPublicConfirmed || undefined }),
       isIrcGateway,
       supportsModeration,
       occupants: new Map() as Map<string, RoomOccupant>,
@@ -1132,6 +1196,7 @@ export class MUC extends BaseModule {
     const room = this.deps.stores?.room.getRoom(roomJid)
     if (!room) return
 
+    this.invalidateThreadDiscovery(roomJid)
     // Clear any pending queue claim or join timeout.
     this.queuedJoins.delete(roomJid)
     this.clearPendingJoin(roomJid)
@@ -1480,6 +1545,8 @@ export class MUC extends BaseModule {
    * - Has a 10-second timeout to prevent hanging if remote server doesn't respond
    */
   async queryRoomFeatures(roomJid: string): Promise<RoomFeatures | null> {
+    const session = this.threadDiscoverySession
+    const version = this.threadRoomVersions.get(roomJid)
     try {
       const iq = xml(
         'iq',
@@ -1524,7 +1591,14 @@ export class MUC extends BaseModule {
 
       logInfo(`Room features: ${roomJid} MAM=${supportsMAM} reactions=${supportsReactions} hats=${supportsHats} nonAnon=${isNonAnonymous} private=${isPrivate} moderation=${supportsModeration} irc=${isIrcGateway}`)
 
-      return { supportsMAM, supportsReactions, supportsHats, isNonAnonymous, isPrivate, isIrcGateway, supportsModeration, name }
+      const result = { supportsMAM, supportsReactions, supportsHats, isNonAnonymous, isPrivate, isIrcGateway, supportsModeration, name }
+      // Do not alter the meaning of isPrivate for media or exposure checks. Thread
+      // sends require affirmative, bare-room disco evidence (not merely "not private").
+      if (response.attrs.type === 'result' && response.attrs.from === roomJid && identity &&
+          features.includes('muc_public') && !isPrivate && !isIrcGateway && !features.includes('muc_passwordprotected')) {
+        this.publicDiscoProofs.set(result, { roomJid, session, version })
+      }
+      return result
     } catch (err) {
       // Room disco#info not available - that's fine, room may not exist yet
       // or may not support disco queries, or the query timed out
@@ -1758,6 +1832,8 @@ export class MUC extends BaseModule {
     roomJid: string,
     values: Record<string, string | string[]>
   ): Promise<void> {
+    const hadThreadProof = this.deps.stores?.room.getRoom(roomJid)?.threadPublicConfirmed === true
+    this.invalidateThreadDiscovery(roomJid)
     const formEl = buildDataFormSubmit(values, 'http://jabber.org/protocol/muc#roomconfig')
 
     const iq = xml(
@@ -1767,6 +1843,8 @@ export class MUC extends BaseModule {
     )
 
     await this.deps.sendIQ(iq)
+
+    if (hadThreadProof && this.deps.stores?.room.getRoom(roomJid)?.joined) void this.refreshThreadDiscovery(roomJid)
 
     // Update room state from submitted config values
     const updates: Partial<Room> = {}

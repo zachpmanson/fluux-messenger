@@ -1,4 +1,5 @@
 import { ShareInbox } from './ShareInbox'
+import { createRoomThreadDrafts } from './conversation/roomThreadDrafts'
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { detectRenderLoop } from '@/utils/renderLoopDetector'
@@ -228,6 +229,7 @@ function ModalHost({
 }
 
 function ChatLayoutContent() {
+  const [roomThreadDrafts] = useState(createRoomThreadDrafts)
   // Above the Saved list and the Saved pane: opening an unjoined room switches the layout and unmounts the
   // pane, and the pending join and a failure shown on a row must outlive it.
   const savedOpener = useSavedOpener()
@@ -1235,6 +1237,7 @@ function ChatLayoutContent() {
             </Suspense>
           ) : activeRoomJid ? (
             <RoomView
+              roomThreadDrafts={roomThreadDrafts}
               onRegisterDraftResume={registerDraftResume}
               onBack={() => mainPane.back(handleRoomBack)}
               mainContentRef={focusZoneRefs.mainContent}

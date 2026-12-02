@@ -15,7 +15,8 @@ import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import { useFocusZones } from '@/hooks/useFocusZones'
-import type { Message, RoomMessage, Room } from '@fluux/sdk'
+import { RoomThreadSendUnconfirmedError, type Message, type RoomMessage, type Room } from '@fluux/sdk'
+import { createRoomThreadDrafts } from './conversation/roomThreadDrafts'
 import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import type { MessageListProps } from './conversation/MessageList'
 import type { MessageComposerHandle } from './MessageComposer'
@@ -202,6 +203,7 @@ function makeRoom(jid: string): Room {
   return {
     jid, name: 'Room', joined: true, nickname: 'Me', occupants: new Map(), typingUsers: new Set(),
     unreadCount: 0, mentionsCount: 0, isBookmarked: false, supportsMAM: true,
+    threadPublicConfirmed: true, selfOccupant: { nick: 'Me', role: 'participant', affiliation: 'member' },
   } as unknown as Room
 }
 
@@ -458,19 +460,32 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(baseActive.sendMessage).toHaveBeenCalledExactlyOnceWith(firstId, 'Thread text!', { threadId: token })
       expect(input).toHaveFocus()
       expect(submit).toBeDisabled()
-      await act(async () => { reject(new Error('offline')) })
-      expect(within(panel).getByRole('alert')).toHaveTextContent('chat.xmppThread.failed')
-      expect(input).toHaveValue('  Thread text!  ')
-      await act(async () => { fireEvent.submit(form) })
+      const close = () => fireEvent.click(screen.getByRole('button', { name: 'common.close' }))
+      close()
+      fireEvent.click(start)
+      const reopened = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      const reopenedInput = within(reopened).getByRole('textbox')
+      expect(reopenedInput).toHaveValue('  Thread text!  ')
+      expect(reopenedInput).toHaveAttribute('readonly')
+      fireEvent.submit(reopenedInput.closest('form')!)
+      expect(baseActive.sendMessage).toHaveBeenCalledTimes(1)
+      close()
+      await act(async () => { reject(new Error('rejected')) })
+      fireEvent.click(start)
+      const failedPanel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      const failedInput = within(failedPanel).getByRole('textbox')
+      expect(within(failedPanel).getByRole('alert')).toHaveTextContent('chat.xmppThread.failed')
+      expect(failedInput).toHaveValue('  Thread text!  ')
+      await act(async () => { fireEvent.submit(failedInput.closest('form')!) })
       expect(baseActive.sendMessage).toHaveBeenCalledTimes(2)
-      expect(input).toHaveValue('')
+      expect(failedInput).toHaveValue('')
       expect(h.composerProps?.value).toBe('main draft')
 
       const echo = roomMessage('new-reply', { threadId: token, isOutgoing: true, body: 'Thread text!' })
       kind.activate(firstId, [head, echo])
       view.rerender(<RoomView />)
-      expect(within(panel).getAllByRole('listitem')).toHaveLength(2)
-      expect(within(panel).getByText(echo.body)).toBeInTheDocument()
+      expect(within(failedPanel).getAllByRole('listitem')).toHaveLength(2)
+      expect(within(failedPanel).getByText(echo.body)).toBeInTheDocument()
       expect(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.open' })).toBeInTheDocument()
       expect(head).not.toHaveProperty('threadId')
     })
@@ -526,10 +541,35 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(baseActive.loadMessagesAround).not.toHaveBeenCalled()
     })
 
-    if (kind.name === 'room') it('never offers a plaintext thread send when the room has loaded encrypted public traffic', () => {
+    if (kind.name === 'room') it('keeps an uncertain draft through a room view remount and never shares it with another room', async () => {
+      const drafts = createRoomThreadDrafts()
+      const first = roomMessage('head-a', { stanzaId: 'same-token' })
+      const second = roomMessage('head-b', { stanzaId: 'same-token', roomJid: secondId, from: secondId + '/alice' })
+      baseActive.sendMessage.mockRejectedValueOnce(new RoomThreadSendUnconfirmedError())
+      const open = (head: RoomMessage) => fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      const panel = () => within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))
+      kind.activate(firstId, [first])
+      const original = render(<RoomView roomThreadDrafts={drafts} />)
+      open(first)
+      fireEvent.change(panel().getByRole('textbox'), { target: { value: 'Room A only' } })
+      await act(async () => { fireEvent.click(panel().getByRole('button', { name: 'chat.xmppThread.send' })) })
+      original.unmount()
+      kind.activate(secondId, [second])
+      const view = render(<RoomView roomThreadDrafts={drafts} />)
+      open(second)
+      expect(panel().getByRole('textbox')).toHaveValue('')
+      kind.activate(firstId, [first])
+      view.rerender(<RoomView roomThreadDrafts={drafts} />)
+      open(first)
+      expect(panel().getByRole('textbox')).toHaveValue('Room A only')
+      expect(panel().getByRole('alert')).toHaveTextContent('chat.xmppThread.uncertain')
+      expect(baseActive.sendMessage).toHaveBeenCalledTimes(1)
+    })
+
+    if (kind.name === 'room') it('never offers a plaintext thread send after off-window encrypted public traffic', () => {
       const head = roomMessage('head', { stanzaId: 'room-token' })
-      const encrypted = roomMessage('encrypted', { unsupportedEncryption: { name: 'OMEMO', namespace: 'urn:xmpp:omemo:2' } })
-      kind.activate(firstId, [head, encrypted])
+      kind.activate(firstId, [head])
+      ;(h.roomObject as Room).hasEncryptedRoomTraffic = true
       kind.mount()
       fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })

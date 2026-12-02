@@ -12,6 +12,7 @@ import { EasterEggMentions } from './EasterEggMentions'
 import { EasterEggAnimation } from '../easter-eggs/EasterEggAnimation'
 import { JumpToDateDialog } from './JumpToDateDialog'
 import { focusConversationActions, isDatePillVisible, observeDatePillsCoveredByFind } from './datePillFocus'
+import type { RoomThreadDrafts } from './roomThreadDrafts'
 import { OpenXmppThreadContext, XmppThreadPanel } from './XmppThreadPanel'
 import { indexRoomThreads, loadedThreadMessages, type ThreadSelection } from './xmppThread'
 
@@ -34,7 +35,7 @@ interface ConversationThreadProps {
   /** The visible resident timeline, in its existing order. No thread-specific fetches. */
   xmppMessages?: readonly (Message | RoomMessage)[]
   /** Only provided for rooms that support public thread heads. */
-  xmppRoom?: { jid: string; send?: (body: string, threadId: string) => Promise<string> }
+  xmppRoom?: { jid: string; allowHeads: boolean; account: string | null; drafts: RoomThreadDrafts; send?: (body: string, threadId: string) => Promise<string> }
   composer: ReactNode
   /** Beside the column: dialogs the column opens. */
   columnEnd?: ReactNode
@@ -61,8 +62,9 @@ export function ConversationThread({
     setOpened({ id, selection, opener })
   }, [id])
   const xmppRoomJid = xmppRoom?.jid
-  const roomThreads = useMemo(() => xmppRoomJid && xmppMessages
-    ? { jid: xmppRoomJid, ...indexRoomThreads(xmppMessages, xmppRoomJid) } : undefined, [xmppRoomJid, xmppMessages])
+  const allowHeads = xmppRoom?.allowHeads
+  const roomThreads = useMemo(() => allowHeads && xmppRoomJid && xmppMessages
+    ? { jid: xmppRoomJid, ...indexRoomThreads(xmppMessages, xmppRoomJid) } : undefined, [allowHeads, xmppRoomJid, xmppMessages])
   const threadContext = useMemo(() => ({ open: openXmppThread, room: roomThreads }), [openXmppThread, roomThreads])
   const selection = selected?.selection
   const isRoomThread = selection?.type === 'groupchat' && selection.conversationId === xmppRoomJid
@@ -171,7 +173,12 @@ export function ConversationThread({
       {aside && <div className={selected ? 'hidden xl:contents' : 'contents'}>{aside}</div>}
       {selection && xmppMessages && (
         <XmppThreadPanel key={selection.threadId} selection={selection} messages={messages} onClose={closeXmppThread}
-          composer={isRoomThread ? { send: send ? body => send(body, selection.threadId) : undefined } : undefined} />
+          composer={isRoomThread && xmppRoom?.account ? {
+            draftKey: JSON.stringify([xmppRoom.account, xmppRoom.jid, selection.threadId]),
+            drafts: xmppRoom.drafts,
+            restoreOnly: !xmppRoom.allowHeads,
+            send: send ? body => send(body, selection.threadId) : undefined,
+          } : undefined} />
       )}
 
       {/* Easter egg animation */}

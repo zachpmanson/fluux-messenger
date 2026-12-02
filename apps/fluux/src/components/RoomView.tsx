@@ -9,9 +9,9 @@ import { flushSync } from 'react-dom'
 import { shallow } from 'zustand/shallow'
 import { useTranslation } from 'react-i18next'
 import { detectRenderLoop } from '@/utils/renderLoopDetector'
-import { getRoomModerationId, archiveReference, senderReference, useRoomActive, usePolls, useRoomModeration, useRoomManagement, useRoomEntity, useContactIdentities, getBareJid, generateConsistentColorHexSync, createMessageLookup, useReferencedMessage, useRoomMessageSnapshots, resolveRoomMessageSnapshot, isMessageFromIgnoredUser, isReplyToIgnoredUser, filterIgnoredReactions, canKick, canBan, getAvailableAffiliations, getAvailableRoles, getMyReactions, WhisperCounterpartGoneError, getStorageScopeJid, type RoomMessage, type Room, type RoomOccupant, type MentionReference, type ChatStateNotification, type ContactIdentity, type FileAttachment, type RoomAffiliation, type RoomRole, type PollData } from '@fluux/sdk'
+import { canSendRoomThread, getRoomModerationId, archiveReference, senderReference, useRoomActive, usePolls, useRoomModeration, useRoomManagement, useRoomEntity, useContactIdentities, getBareJid, generateConsistentColorHexSync, createMessageLookup, useReferencedMessage, useRoomMessageSnapshots, resolveRoomMessageSnapshot, isMessageFromIgnoredUser, isReplyToIgnoredUser, filterIgnoredReactions, canKick, canBan, getAvailableAffiliations, getAvailableRoles, getMyReactions, WhisperCounterpartGoneError, getStorageScopeJid, type RoomMessage, type Room, type RoomOccupant, type MentionReference, type ChatStateNotification, type ContactIdentity, type FileAttachment, type RoomAffiliation, type RoomRole, type PollData } from '@fluux/sdk'
 import { useConnectionStore, useIgnoreStore, useRoomStore } from '@fluux/sdk/react'
-import { ignoreStore, roomStore, type IgnoredUser } from '@fluux/sdk/stores'
+import { connectionStore, ignoreStore, roomStore, type IgnoredUser } from '@fluux/sdk/stores'
 import { useMentionAutocomplete, useMessageHoverState, useConversationDraft, useTimeFormat, useContextMenu, useWhisperCounterpartPresent, useRoomOccupantCountBelow, isSmallScreen } from '@/hooks'
 import { MessageBubble, MessageList, RoomSystemLine, shouldShowAvatar, groupHeaderIndex, whisperThreadPosition, whisperCounterpartPresent, resolveWhisperTarget, decideWhisperSend, decideChatStateRoute, buildReplyContext, canClosePoll, PollBanner, type WhisperThreadPosition, type WhisperTarget } from './conversation'
 import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
@@ -29,6 +29,7 @@ import { RoomComposerEditor } from './composer/RoomComposerEditor'
 import { useMentionReferences } from './composer/useMentionReferences'
 import { composerAutocompleteAriaProps } from './composer/autocompleteAria'
 import { usesMobileEnterKey } from './composer/mobileEnter'
+import { createRoomThreadDrafts, type RoomThreadDrafts } from './conversation/roomThreadDrafts'
 import { ConversationThread } from './conversation/ConversationThread'
 import { useConversationThread } from '@/hooks/useConversationThread'
 import { useDraftResumeTarget, type RegisterDraftResume } from '@/hooks/useDraftResumeTarget'
@@ -82,9 +83,15 @@ function getHatColors(hat: { uri: string; hue?: number }) {
   }
 }
 
+function threadDraftAccount(): string | null {
+  const jid = connectionStore.getState().jid
+  return getStorageScopeJid() ?? (jid ? getBareJid(jid) : null)
+}
+
 const noPeerMarkerSubscription = () => () => {}
 
 interface RoomViewProps {
+  roomThreadDrafts?: RoomThreadDrafts
   onRegisterDraftResume?: RegisterDraftResume
   onBack?: () => void
   // Focus zone refs for Tab cycling
@@ -123,7 +130,8 @@ const readActiveRoomMessages = () => roomStore.getState().activeMessages()
 const setRoomTargetMessageId = (target: string | MessageRowRef) => roomStore.getState().setTargetMessageId(target)
 const triggerRoomAnimation = (id: string, animation: string, senderName: string) => roomStore.getState().triggerAnimation(id, animation, senderName)
 
-export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = false, onShowOccupantsChange, onStartChat, onShowProfile, findOnPageRef, onSearchInConversation, onShowSavedInConversation, covered = false, renderMobileOccupants, onCloseMobileOccupants, onRegisterDraftResume }: RoomViewProps) {
+export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = false, onShowOccupantsChange, onStartChat, onShowProfile, findOnPageRef, onSearchInConversation, onShowSavedInConversation, covered = false, renderMobileOccupants, onCloseMobileOccupants, onRegisterDraftResume, roomThreadDrafts }: RoomViewProps) {
+  const [localThreadDrafts] = useState(createRoomThreadDrafts)
   const { t } = useTranslation()
   // Active-room state + messaging/scroll actions. Poll / moderation /
   // management actions come from the focused hooks below (they subscribe to no
@@ -143,6 +151,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   // NOTE: Use focused selectors instead of useConnection() hook to avoid
   // re-renders when unrelated connection state changes (error, reconnectAttempt, etc.)
   const ownAvatar = useConnectionStore((s) => s.ownAvatar)
+  const connectionJid = useConnectionStore(s => s.jid)
   const { confirmJoin, warningDialog } = useRoomJoinWarning()
   const { joinRoomWithPassword, passwordDialog } = useRoomPasswordPrompt()
 
@@ -175,11 +184,6 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
         return reactions === msg.reactions ? msg : { ...msg, reactions }
       })
   }, [activeMessages, ignoredForRoom, activeRoom?.nickToJidCache])
-
-  // The SDK has no outgoing MUC E2EE. Never offer a plaintext thread send in a
-  // room where the loaded public traffic signals encryption; whispers are unrelated.
-  const hasEncryptedRoomTraffic = useMemo(() => activeMessages.some(row => !row.isPrivate &&
-    (row.securityContext || row.encryptedPayload || row.unsupportedEncryption || row.contentAvailability)), [activeMessages])
 
   // Filter typing indicators from ignored users
   const filteredTypingUsers = useMemo(() => {
@@ -358,8 +362,8 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   if (!activeRoom) return null
 
   const membershipPhase = selectRoomMembershipPhase(activeRoom)
-  const role = activeRoom.selfOccupant?.role ?? activeRoom.occupants.get(activeRoom.nickname)?.role
-  const canSendThread = thread.isConnected && membershipPhase === 'joined' && role !== 'visitor' && role !== 'none' && !hasEncryptedRoomTraffic
+  const account = getStorageScopeJid() ?? (connectionJid ? getBareJid(connectionJid) : null)
+  const canSendThread = !!account && thread.isConnected && membershipPhase === 'joined' && canSendRoomThread(activeRoom)
 
   // Room media trust: open rooms are public; members-only/hidden are private.
   // A room whose disco hasn't resolved has isPrivate falsy → treated as public
@@ -374,10 +378,16 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
         mediaAutoLoad={mediaAutoLoad}
         rootClassName="flex flex-1 min-h-0 relative"
         xmppMessages={displayMessages}
-        xmppRoom={!activeRoom.isPrivate && !activeRoom.isIrcGateway ? {
+        xmppRoom={{
+          allowHeads: !activeRoom.isPrivate && !activeRoom.isIrcGateway,
           jid: activeRoom.jid,
-          send: canSendThread ? (body, threadId) => sendMessage(activeRoom.jid, body, { threadId }) : undefined,
-        } : undefined}
+          account,
+          drafts: roomThreadDrafts ?? localThreadDrafts,
+          send: canSendThread ? (body, threadId) => {
+            if (threadDraftAccount() !== account) return Promise.reject(new Error('Account changed'))
+            return sendMessage(activeRoom.jid, body, { threadId })
+          } : undefined,
+        }}
         covered={covered}
         columnClassName="flex flex-col flex-1 min-w-0"
         header={

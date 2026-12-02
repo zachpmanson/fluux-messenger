@@ -613,6 +613,13 @@
     },
     "chat": {
         "xmppThread": {
+            "start": "Start thread",
+            "write": "Write in thread",
+            "send": "Send",
+            "sending": "Sending…",
+            "failed": "Could not send. Your text is still here.",
+            "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
+            "unavailable": "Sending to this thread is unavailable.",
             "title": "Fil de discussion",
             "open": "Ouvrir le fil",
             "loadedOnly": "Seuls les messages chargés dans cette conversation sont affichés.",

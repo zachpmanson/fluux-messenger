@@ -1,3 +1,4 @@
+import { hasKnownRoomEncryptionEnvelope } from '../roomThreadPolicy'
 import { badgeMessageKey } from '../../diagnostics/badgeIdentity'
 import { isStandaloneRoomReadMarker } from './RoomReadMarkers'
 /**
@@ -2626,7 +2627,20 @@ export class MAM extends BaseModule {
       const roomPrivate = archiveJid === undefined && this.isArchivedRoomPrivateMessage(messageEl)
       const archiveId = result.attrs.id
       if (!roomPrivate) this.correctionReceipts.observe(messageEl, true, archiveId)
+      if (archiveJid && stanza.attrs.from && messageEl.attrs.type === 'groupchat' && getBareJid(messageEl.attrs.from ?? '') === archiveJid) {
+        // Do not wait for <fin/> or a page/decrypt drain to publish encryption evidence.
+        const manager = this.deps.getE2EEManager?.()
+        if (stanzaHasEMEHint(messageEl) || hasKnownRoomEncryptionEnvelope(messageEl) ||
+            (manager && stanzaHasE2EEClaim(messageEl, manager))) this.observeRoomEncryption(archiveJid)
+      }
       onMessage({ forwarded, messageEl, archiveId, roomPrivate })
+    }
+  }
+
+  private observeRoomEncryption(roomJid: string): void {
+    const room = this.deps.stores?.room.getRoom(roomJid)
+    if (room && !room.hasEncryptedRoomTraffic) {
+      this.deps.emitSDK('room:updated', { roomJid, updates: { hasEncryptedRoomTraffic: true } })
     }
   }
 
@@ -3149,6 +3163,10 @@ export class MAM extends BaseModule {
     const from = getBareJid(messageEl.attrs.from ?? '')
     const manager = this.deps.getE2EEManager?.()
     const encrypted = stanzaHasEMEHint(messageEl) || (!!manager && stanzaHasE2EEClaim(messageEl, manager))
+    if (entityKind === 'room' && messageEl.attrs.type === 'groupchat' && from === peer &&
+        (encrypted || hasKnownRoomEncryptionEnvelope(messageEl))) {
+      this.observeRoomEncryption(peer)
+    }
     if (archiveId && encrypted && chat?.getArchiveSignal) {
       const known = await chat.getArchiveSignal(peer, archiveId, from)
       session.assertCurrent()

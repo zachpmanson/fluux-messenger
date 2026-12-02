@@ -1,5 +1,7 @@
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useRef, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useStore } from 'zustand'
+import { emptyRoomThreadDraft, type RoomThreadDrafts } from './roomThreadDrafts'
 import { MessagesSquare, X } from 'lucide-react'
 import { useTimeFormat } from '@/hooks/useTimeFormat'
 import { formatLocalizedPreview } from '@/utils/messagePreviewText'
@@ -43,11 +45,18 @@ export function XmppThreadIndicator({ selection, keyboardSelected }: { selection
   )
 }
 
+interface ComposerProps {
+  draftKey: string
+  drafts: RoomThreadDrafts
+  restoreOnly?: boolean
+  send?: (body: string) => Promise<string>
+}
+
 export function XmppThreadPanel({ selection, messages, onClose, composer }: {
   selection: ThreadSelection
   messages: readonly ThreadMessage[]
   onClose: () => void
-  composer?: { send?: (body: string) => Promise<string> }
+  composer?: ComposerProps
 }) {
   const { t, i18n } = useTranslation()
   const { formatTime } = useTimeFormat()
@@ -102,38 +111,25 @@ export function XmppThreadPanel({ selection, messages, onClose, composer }: {
           </ol>
         ) : <p className="py-2 text-sm text-fluux-muted">{t('chat.xmppThread.empty')}</p>}
       </div>
-      {composer && <ThreadComposer send={composer.send} />}
+      {composer && <ThreadComposer {...composer} />}
     </aside>
   )
 }
 
-function ThreadComposer({ send }: { send?: (body: string) => Promise<string> }) {
+function ThreadComposer({ draftKey, drafts, restoreOnly, send }: ComposerProps) {
   const { t } = useTranslation()
   const inputId = useId()
-  const [draft, setDraft] = useState('')
-  const [sending, setSending] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const submitting = useRef(false)
+  const { text, status } = useStore(drafts.store, state => state.get(draftKey) ?? emptyRoomThreadDraft)
+  const sending = status === 'pending'
   const input = useRef<HTMLTextAreaElement>(null)
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const body = draft.trim()
-    if (!send || !body || submitting.current) return
+    if (!send || !text.trim() || sending) return
     // Focus stays on the editor even when the send button becomes disabled.
     input.current?.focus({ preventScroll: true })
-    submitting.current = true
-    setSending(true)
-    setFailed(false)
-    try {
-      await send(body)
-      setDraft('')
-    } catch {
-      setFailed(true)
-    } finally {
-      submitting.current = false
-      setSending(false)
-    }
+    void drafts.submit(draftKey, send)
   }
+  if (restoreOnly && !text) return null
   return (
     <form className="shrink-0 space-y-2 border-t border-fluux-border p-3" onSubmit={submit}>
       <label className="sr-only" htmlFor={inputId}>{t('chat.xmppThread.write')}</label>
@@ -144,15 +140,16 @@ function ThreadComposer({ send }: { send?: (body: string) => Promise<string> }) 
         rows={2}
         dir="auto"
         placeholder={t('chat.xmppThread.write')}
-        value={draft}
+        value={text}
         readOnly={!send || sending}
-        onChange={event => setDraft(event.target.value)}
+        onChange={event => drafts.edit(draftKey, event.target.value)}
         className="block w-full resize-none rounded-md border border-fluux-border bg-fluux-bg p-2 text-sm"
       />
       <div className="flex items-center justify-end gap-2">
-        {failed && <p className="me-auto text-xs text-red-400" role="alert">{t('chat.xmppThread.failed')}</p>}
+        {status === 'uncertain' && <p className="me-auto text-xs text-red-400" role="alert">{t('chat.xmppThread.uncertain')}</p>}
+        {status === 'failed' && <p className="me-auto text-xs text-red-400" role="alert">{t('chat.xmppThread.failed')}</p>}
         {!send && <p className="me-auto text-xs text-fluux-muted" role="status">{t('chat.xmppThread.unavailable')}</p>}
-        <button type="submit" data-xmpp-thread-panel-stop disabled={!send || sending || !draft.trim()}
+        <button type="submit" data-xmpp-thread-panel-stop disabled={!send || sending || !text.trim()}
           className="rounded-md bg-fluux-brand px-3 py-2 text-sm text-white disabled:opacity-50">
           {t(sending ? 'chat.xmppThread.sending' : 'chat.xmppThread.send')}
         </button>
