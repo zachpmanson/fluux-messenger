@@ -1119,7 +1119,7 @@ describe('MUC Module', () => {
         mockSendIQ.mockClear()
         muc.handle(selfPresence('mynick'))
 
-        expect(mockSendIQ).not.toHaveBeenCalled()
+        expect(mockSendIQ.mock.calls.filter(([iq]) => iq.getChild('pubsub', 'http://jabber.org/protocol/pubsub'))).toEqual([])
       })
 
       it('does not touch a quick chat', async () => {
@@ -1130,7 +1130,7 @@ describe('MUC Module', () => {
         mockSendIQ.mockClear()
         muc.handle(selfPresence('mynick'))
 
-        expect(mockSendIQ).not.toHaveBeenCalled()
+        expect(mockSendIQ.mock.calls.filter(([iq]) => iq.getChild('pubsub', 'http://jabber.org/protocol/pubsub'))).toEqual([])
       })
     })
 

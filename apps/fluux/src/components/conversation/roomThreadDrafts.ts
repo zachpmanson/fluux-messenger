@@ -8,6 +8,10 @@ interface Draft {
 
 export const emptyRoomThreadDraft: Draft = { text: '', status: 'editing' }
 
+export function roomThreadDraftKey(account: string, roomJid: string, threadId: string): string {
+  return JSON.stringify([account, roomJid, threadId])
+}
+
 /** In-memory only, owned by the chat layout rather than an open panel or room view. */
 export function createRoomThreadDrafts() {
   const store = createStore<ReadonlyMap<string, Draft>>(() => new Map())

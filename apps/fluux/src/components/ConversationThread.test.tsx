@@ -32,6 +32,7 @@ const h = vi.hoisted(() => ({
   chat: null as Record<string, unknown> | null,
   room: null as Record<string, unknown> | null,
   roomObject: null as unknown,
+  account: 'me@example.com',
   listProps: null as unknown,
   composerProps: null as null | Record<string, unknown>,
   headerProps: null as null | Record<string, unknown>,
@@ -73,7 +74,7 @@ vi.mock('@fluux/sdk', async (importOriginal) => {
       getState: () => ({ triggerAnimation: h.triggerAnimation, setTargetMessageId: h.setTargetMessageId }),
       subscribe: () => () => {},
     },
-    getStorageScopeJid: () => 'me@example.com',
+    getStorageScopeJid: () => h.account,
     currentViewportGeneration: () => 7,
     reportViewport: (...args: unknown[]) => h.reportViewport?.(...args),
   }
@@ -309,6 +310,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     h.composerProps = null
     h.headerProps = null
     h.serverInfo = null
+    h.account = 'me@example.com'
     h.focus = vi.fn()
     h.reportViewport = vi.fn()
     kind.activate(firstId, kind.messages())
@@ -564,6 +566,50 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(panel().getByRole('textbox')).toHaveValue('Room A only')
       expect(panel().getByRole('alert')).toHaveTextContent('chat.xmppThread.uncertain')
       expect(baseActive.sendMessage).toHaveBeenCalledTimes(1)
+    })
+
+    if (kind.name === 'room') it('reopens a retained draft without its head or room access, only for its owner', () => {
+      const drafts = createRoomThreadDrafts()
+      const head = roomMessage('head', { stanzaId: 'same-token' })
+      const draftOpener = () => screen.queryByRole('button', { name: 'chat.xmppThread.open — conversations.draft' })
+      const threadPanel = () => screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })
+      function Layout() {
+        const sidebarList = React.useRef<HTMLDivElement>(null)
+        const mainContent = React.useRef<HTMLElement>(null)
+        const composer = React.useRef<HTMLDivElement>(null)
+        useFocusZones({ sidebarList, mainContent, composer })
+        return <RoomView mainContentRef={mainContent} roomThreadDrafts={drafts} />
+      }
+      kind.activate(firstId, [head])
+      const view = render(<Layout />)
+      fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      fireEvent.change(within(threadPanel()!).getByRole('textbox'), { target: { value: 'Keep for copying' } })
+      fireEvent.click(within(threadPanel()!).getByRole('button', { name: 'common.close' }))
+
+      kind.activate(secondId, [])
+      view.rerender(<Layout />)
+      expect(draftOpener()).not.toBeInTheDocument()
+      kind.activate(firstId, [roomMessage('whisper', { isPrivate: true, stanzaId: 'same-token', whisperWith: 'Alice' })])
+      Object.assign(h.roomObject as Room, { joined: false, isPrivate: true, threadPublicConfirmed: undefined })
+      view.rerender(<Layout />)
+      const timeline = document.querySelector<HTMLElement>('[data-date-focus-target]')!
+      timeline.focus()
+      fireEvent.keyDown(timeline, { key: 'Tab' })
+      expect(draftOpener()).toHaveFocus()
+      fireEvent.click(draftOpener()!)
+      const panel = within(threadPanel()!)
+      expect(panel.queryByRole('listitem')).not.toBeInTheDocument()
+      expect(panel.getByRole('textbox')).toHaveValue('Keep for copying')
+      expect(panel.getByRole('textbox')).toHaveAttribute('readonly')
+      const submit = panel.getByRole('button', { name: 'chat.xmppThread.send' })
+      expect(submit).toBeDisabled()
+      fireEvent.submit(submit.closest('form')!)
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
+
+      h.account = 'other@example.com'
+      view.rerender(<Layout />)
+      expect(threadPanel()).not.toBeInTheDocument()
+      expect(draftOpener()).not.toBeInTheDocument()
     })
 
     if (kind.name === 'room') it('never offers a plaintext thread send after off-window encrypted public traffic', () => {

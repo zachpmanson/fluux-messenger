@@ -145,10 +145,11 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
       const trigger = main?.querySelector<HTMLElement>('[data-xmpp-thread-trigger][tabindex="0"]:not(:disabled)')
       const focusedTrigger = activeElement?.matches('[data-xmpp-thread-trigger]') && main?.contains(activeElement) ? activeElement : null
       const threadStop = trigger ?? focusedTrigger
+      const draftStops = [...(conversation?.querySelectorAll<HTMLElement>('[data-xmpp-thread-draft-stop]') ?? [])]
       const panelStops = [...(conversation?.querySelectorAll<HTMLElement>('[data-xmpp-thread-panel-stop]') ?? [])]
       const underlay = conversation?.querySelector('[data-xmpp-thread-underlay]')
       const panelCoversConversation = !!underlay && getComputedStyle(underlay).visibility === 'hidden'
-      if (dateStops.length || threadStop || panelStops.length) {
+      if (dateStops.length || threadStop || draftStops.length || panelStops.length) {
         const stops = panelCoversConversation ? panelStops : ZONE_ORDER.flatMap(zone => {
           const element = refsRef.current[zone]?.current
           if (!element) return []
@@ -158,6 +159,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
             element,
             ...(threadStop ? [threadStop] : []),
             ...dateStops.filter(stop => stop.hasAttribute('data-date-pill')),
+            ...draftStops,
             ...panelStops,
           ]
         })
@@ -166,7 +168,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
         e.preventDefault()
         for (let step = 1; step <= stops.length; step++) {
           const next = stops[(index + (e.shiftKey ? -step : step) + stops.length) % stops.length]
-          if (tryFocusVisible(next, { preventScroll: next !== threadStop })) break
+          if (tryFocusVisible(next, { preventScroll: next !== threadStop && !draftStops.includes(next) })) break
         }
         return
       }

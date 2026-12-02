@@ -986,8 +986,10 @@ export class XMPPClient {
         this.profile.invalidateOccupantProfiles(roomJid, nick)
       })
       this.subscribe('connection:status', ({ status }) => {
-        if (status === 'reconnecting') this.rooms.resetThreadDiscovery()
-        if (status === 'disconnected' || status === 'reconnecting' || status === 'error') this.messages.interruptRoomThreadSends()
+        if (status === 'offline' || status === 'reconnecting' || status === 'error') {
+          this.rooms.resetThreadDiscovery()
+          this.messages.interruptRoomThreadSends()
+        }
       })
       this.subscribe('room:joined', ({ roomJid, joined }) => {
         if (!joined) {

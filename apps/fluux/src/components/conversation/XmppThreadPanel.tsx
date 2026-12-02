@@ -45,6 +45,35 @@ export function XmppThreadIndicator({ selection, keyboardSelected }: { selection
   )
 }
 
+/** Keep drafts reachable even when neither the head nor its replies are loaded. */
+export function RoomThreadDraftOpeners({ account, roomJid, drafts, open }: {
+  account: string
+  roomJid: string
+  drafts: RoomThreadDrafts
+  open: (selection: ThreadSelection, opener: HTMLElement) => void
+}) {
+  const { t } = useTranslation()
+  const entries = useStore(drafts.store)
+  const tokens: string[] = []
+  for (const key of entries.keys()) {
+    const [owner, room, token] = JSON.parse(key) as [string, string, string]
+    if (owner === account && room === roomJid) tokens.push(token)
+  }
+  if (!tokens.length) return null
+  const label = `${t('chat.xmppThread.open')} — ${t('conversations.draft')}`
+  return (
+    <div className="flex shrink-0 gap-2 overflow-x-auto px-3 py-1">
+      {tokens.map((threadId, index) => (
+        <button key={threadId} type="button" data-xmpp-thread-draft-stop
+          className="shrink-0 rounded border border-fluux-border px-2 py-1 text-xs text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text"
+          onClick={event => open({ type: 'groupchat', conversationId: roomJid, threadId }, event.currentTarget)}>
+          {tokens.length === 1 ? label : `${label} (${index + 1})`}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 interface ComposerProps {
   draftKey: string
   drafts: RoomThreadDrafts

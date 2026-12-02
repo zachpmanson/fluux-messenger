@@ -1,4 +1,4 @@
-import { hasKnownRoomEncryptionEnvelope } from '../roomThreadPolicy'
+import { hasKnownRoomEncryptionEnvelope, isEncryptedPublicRoomRow } from '../roomThreadPolicy'
 import { badgeMessageKey } from '../../diagnostics/badgeIdentity'
 import { isStandaloneRoomReadMarker } from './RoomReadMarkers'
 /**
@@ -3803,6 +3803,7 @@ export class MAM extends BaseModule {
     signal?.throwIfAborted()
     session.assertCurrent()
     if (!joined()) return { kind: 'unknown' }
+    if (message?.roomJid === roomJid && isEncryptedPublicRoomRow(message)) this.observeRoomEncryption(roomJid)
     if (!message) {
       const found = await this.findArchivedEntry(roomJid, true, stanzaId, signal)
       signal?.throwIfAborted()
@@ -3908,7 +3909,10 @@ export class MAM extends BaseModule {
     session.assertCurrent()
     if (!this.deps.stores.room.getRoom(roomJid)?.joined) return { kind: 'unknown' }
     const resident = this.deps.stores.room.getMessage(roomJid, stanzaId)
-    if (resident?.stanzaId === stanzaId && !resident.isPrivate) return resident.isRetracted ? { kind: 'absent' } : { kind: 'found', message: resident, source: 'resident' }
+    if (resident?.stanzaId === stanzaId && !resident.isPrivate) {
+      if (resident.roomJid === roomJid && isEncryptedPublicRoomRow(resident)) this.observeRoomEncryption(roomJid)
+      return resident.isRetracted ? { kind: 'absent' } : { kind: 'found', message: resident, source: 'resident' }
+    }
     const cached = await this.deps.stores.room.getMessageByArchiveId?.(roomJid, stanzaId)
     session.assertCurrent()
     if (cached && !cached.isPrivate) return cached.isRetracted ? { kind: 'absent' } : { kind: 'found', message: cached, source: 'cache' }

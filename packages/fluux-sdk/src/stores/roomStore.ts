@@ -3184,6 +3184,9 @@ export const roomStore = createStore<RoomState>()(
     const current = captureRoomCacheRead(roomJid)
     const message = await messageCache.getMessageByReference('room', roomJid, reference, from,
       [...(get().messages.get(roomJid) ?? []), ...additional])
+    if (!message || !current()) return null
+    // Additional rows are caller-owned quotes, not a scoped cache/resident read.
+    if (!additional.includes(message)) observeRoomEncryption(roomJid, [message])
     return current() ? message : null
   },
 
@@ -3191,6 +3194,10 @@ export const roomStore = createStore<RoomState>()(
     const current = captureRoomCacheRead(roomJid)
     const message = await messageCache.getMessageByStanzaId('room', roomJid, stanzaId)
     if (!message || !current()) return null
+    // A detached link read can see evidence that never enters the timeline;
+    // record it before reconciliation can replace this row with a tombstone.
+    observeRoomEncryption(roomJid, [message])
+    if (!current()) return null
     const [reconciled] = await get().reconcileHistoryMessages([message], { retractionsOnly: true })
     return current() ? reconciled : null
   },

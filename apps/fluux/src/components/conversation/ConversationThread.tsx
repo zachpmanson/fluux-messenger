@@ -12,8 +12,8 @@ import { EasterEggMentions } from './EasterEggMentions'
 import { EasterEggAnimation } from '../easter-eggs/EasterEggAnimation'
 import { JumpToDateDialog } from './JumpToDateDialog'
 import { focusConversationActions, isDatePillVisible, observeDatePillsCoveredByFind } from './datePillFocus'
-import type { RoomThreadDrafts } from './roomThreadDrafts'
-import { OpenXmppThreadContext, XmppThreadPanel } from './XmppThreadPanel'
+import { roomThreadDraftKey, type RoomThreadDrafts } from './roomThreadDrafts'
+import { OpenXmppThreadContext, RoomThreadDraftOpeners, XmppThreadPanel } from './XmppThreadPanel'
 import { indexRoomThreads, loadedThreadMessages, type ThreadSelection } from './xmppThread'
 
 interface ConversationThreadProps {
@@ -53,14 +53,15 @@ export function ConversationThread({
   const { t } = useTranslation()
   const { id, find } = thread
   const rootRef = useRef<HTMLDivElement>(null)
-  const [opened, setOpened] = useState<{ id: typeof id; selection: ThreadSelection; opener: HTMLElement | null } | null>(null)
-  // Reset before rendering on a conversation switch or when a foreground pane covers the view.
-  if (opened && (opened.id !== id || covered)) setOpened(null)
-  const selected = opened?.id === id && !covered ? opened : null
+  const account = xmppRoom?.account
+  const [opened, setOpened] = useState<{ id: typeof id; account: typeof account; selection: ThreadSelection; opener: HTMLElement | null } | null>(null)
+  // Reset before rendering on an account/conversation switch or when a foreground pane covers the view.
+  const selected = opened?.id === id && opened?.account === account && !covered ? opened : null
+  if (opened && !selected) setOpened(null)
   const restoreThreadFocus = useRef<{ opener: HTMLElement | null } | null>(null)
   const openXmppThread = useCallback((selection: ThreadSelection, opener: HTMLElement | null) => {
-    setOpened({ id, selection, opener })
-  }, [id])
+    setOpened({ id, account, selection, opener })
+  }, [id, account])
   const xmppRoomJid = xmppRoom?.jid
   const allowHeads = xmppRoom?.allowHeads
   const roomThreads = useMemo(() => allowHeads && xmppRoomJid && xmppMessages
@@ -71,7 +72,7 @@ export function ConversationThread({
   const head = isRoomThread ? roomThreads?.heads.get(selection.threadId) : undefined
   const messages = useMemo(() => selection && xmppMessages
     ? loadedThreadMessages(xmppMessages, selection, head) : [], [selection, xmppMessages, head])
-  const send = isRoomThread && messages.length ? xmppRoom?.send : undefined
+  const send = isRoomThread && allowHeads && messages.length ? xmppRoom?.send : undefined
   const closeXmppThread = () => {
     restoreThreadFocus.current = selected
     setOpened(null)
@@ -141,6 +142,9 @@ export function ConversationThread({
         {/* Mention pills pinned above the composer */}
         {id && <ReactionMentions conversationId={id} onSee={thread.onSeeReaction} />}
         {id && <EasterEggMentions conversationId={id} onReplay={thread.onReplayEasterEgg} />}
+        {xmppRoom && account && (
+          <RoomThreadDraftOpeners account={account} roomJid={xmppRoom.jid} drafts={xmppRoom.drafts} open={openXmppThread} />
+        )}
         {composer}
       </ConversationTail>
     </ConversationColumn>
@@ -174,7 +178,7 @@ export function ConversationThread({
       {selection && xmppMessages && (
         <XmppThreadPanel key={selection.threadId} selection={selection} messages={messages} onClose={closeXmppThread}
           composer={isRoomThread && xmppRoom?.account ? {
-            draftKey: JSON.stringify([xmppRoom.account, xmppRoom.jid, selection.threadId]),
+            draftKey: roomThreadDraftKey(xmppRoom.account, xmppRoom.jid, selection.threadId),
             drafts: xmppRoom.drafts,
             restoreOnly: !xmppRoom.allowHeads,
             send: send ? body => send(body, selection.threadId) : undefined,
