@@ -14,7 +14,7 @@ const roomJid = 'team@conference.example.org'
 
 function harness(fields: Partial<Room> = {}) {
   const stores = createMockStores()
-  const room = { ...createMockRoom(roomJid, { joined: true, nickname: 'Alice' }), threadPublicConfirmed: true,
+  const room: Room = { ...createMockRoom(roomJid, { joined: true, nickname: 'Alice' }), threadPublicConfirmed: true,
     selfOccupant: { nick: 'Alice', role: 'participant' as const, affiliation: 'member' as const, occupantId: 'self-session' }, ...fields }
   stores.room.getRoom = vi.fn(jid => jid === roomJid ? room : undefined)
   const deps: ModuleDependencies = {
@@ -35,7 +35,7 @@ function harness(fields: Partial<Room> = {}) {
 }
 
 const token = ' Head&Room <ID> '
-const selfPresence = (type?: 'unavailable') => xml('presence', { from: roomJid + '/Alice', type }, xml('x', { xmlns: NS_MUC_USER },
+const selfPresence = (type?: 'unavailable') => xml('presence', { from: roomJid + '/Alice', ...(type && { type }) }, xml('x', { xmlns: NS_MUC_USER },
   xml('item', { role: 'participant', affiliation: 'member' }), xml('status', { code: '110' })))
 const discovery = (...features: string[]) => xml('iq', { type: 'result', from: roomJid },
   xml('query', { xmlns: NS_DISCO_INFO }, xml('identity', { category: 'conference', type: 'text' }),
@@ -185,8 +185,9 @@ describe('public groupchat threads', () => {
   it.each(['config notice', 'self leave and rejoin', 'connection replacement'])('rejects late thread discovery across %s', async boundary => {
     const h = harness({ joined: false, threadPublicConfirmed: undefined, isBookmarked: true })
     const iq = vi.mocked(h.deps.sendIQ)
-    iq.mockResolvedValueOnce(discovery())
+    iq.mockResolvedValueOnce(discovery('muc_open', 'muc_semianonymous'))
     await h.muc.joinRoom(roomJid, 'Alice')
+    expect(h.room.supportsReactions).toBe(false)
     let answer!: (value: ReturnType<typeof xml>) => void
     iq.mockImplementationOnce(() => new Promise(resolve => { answer = resolve })).mockResolvedValue(discovery('muc_hidden'))
     h.muc.handle(selfPresence())
