@@ -52,7 +52,8 @@ import { downloadAttachment } from '@/utils/download'
 import { roomMessageLinkFor } from '@/utils/roomMessageLink'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useSavedMessageAction } from './useSavedMessageAction'
-import { XmppThreadIndicator } from './XmppThreadPanel'
+import { OpenXmppThreadContext, XmppThreadIndicator } from './XmppThreadPanel'
+import { explicitThreadSelection, roomThreadHeadId, type ThreadMessage, type ThreadSelection } from './xmppThread'
 
 type ReplyQuoteCardStyle = CSSProperties & {
   '--fluux-quote-frame-color': string
@@ -223,7 +224,7 @@ function arePropsEqual(prev: MessageBubbleProps, next: MessageBubbleProps): bool
   if (next.message.type === 'groupchat') {
     const before = prev.message as RoomMessage
     const after = next.message as RoomMessage
-    if (before.roomJid !== after.roomJid || before.isPrivate !== after.isPrivate) return false
+    if (before.roomJid !== after.roomJid || before.isPrivate !== after.isPrivate || before.from !== after.from) return false
   } else if (next.message.threadId && (prev.message as Message).conversationId !== (next.message as Message).conversationId) {
     return false
   }
@@ -420,6 +421,15 @@ export const MessageBubble = memo(function MessageBubble({
   const [showMoreMenu, setShowMoreMenuState] = useState(false)
   const interaction = useContext(MessageInteractionContext)
   const bubbleRef = useRef<HTMLDivElement>(null)
+  const threadContext = useContext(OpenXmppThreadContext)
+  const threadRoom = threadContext?.room
+  const headId = threadRoom && roomThreadHeadId(message as ThreadMessage, threadRoom.jid)
+  const headThread: ThreadSelection | undefined = threadRoom && headId && threadRoom.heads.get(headId)
+    ? { type: 'groupchat', conversationId: threadRoom.jid, threadId: headId } : undefined
+  const threadSelection = threadContext && (explicitThreadSelection(message as ThreadMessage) ??
+    (headThread && threadRoom?.tokens.has(headThread.threadId) ? headThread : undefined))
+  const startThread = threadContext && headThread && !threadSelection && !readOnlyActions
+    ? (opener?: HTMLButtonElement) => threadContext.open(headThread, opener ?? null) : undefined
   const rowId = messageRowId(message)
   // Stable between renders so the memoized body does not re-render; the late fields
   // (archive/origin/occupant ids) only change when backfill supplies them.
@@ -637,7 +647,7 @@ export const MessageBubble = memo(function MessageBubble({
   useEffect(() => {
     if (!hasViewableReactions) setReactorEmoji(null)
   }, [hasViewableReactions])
-  const hasMessageActions = !message.isRetracted && (actions.canReact || canReply || canEdit || canDelete || canCopyBody || !!saveableAttachment || hasViewableReactions || !!messageLink || !!onForward || !!onToggleSaved)
+  const hasMessageActions = !message.isRetracted && (actions.canReact || canReply || canEdit || canDelete || canCopyBody || !!saveableAttachment || hasViewableReactions || !!messageLink || !!onForward || !!onToggleSaved || !!startThread)
 
   // Long-press (touch) → open the action menu; scrolling (touchmove) or lifting
   // before the threshold cancels it. longPressFired suppresses the click that a
@@ -777,6 +787,7 @@ export const MessageBubble = memo(function MessageBubble({
         <MessageToolbar
           onReaction={handleReaction}
           onReply={onReply}
+          onStartThread={startThread}
           onEdit={onEdit}
           onDelete={onDelete}
           onCopyMessageLink={onCopyMessageLink}
@@ -969,7 +980,7 @@ export const MessageBubble = memo(function MessageBubble({
           )}
         </CollapsibleContent>
 
-        {message.threadId && <XmppThreadIndicator message={message} keyboardSelected={Boolean(isSelected && hasKeyboardSelection)} />}
+        {threadSelection && <XmppThreadIndicator selection={threadSelection} keyboardSelected={Boolean(isSelected && hasKeyboardSelection)} />}
 
         {/* Reactions display — filter out poll-vote emojis so votes don't double-show as reaction pills */}
         <MessageReactions
@@ -1082,6 +1093,7 @@ export const MessageBubble = memo(function MessageBubble({
         onShowReactors={hasViewableReactions ? () => setReactorEmoji(Object.keys(filteredReactions)[0]) : undefined}
         body={canCopyBody ? message.body : undefined}
         onReply={onReply}
+        onStartThread={startThread}
         onEdit={onEdit}
         onDelete={onDelete}
         onCopyMessageLink={onCopyMessageLink}
@@ -1111,6 +1123,7 @@ export const MessageBubble = memo(function MessageBubble({
           onShowReactors={hasViewableReactions ? () => setReactorEmoji(Object.keys(filteredReactions)[0]) : undefined}
           body={canCopyBody ? message.body : undefined}
           onReply={onReply}
+          onStartThread={startThread}
           onEdit={onEdit}
           onDelete={onDelete}
           onCopyMessageLink={onCopyMessageLink}

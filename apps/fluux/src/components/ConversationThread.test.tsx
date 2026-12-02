@@ -283,8 +283,9 @@ async function send(id: string) {
 }
 const callProp = (name: string, ...args: unknown[]) => act(() => { (h.composerProps![name] as (...a: unknown[]) => void)(...args) })
 
-function rowOf(id: string): HTMLElement {
-  return document.querySelector(`[data-message-row-id="${id}"]`) as HTMLElement
+function rowOf(id: string | Message | RoomMessage): HTMLElement {
+  const rowId = typeof id === 'string' ? id : messageRowId(id)
+  return [...document.querySelectorAll<HTMLElement>('[data-message-row-id]')].find(row => row.dataset.messageRowId === rowId)!
 }
 
 /** The row's toolbar button whose icon carries `lucide-<icon>`. */
@@ -301,6 +302,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    baseActive.sendMessage.mockReset()
     h.listProps = null
     h.composerProps = null
     h.headerProps = null
@@ -341,6 +343,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(screen.getByTestId('list')).toContainElement(opener)
       expect(screen.getAllByTestId('composer')).toHaveLength(1)
       expect(panel).not.toContainElement(screen.getByTestId('composer'))
+      if (kind.name === 'chat') expect(within(panel).queryByRole('textbox')).toBeNull()
       expect(baseActive.fetchOlderHistory).not.toHaveBeenCalled()
       expect(baseActive.loadMessagesAround).not.toHaveBeenCalled()
 
@@ -365,7 +368,8 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     it('opens the keyboard-selected thread and operates the panel with production focus zones', () => {
       const tab = (shiftKey = false) => expect(fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey })).toBe(false)
       const [first, second, third] = kind.messages().map(message => ({ ...message, threadId: 'shared' }))
-      kind.activate(firstId, [first, second, third])
+      const openedRow = third.type === 'groupchat' ? { ...third, threadId: undefined, stanzaId: 'head-id' } : third
+      kind.activate(firstId, [first, second, openedRow])
       const View = kind.name === 'chat' ? ChatView : RoomView
       function Layout() {
         const sidebarList = React.useRef<HTMLDivElement>(null)
@@ -377,7 +381,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       }
       render(<Layout />)
       const timeline = document.querySelector<HTMLElement>('[data-date-focus-target]')!
-      const opener = within(rowOf(third.id)).getByRole('button', { name: 'chat.xmppThread.open' })
+      const opener = within(rowOf(openedRow)).getByRole('button', { name: kind.name === 'room' ? 'chat.xmppThread.start' : 'chat.xmppThread.open' })
       expect(timeline.querySelectorAll('[data-xmpp-thread-trigger][tabindex="0"]')).toHaveLength(0)
       timeline.focus()
       fireEvent.keyDown(timeline, { key: 'ArrowUp' })
@@ -397,10 +401,19 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         expect(history).toHaveFocus()
       }
       expect(h.focus).not.toHaveBeenCalled()
+      const editor = within(panel).queryByRole('textbox')
+      const submit = within(panel).queryByRole('button', { name: 'chat.xmppThread.send' })
+      if (editor) {
+        tab()
+        expect(editor).toHaveFocus()
+        fireEvent.change(editor, { target: { value: 'thread draft' } })
+        tab()
+        expect(submit).toHaveFocus()
+      }
       tab()
       expect(screen.getByText('Composer zone')).toHaveFocus()
       tab(true)
-      expect(history).toHaveFocus()
+      expect(submit ?? history).toHaveFocus()
 
       // Simulate the responsive underlay; jsdom does not evaluate Tailwind's media rules.
       const underlay = document.querySelector<HTMLElement>('[data-xmpp-thread-underlay]')!
@@ -408,7 +421,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       tab()
       expect(close).toHaveFocus()
       tab(true)
-      expect(history).toHaveFocus()
+      expect(submit ?? history).toHaveFocus()
       // If the opener and timeline remain hidden as the panel closes, don't focus either.
       const focusOpener = vi.spyOn(opener, 'focus')
       const focusTimeline = vi.spyOn(timeline, 'focus')
@@ -416,6 +429,116 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(panel).not.toBeInTheDocument()
       expect(focusOpener).not.toHaveBeenCalled()
       expect(focusTimeline).not.toHaveBeenCalled()
+    })
+
+    if (kind.name === 'room') it('starts from a verified head, preserves the main draft, and submits only thread text', async () => {
+      const token = 'X& Room-id'
+      const head = Object.freeze(roomMessage('head-client-id', { stanzaId: token, originId: 'head-origin-id' }))
+      kind.activate(firstId, [head])
+      let reject!: (error: Error) => void
+      const pending = new Promise<string>((_resolve, fail) => { reject = fail })
+      baseActive.sendMessage.mockReturnValueOnce(pending).mockResolvedValueOnce('new-reply')
+      const view = kind.mount()
+      callProp('onValueChange', 'main draft')
+      const start = within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' })
+      fireEvent.click(start)
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      expect(within(panel).getByRole('listitem')).toHaveTextContent(head.body)
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
+      const input = within(panel).getByRole('textbox')
+      const submit = within(panel).getByRole('button', { name: 'chat.xmppThread.send' })
+      const form = submit.closest('form')!
+      fireEvent.change(input, { target: { value: '  ' } })
+      expect(submit).toBeDisabled()
+      fireEvent.submit(form)
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
+      fireEvent.change(input, { target: { value: '  Thread text!  ' } })
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+      expect(baseActive.sendMessage).toHaveBeenCalledExactlyOnceWith(firstId, 'Thread text!', { threadId: token })
+      expect(input).toHaveFocus()
+      expect(submit).toBeDisabled()
+      await act(async () => { reject(new Error('offline')) })
+      expect(within(panel).getByRole('alert')).toHaveTextContent('chat.xmppThread.failed')
+      expect(input).toHaveValue('  Thread text!  ')
+      await act(async () => { fireEvent.submit(form) })
+      expect(baseActive.sendMessage).toHaveBeenCalledTimes(2)
+      expect(input).toHaveValue('')
+      expect(h.composerProps?.value).toBe('main draft')
+
+      const echo = roomMessage('new-reply', { threadId: token, isOutgoing: true, body: 'Thread text!' })
+      kind.activate(firstId, [head, echo])
+      view.rerender(<RoomView />)
+      expect(within(panel).getAllByRole('listitem')).toHaveLength(2)
+      expect(within(panel).getByText(echo.body)).toBeInTheDocument()
+      expect(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.open' })).toBeInTheDocument()
+      expect(head).not.toHaveProperty('threadId')
+    })
+
+    if (kind.name === 'room') it('starts a thread from the message action menu without sending', () => {
+      const head = roomMessage('head', { stanzaId: 'room-id' })
+      kind.activate(firstId, [head, roomMessage('later')])
+      kind.mount()
+      fireEvent.contextMenu(within(rowOf(head)).getByText(head.body))
+      const menu = screen.getByRole('menu')
+      const start = within(menu).getByRole('button', { name: 'chat.xmppThread.start' })
+      fireEvent.click(start)
+      expect(menu).not.toBeInTheDocument()
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      expect(within(panel).getByRole('listitem')).toHaveTextContent(head.body)
+      expect(within(panel).getByRole('button', { name: 'common.close' })).toHaveFocus()
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
+    })
+
+    if (kind.name === 'room') it('discovers a loaded head before out-of-order replies without nesting or accepting aliases', async () => {
+      const token = 'Room&Token'
+      const common = { threadId: token }
+      const head = Object.freeze(roomMessage('head', { stanzaId: token }))
+      const explicit = roomMessage('explicit', { ...common, stanzaId: 'different-token' })
+      const alias = roomMessage(token, { originId: token })
+      const invalid = roomMessage('wrong-authority', { from: 'alice@example.com', stanzaId: token })
+      const nested = roomMessage('would-be-nested', { threadId: 'different-token' })
+      const whisper = roomMessage('whisper', { ...common, isPrivate: true, whisperWith: 'Alice' })
+      const wrongCase = roomMessage('wrong-case', { threadId: token.toLowerCase() })
+      const second = roomMessage('second', common)
+      kind.activate(firstId, [explicit, alias, invalid, head, second, nested, wrongCase, whisper])
+      baseActive.sendMessage.mockResolvedValueOnce('sent')
+      kind.mount()
+      expect(within(rowOf(explicit)).queryByRole('button', { name: 'chat.xmppThread.start' })).toBeNull()
+      for (const row of [alias, invalid, whisper]) {
+        expect(within(rowOf(row)).queryByRole('button', { name: /chat\.xmppThread\.(start|open)/ })).toBeNull()
+      }
+      const headIndicator = within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.open' })
+      fireEvent.click(headIndicator)
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      const bodies = () => within(panel).getAllByRole('listitem').map(row => row.querySelector('p')?.textContent)
+      expect(bodies()).toEqual([head.body, explicit.body, second.body])
+      fireEvent.keyDown(within(panel).getByRole('textbox'), { key: 'Escape' })
+      fireEvent.click(within(rowOf(nested.id)).getByRole('button', { name: 'chat.xmppThread.open' }))
+      expect(within(screen.getByRole('complementary')).getAllByRole('listitem')).toHaveLength(1)
+      fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'common.close' }))
+      fireEvent.click(within(rowOf(explicit)).getByRole('button', { name: 'chat.xmppThread.open' }))
+      fireEvent.change(within(screen.getByRole('complementary')).getByRole('textbox'), { target: { value: 'explicit token' } })
+      await act(async () => { fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'chat.xmppThread.send' })) })
+      expect(baseActive.sendMessage).toHaveBeenCalledExactlyOnceWith(firstId, 'explicit token', { threadId: token })
+      expect(head).not.toHaveProperty('threadId')
+      expect(baseActive.fetchOlderHistory).not.toHaveBeenCalled()
+      expect(baseActive.loadMessagesAround).not.toHaveBeenCalled()
+    })
+
+    if (kind.name === 'room') it('never offers a plaintext thread send when the room has loaded encrypted public traffic', () => {
+      const head = roomMessage('head', { stanzaId: 'room-token' })
+      const encrypted = roomMessage('encrypted', { unsupportedEncryption: { name: 'OMEMO', namespace: 'urn:xmpp:omemo:2' } })
+      kind.activate(firstId, [head, encrypted])
+      kind.mount()
+      fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      expect(within(panel).getByRole('textbox')).toHaveAttribute('readonly')
+      const submit = within(panel).getByRole('button', { name: 'chat.xmppThread.send' })
+      expect(submit).toBeDisabled()
+      expect(within(panel).getByRole('status')).toHaveTextContent('chat.xmppThread.unavailable')
+      fireEvent.submit(submit.closest('form')!)
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
     })
 
     if (kind.name === 'room') it('omits whispers and corrected or retracted room rows from threads', () => {

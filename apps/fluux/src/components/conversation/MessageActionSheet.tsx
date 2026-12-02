@@ -26,6 +26,7 @@ export interface MessageActionSheetProps {
   /** Raw message body for the copy action; empty/undefined hides Copy. */
   body?: string
   onReply: () => void
+  onStartThread?: () => void
   onEdit: () => void
   onDelete: () => void | Promise<void>
   /** Copies the message's room location, not a URL in its body. */
@@ -50,6 +51,7 @@ export function MessageActionSheet({
   onShowReactors,
   body,
   onReply,
+  onStartThread,
   onEdit,
   onDelete,
   onCopyMessageLink,
@@ -172,6 +174,7 @@ export function MessageActionSheet({
               run={runAction}
               onShowReactors={onShowReactors}
               onReply={onReply}
+              onStartThread={onStartThread}
               onEdit={onEdit}
               onDelete={onDelete}
               onCopyText={canCopy ? copyBody : undefined}

@@ -789,7 +789,7 @@ export class DemoClient extends XMPPClient {
 
     // The real receive parser, so reply and OOB fallback removal, attachments and
     // reference offsets are transformed together exactly as for a reflected message.
-    const { processedBody, replyTo, attachment, references } = parseMessageContent({
+    const { processedBody, threadId, replyTo, attachment, references } = parseMessageContent({
       messageEl: stanza, body, messageContext: 'room', preserveFullReplyToJid: true,
     })
 
@@ -813,6 +813,7 @@ export class DemoClient extends XMPPClient {
       timestamp: new Date(),
       receivedAt: new Date(),
       isOutgoing: true,
+      ...(threadId && { threadId }),
       ...(replyTo && { replyTo }),
       ...(references && { references }),
       ...(attachment && { attachment }),

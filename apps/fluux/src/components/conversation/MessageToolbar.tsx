@@ -2,7 +2,7 @@ import { useCallback, useRef, memo, Suspense, lazy, useState, useEffect, useLayo
 import { useFloatingLayerBounds } from '@/hooks/useFloatingLayerBounds'
 import { useCloseOnEscape } from '@/hooks/useCloseOnEscape'
 import { useTranslation } from 'react-i18next'
-import { SmilePlus, Pencil, Forward, MoreHorizontal, Reply, Trash2, Link2, BookmarkPlus, BookmarkMinus } from 'lucide-react'
+import { SmilePlus, Pencil, Forward, MessagesSquare, MoreHorizontal, Reply, Trash2, Link2, BookmarkPlus, BookmarkMinus } from 'lucide-react'
 import { useClickOutside } from '@/hooks'
 import { Tooltip } from '../Tooltip'
 import { ReactionBurst } from './ReactionBurst'
@@ -22,6 +22,8 @@ export interface MessageToolbarProps {
   onReaction?: (emoji: string) => void
   /** Handler for reply button click */
   onReply: () => void
+  /** Opens a thread on a confirmed public room message. */
+  onStartThread?: (opener: HTMLButtonElement) => void
   /** Handler for edit button click */
   onEdit: () => void
   /** Handler for delete button click */
@@ -73,6 +75,7 @@ export interface MessageToolbarProps {
 export const MessageToolbar = memo(function MessageToolbar({
   onReaction,
   onReply,
+  onStartThread,
   onEdit,
   onDelete,
   onCopyMessageLink,
@@ -124,8 +127,8 @@ export const MessageToolbar = memo(function MessageToolbar({
   const updateActionFocus = (target: EventTarget | null) => {
     setActionFocused(keyboardFocus.current && target instanceof Element && target.matches(':focus-visible'))
   }
-  const slotsRef = useRef({ reactions: !!onReaction, reply: canReply, edit: canEdit, delete: canDelete, copy: !!onCopyMessageLink, save: !!onToggleSaved })
-  if (!interactionHeld) slotsRef.current = { reactions: !!onReaction, reply: canReply, edit: canEdit, delete: canDelete, copy: !!onCopyMessageLink, save: !!onToggleSaved }
+  const slotsRef = useRef({ reactions: !!onReaction, reply: canReply, thread: !!onStartThread, edit: canEdit, delete: canDelete, copy: !!onCopyMessageLink, save: !!onToggleSaved })
+  if (!interactionHeld) slotsRef.current = { reactions: !!onReaction, reply: canReply, thread: !!onStartThread, edit: canEdit, delete: canDelete, copy: !!onCopyMessageLink, save: !!onToggleSaved }
   const slots = slotsRef.current
   const canOpenMore = (slots.delete && canDelete) || (slots.copy && !!onCopyMessageLink) || (slots.save && !!onToggleSaved)
   const toolbarRef = useRef<HTMLDivElement>(null)
@@ -338,6 +341,30 @@ export const MessageToolbar = memo(function MessageToolbar({
             aria-label={t('chat.reply')}
           >
             <Reply className="rtl-mirror size-4 text-fluux-muted" />
+          </button>
+        </Tooltip>
+      )}
+
+      {slots.thread && (
+        <Tooltip content={t('chat.xmppThread.start')} position="top" disabled={showReactionPicker || showMoreMenu}>
+          <button
+            type="button"
+            disabled={!onStartThread}
+            data-xmpp-thread-trigger
+            tabIndex={isSelected && hasKeyboardSelection && !isHidden ? 0 : -1}
+            aria-label={t('chat.xmppThread.start')}
+            onKeyDown={event => {
+              if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
+            }}
+            onClick={event => {
+              event.stopPropagation()
+              setShowMoreMenu(false)
+              setShowReactionPicker(false)
+              onStartThread?.(event.currentTarget)
+            }}
+            className={`p-1.5 transition-colors ${showReactionPicker || showMoreMenu ? '' : 'hover:bg-fluux-hover'}`}
+          >
+            <MessagesSquare className="size-4 text-fluux-muted" aria-hidden="true" />
           </button>
         </Tooltip>
       )}

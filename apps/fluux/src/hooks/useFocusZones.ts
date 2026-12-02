@@ -133,7 +133,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
       // Check if we're in a zone
       const currentZone = getCurrentZone()
 
-      if (currentZone !== 'composer' && (activeElement?.matches('input, textarea') || activeElement?.isContentEditable)) return
+      if (!focusedPanel && currentZone !== 'composer' && (activeElement?.matches('input, textarea') || activeElement?.isContentEditable)) return
 
       // Arrow selection exposes at most one thread opener in the Tab route.
       // Panel controls are stops of their own; unrelated row actions still hop zones.
@@ -142,7 +142,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
       const dateStops = conversation
         ? [...conversation.querySelectorAll<HTMLElement>('[data-header-overflow-trigger], [data-date-pill]')].filter(isDatePillVisible)
         : []
-      const trigger = main?.querySelector<HTMLElement>('[data-xmpp-thread-trigger][tabindex="0"]')
+      const trigger = main?.querySelector<HTMLElement>('[data-xmpp-thread-trigger][tabindex="0"]:not(:disabled)')
       const focusedTrigger = activeElement?.matches('[data-xmpp-thread-trigger]') && main?.contains(activeElement) ? activeElement : null
       const threadStop = trigger ?? focusedTrigger
       const panelStops = [...(conversation?.querySelectorAll<HTMLElement>('[data-xmpp-thread-panel-stop]') ?? [])]

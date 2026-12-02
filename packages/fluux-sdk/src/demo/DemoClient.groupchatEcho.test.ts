@@ -31,6 +31,11 @@ describe('DemoClient groupchat echo', () => {
     const messages = roomStore.getState().messages.get(roomJid) ?? []
     expect(messages).toHaveLength(1)
     expect(messages[0]).toMatchObject({ id, body: 'Hello room!', isOutgoing: true })
+
+    const replyId = await client.messages.sendMessage(roomJid, 'Thread text', { threadId: 'Room&Token' })
+    const replies = roomStore.getState().messages.get(roomJid)?.filter(message => message.threadId === 'Room&Token')
+    expect(replies).toEqual([expect.objectContaining({ id: replyId, body: 'Thread text', isOutgoing: true })])
+    expect(replies?.[0]).not.toHaveProperty('replyTo')
   })
 
   // The echo uses the shared receive parser, so a reply plus forward keeps its marker in frame.

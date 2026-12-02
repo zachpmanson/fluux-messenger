@@ -969,7 +969,7 @@ export class Chat extends BaseModule {
    * ```
    */
   async sendMessage(to: string, body: string, options?: SendMessageOptions): Promise<string> {
-    const { replyTo, attachment } = options ?? {}
+    const { replyTo, attachment, threadId } = options ?? {}
     const references = [...(options?.references ?? [])]
     if (options?.forwarded && this.conversationKind(to) !== 'chat') {
       // A room's support says nothing about every present and future reader: rooms get the quoted copy.
@@ -985,6 +985,14 @@ export class Chat extends BaseModule {
       if (!references.some(existing => existing.type === 'data' && existing.uri === ref.uri)) references.push(ref)
     }
     const type = this.conversationKind(to)
+    if (threadId !== undefined) {
+      const room = this.deps.stores?.room.getRoom(to)
+      const role = room?.selfOccupant?.role ?? room?.occupants?.get(room.nickname)?.role
+      if (!threadId || !body.trim() || type !== 'groupchat' || to !== getBareJid(to) ||
+          !room?.joined || room.isPrivate || room.isIrcGateway || role === 'visitor' || role === 'none') {
+        throw new Error('Thread messages require a joined public room with permission to send')
+      }
+    }
     const id = generateUUID()
     const recipient = type === 'chat' ? getBareJid(to) : to
 
@@ -1019,6 +1027,8 @@ export class Chat extends BaseModule {
       xml('body', {}, fullBody),
       xml('active', { xmlns: NS_CHATSTATES })
     ]
+
+    if (threadId !== undefined) children.push(xml('thread', {}, threadId))
 
     if (replyTo) {
       // For MUC, prefer stanzaId (server-assigned, stable) for the reply reference

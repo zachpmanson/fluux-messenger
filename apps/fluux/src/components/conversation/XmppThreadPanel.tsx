@@ -1,36 +1,26 @@
-import { createContext, useContext, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react'
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MessagesSquare, X } from 'lucide-react'
-import type { BaseMessage, Message, RoomMessage } from '@fluux/sdk'
 import { useTimeFormat } from '@/hooks/useTimeFormat'
 import { formatLocalizedPreview } from '@/utils/messagePreviewText'
 import { formatLocalizedDate } from '@/utils/dateFormat'
 import { NickText } from '../NickText'
 import { messageRowKey } from './messageRowIdentity'
+import type { indexRoomThreads, ThreadMessage, ThreadSelection } from './xmppThread'
 
-type ThreadMessage = Message | RoomMessage
+export const OpenXmppThreadContext = createContext<{
+  open: (thread: ThreadSelection, opener: HTMLElement | null) => void
+  room?: ReturnType<typeof indexRoomThreads> & { jid: string }
+} | null>(null)
 
-export type ThreadSelection = { type: ThreadMessage['type']; conversationId: string; threadId: string }
-
-function threadSelection(message: BaseMessage): ThreadSelection | undefined {
-  if (!message.threadId || message.isRetracted) return undefined
-  const row = message as ThreadMessage
-  // Room corrections can replace content independently of its thread metadata.
-  if (row.type === 'groupchat' && (row.isPrivate || row.isEdited)) return undefined
-  return { type: row.type, conversationId: row.type === 'chat' ? row.conversationId : row.roomJid, threadId: message.threadId }
-}
-
-export const OpenXmppThreadContext = createContext<((thread: ThreadSelection, opener: HTMLButtonElement) => void) | null>(null)
-
-export function XmppThreadIndicator({ message, keyboardSelected }: { message: BaseMessage; keyboardSelected: boolean }) {
-  const openThread = useContext(OpenXmppThreadContext)
+export function XmppThreadIndicator({ selection, keyboardSelected }: { selection: ThreadSelection; keyboardSelected: boolean }) {
+  const context = useContext(OpenXmppThreadContext)
   const { t } = useTranslation()
-  const selection = threadSelection(message)
-  if (!openThread || !selection) return null
+  if (!context) return null
 
   const open = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
-    openThread(selection, event.currentTarget)
+    context.open(selection, event.currentTarget)
   }
   // The message focus zone otherwise handles Enter as a row action.
   const stopActivationKey = (event: KeyboardEvent) => {
@@ -53,28 +43,24 @@ export function XmppThreadIndicator({ message, keyboardSelected }: { message: Ba
   )
 }
 
-export function XmppThreadPanel({ selection, messages, onClose }: {
+export function XmppThreadPanel({ selection, messages, onClose, composer }: {
   selection: ThreadSelection
   messages: readonly ThreadMessage[]
   onClose: () => void
+  composer?: { send?: (body: string) => Promise<string> }
 }) {
   const { t, i18n } = useTranslation()
   const { formatTime } = useTimeFormat()
   const closeRef = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => { closeRef.current?.focus({ preventScroll: true }) }, [selection])
   const title = t('chat.xmppThread.title')
-  const thread = messages.filter(message => {
-    const candidate = threadSelection(message)
-    return candidate?.type === selection.type && candidate.threadId === selection.threadId &&
-      candidate.conversationId === selection.conversationId
-  })
 
   return (
     <aside
       aria-label={title}
       data-xmpp-thread-panel
       onKeyDown={event => {
-        if (event.key !== 'Escape') return
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
         event.preventDefault()
         event.stopPropagation()
         onClose()
@@ -96,9 +82,9 @@ export function XmppThreadPanel({ selection, messages, onClose }: {
       </header>
       <p className="px-4 py-2 text-xs text-fluux-muted">{t('chat.xmppThread.loadedOnly')}</p>
       <div data-xmpp-thread-panel-stop className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4" tabIndex={0} role="region" aria-label={t('chat.xmppThread.messages')}>
-        {thread.length > 0 ? (
+        {messages.length > 0 ? (
           <ol className="divide-y divide-fluux-border">
-            {thread.map((message, index) => (
+            {messages.map((message, index) => (
               <li key={`${messageRowKey(message) ?? ''}:${index}`} className="py-2 text-sm [overflow-wrap:anywhere]">
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <span className="font-medium">
@@ -116,6 +102,61 @@ export function XmppThreadPanel({ selection, messages, onClose }: {
           </ol>
         ) : <p className="py-2 text-sm text-fluux-muted">{t('chat.xmppThread.empty')}</p>}
       </div>
+      {composer && <ThreadComposer send={composer.send} />}
     </aside>
+  )
+}
+
+function ThreadComposer({ send }: { send?: (body: string) => Promise<string> }) {
+  const { t } = useTranslation()
+  const inputId = useId()
+  const [draft, setDraft] = useState('')
+  const [sending, setSending] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const submitting = useRef(false)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const body = draft.trim()
+    if (!send || !body || submitting.current) return
+    // Focus stays on the editor even when the send button becomes disabled.
+    input.current?.focus({ preventScroll: true })
+    submitting.current = true
+    setSending(true)
+    setFailed(false)
+    try {
+      await send(body)
+      setDraft('')
+    } catch {
+      setFailed(true)
+    } finally {
+      submitting.current = false
+      setSending(false)
+    }
+  }
+  return (
+    <form className="shrink-0 space-y-2 border-t border-fluux-border p-3" onSubmit={submit}>
+      <label className="sr-only" htmlFor={inputId}>{t('chat.xmppThread.write')}</label>
+      <textarea
+        id={inputId}
+        ref={input}
+        data-xmpp-thread-panel-stop
+        rows={2}
+        dir="auto"
+        placeholder={t('chat.xmppThread.write')}
+        value={draft}
+        readOnly={!send || sending}
+        onChange={event => setDraft(event.target.value)}
+        className="block w-full resize-none rounded-md border border-fluux-border bg-fluux-bg p-2 text-sm"
+      />
+      <div className="flex items-center justify-end gap-2">
+        {failed && <p className="me-auto text-xs text-red-400" role="alert">{t('chat.xmppThread.failed')}</p>}
+        {!send && <p className="me-auto text-xs text-fluux-muted" role="status">{t('chat.xmppThread.unavailable')}</p>}
+        <button type="submit" data-xmpp-thread-panel-stop disabled={!send || sending || !draft.trim()}
+          className="rounded-md bg-fluux-brand px-3 py-2 text-sm text-white disabled:opacity-50">
+          {t(sending ? 'chat.xmppThread.sending' : 'chat.xmppThread.send')}
+        </button>
+      </div>
+    </form>
   )
 }

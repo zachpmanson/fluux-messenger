@@ -105,7 +105,7 @@ describe('MessageBubble', () => {
       from: `${roomJid}/Alice`, nick: 'Alice', occupantId: 'alice' })
     const props = createDefaultProps({ message })
     const open = vi.fn()
-    const bubble = (row: BaseMessage) => <OpenXmppThreadContext.Provider value={open}>
+    const bubble = (row: BaseMessage) => <OpenXmppThreadContext.Provider value={{ open }}>
       <MessageBubble {...props} message={row} />
     </OpenXmppThreadContext.Provider>
     const view = render(bubble(message))

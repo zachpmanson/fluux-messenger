@@ -176,6 +176,11 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
       })
   }, [activeMessages, ignoredForRoom, activeRoom?.nickToJidCache])
 
+  // The SDK has no outgoing MUC E2EE. Never offer a plaintext thread send in a
+  // room where the loaded public traffic signals encryption; whispers are unrelated.
+  const hasEncryptedRoomTraffic = useMemo(() => activeMessages.some(row => !row.isPrivate &&
+    (row.securityContext || row.encryptedPayload || row.unsupportedEncryption || row.contentAvailability)), [activeMessages])
+
   // Filter typing indicators from ignored users
   const filteredTypingUsers = useMemo(() => {
     if (ignoredForRoom.length === 0) return activeTypingUsers
@@ -353,6 +358,8 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   if (!activeRoom) return null
 
   const membershipPhase = selectRoomMembershipPhase(activeRoom)
+  const role = activeRoom.selfOccupant?.role ?? activeRoom.occupants.get(activeRoom.nickname)?.role
+  const canSendThread = thread.isConnected && membershipPhase === 'joined' && role !== 'visitor' && role !== 'none' && !hasEncryptedRoomTraffic
 
   // Room media trust: open rooms are public; members-only/hidden are private.
   // A room whose disco hasn't resolved has isPrivate falsy → treated as public
@@ -367,6 +374,10 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
         mediaAutoLoad={mediaAutoLoad}
         rootClassName="flex flex-1 min-h-0 relative"
         xmppMessages={displayMessages}
+        xmppRoom={!activeRoom.isPrivate && !activeRoom.isIrcGateway ? {
+          jid: activeRoom.jid,
+          send: canSendThread ? (body, threadId) => sendMessage(activeRoom.jid, body, { threadId }) : undefined,
+        } : undefined}
         covered={covered}
         columnClassName="flex flex-col flex-1 min-w-0"
         header={
