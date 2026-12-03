@@ -422,6 +422,7 @@ vi.mock('lucide-react', () => ({
   Ban: () => <span data-testid="icon-ban">Ban</span>,
   MoreVertical: () => <span data-testid="icon-more-vertical">More</span>,
   MessageCircle: () => <span data-testid="icon-message-circle">MessageCircle</span>,
+  MessagesSquare: () => <span data-testid="icon-thread">Thread</span>,
 }))
 
 // Create hoisted mock for MessageComposer (React 19: ref is a regular prop)

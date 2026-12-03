@@ -197,7 +197,7 @@ async function runQueryWithEntry(
   harness: TestHarness,
   peer: string,
   archiveEntry: Element,
-): Promise<{ body: string; from: string; securityContext?: { protocolId: string; trust: string; notes?: string[] } }[]> {
+): Promise<{ body: string; from: string; threadId?: string; threadIsProtected?: boolean; securityContext?: { protocolId: string; trust: string; notes?: string[] } }[]> {
   const resultPromise = harness.mam.queryArchive({ with: peer, max: 10 })
   // Wait for queryArchive to register its collector AND call sendIQ.
   await harness.iqPending()
@@ -214,6 +214,8 @@ async function runQueryWithEntry(
   return result.messages.map((m) => ({
     body: m.body,
     from: m.from,
+    ...(m.threadId !== undefined && { threadId: m.threadId }),
+    ...(m.threadIsProtected !== undefined && { threadIsProtected: m.threadIsProtected }),
     ...(m.securityContext && { securityContext: m.securityContext }),
   }))
 }
