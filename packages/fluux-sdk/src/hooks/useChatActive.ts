@@ -14,6 +14,7 @@ import { NS_MAM } from '../core/namespaces'
 import { useChatActions } from './useChatActions'
 import { createContinueCatchUp } from './shared'
 import { getGapList } from '../stores/shared/mamGap'
+import { captureStorageScope } from '../utils/storageScope'
 
 /**
  * Stable empty array references to prevent infinite re-renders.
@@ -223,25 +224,32 @@ export function useChatActive() {
 
   const retryMessage = useCallback(
     async (conversationId: string, messageId: string) => {
-      const message = chatStore.getState().getMessage(conversationId, messageId)
-      if (!message || !message.deliveryError) return
+      const account = captureStorageScope()
+      const store = chatStore.getState()
+      const message = store.getMessage(conversationId, messageId)
+      if (!message?.deliveryError || store.getMessage(conversationId, message) !== message) return
       if (message.threadId && (message.threadIsProtected === false || (message.securityContext && !message.threadIsProtected))) {
         throw new Error('Cannot safely resend this direct thread message')
       }
 
       // Clear the error before resending
-      chatStore.getState().updateMessage(conversationId, messageId, { deliveryError: undefined })
+      store.updateMessage(conversationId, message, { deliveryError: undefined })
+      const retryRow = chatStore.getState().getMessage(conversationId, message)
 
       try {
-        const args = [conversationId, message.body, messageId, message.attachment, message.references, message.forwarded, !!message.securityContext] as const
+        const wasEncrypted = message.threadId ? message.threadIsProtected === true : !!message.securityContext
+        const args = [conversationId, message.body, messageId, message.attachment, message.references, message.forwarded, wasEncrypted] as const
         if (message.threadId) {
           await client.messages.resendMessage(...args, message.threadId)
         } else {
           await client.messages.resendMessage(...args)
         }
       } catch (err) {
-        // A refused retry (such as an encrypted forward with no encryption) sent nothing: it stays failed.
-        chatStore.getState().updateMessage(conversationId, messageId, { deliveryError: message.deliveryError })
+        // Only restore the row this attempt cleared, not a replacement or a newer delivery result.
+        const current = chatStore.getState()
+        if (account.isCurrent() && retryRow && !retryRow.deliveryError && current.getMessage(conversationId, retryRow) === retryRow) {
+          current.updateMessage(conversationId, retryRow, { deliveryError: message.deliveryError })
+        }
         throw err
       }
     },

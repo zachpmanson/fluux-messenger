@@ -723,6 +723,11 @@ function findEncryptionTarget(
   return null
 }
 
+/** Detect encryption even before a plugin claims the envelope or when EME is absent. */
+export function stanzaHasEncryptionEnvelope(stanza: Element): boolean {
+  return stanzaHasEMEHint(stanza) || findEncryptionTarget(stanza) !== null
+}
+
 /**
  * OMEMO namespaces whose `<encrypted>` element follows the
  * `<header>` + optional `<payload>` shape. Both the legacy siacs namespace and

@@ -15,6 +15,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPresenceReader } from '../presenceReader'
 import { xml } from '@xmpp/client'
 import type { Element } from '@xmpp/client'
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
+import * as messageCache from '../../utils/messageCache'
 import { MAM } from './MAM'
 import { connectionStore } from '../../stores/connectionStore'
 import { createMockStores } from '../test-utils'
@@ -197,7 +200,7 @@ async function runQueryWithEntry(
   harness: TestHarness,
   peer: string,
   archiveEntry: Element,
-): Promise<{ body: string; from: string; threadId?: string; threadIsProtected?: boolean; securityContext?: { protocolId: string; trust: string; notes?: string[] } }[]> {
+) {
   const resultPromise = harness.mam.queryArchive({ with: peer, max: 10 })
   // Wait for queryArchive to register its collector AND call sendIQ.
   await harness.iqPending()
@@ -211,13 +214,7 @@ async function runQueryWithEntry(
     xml('iq', {}, xml('fin', { xmlns: 'urn:xmpp:mam:2', complete: 'true' })),
   )
   const result = await resultPromise
-  return result.messages.map((m) => ({
-    body: m.body,
-    from: m.from,
-    ...(m.threadId !== undefined && { threadId: m.threadId }),
-    ...(m.threadIsProtected !== undefined && { threadIsProtected: m.threadIsProtected }),
-    ...(m.securityContext && { securityContext: m.securityContext }),
-  }))
+  return result.messages
 }
 
 describe('MAM E2EE wiring', () => {
@@ -287,6 +284,44 @@ describe('MAM E2EE wiring', () => {
     const messages = await runQueryWithEntry(harness, PEER, entry)
     expect(messages).toHaveLength(1)
     expect(messages[0]).toMatchObject({ body: 'Archive text', threadId: withThread ? token : 'unprotected outer token', threadIsProtected: withThread })
+  })
+
+  it('keeps a protected thread token through placeholder, archive reconciliation and reload', async () => {
+    const token = ' Exact Protected Token '
+    const entry = () => buildMAMResult({ archiveId: 'proven-archive-id', forwardedMessage: xml('message',
+      { from: `${PEER}/res`, to: ME, type: 'chat', id: 'thread-message' },
+      xml('body', {}, 'Encrypted fallback'),
+      xml('thread', {}, 'legacy thread'),
+      xml('plain', { xmlns: 'urn:fluux:e2ee-dummy:0' }, 'fixture'),
+      xml('encryption', { xmlns: 'urn:xmpp:eme:0', namespace: 'urn:fluux:e2ee-dummy:0' }),
+    ) })
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    messageCache._resetDBForTesting()
+    try {
+      const [placeholder] = await runQueryWithEntry(makeHarnessNoManager(ME), PEER, entry())
+      expect(placeholder).toMatchObject({ stanzaId: 'proven-archive-id', encryptedPayload: expect.any(String),
+        threadId: 'legacy thread', threadIsProtected: false })
+      expect(await messageCache.saveMessages('chat', [placeholder])).toBe(true)
+
+      vi.spyOn(manager, 'decryptArchive').mockResolvedValueOnce({
+        plaintext: new TextEncoder().encode(serializePayloadEnvelope([xml('body', {}, 'Decrypted text'), xml('thread', {}, token)])),
+        senderDevice: { jid: PEER, deviceId: 'fixture' },
+        securityContext: { protocolId: 'dummy-plaintext', trust: 'verified' },
+      })
+      const stores = createMockStores()
+      stores.chat.reconcileHistoryMessages.mockImplementation(rows => messageCache.reconcileHistoryMessages('chat', rows, () => [placeholder]))
+      const [reconciled] = await runQueryWithEntry(makeHarness({ jid: ME, manager, stores }), PEER, entry())
+      expect(reconciled).toMatchObject({ body: 'Decrypted text', threadId: token, threadIsProtected: true })
+      expect(await messageCache.saveMessages('chat', [reconciled])).toBe(true)
+      messageCache._resetDBForTesting()
+      const reloaded = await messageCache.getMessages('chat', PEER)
+      expect(reloaded).toHaveLength(1)
+      expect(reloaded[0]).toMatchObject({ body: 'Decrypted text', threadId: token, threadIsProtected: true })
+      expect(reloaded[0].encryptedPayload).toBeUndefined()
+    } finally {
+      messageCache._resetDBForTesting()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('falls back to the XEP-0373 hint body and marks untrusted when decrypt fails', async () => {
@@ -709,7 +744,7 @@ describe('MAM E2EE wiring', () => {
       noMgrHarness = makeHarnessNoManager(ME)
     })
 
-    it('stashes encryptedPayload for retry when manager is absent on an OMEMO archive entry', async () => {
+    it('stashes an OMEMO archive envelope without EME and marks its outer thread unprotected', async () => {
       // No manager → decryptArchiveEntryIfNeeded must NOT early-return silently.
       // It must call recordUnclaimedEME(stanza, false) which stashes the
       // encrypted child as encryptedPayload so retryPendingDecrypts can
@@ -718,6 +753,7 @@ describe('MAM E2EE wiring', () => {
         'message',
         { from: PEER + '/mobile', to: ME, type: 'chat', id: 'mam-no-mgr-omemo' },
         xml('body', {}, 'I sent you an OMEMO-encrypted message but your client does not seem to support that.'),
+        xml('thread', {}, 'legacy thread'),
         xml('encrypted', { xmlns: 'eu.siacs.conversations.axolotl' },
           xml('header', { sid: '123456' }),
           xml('payload', {}, 'AAAA'),
@@ -745,6 +781,7 @@ describe('MAM E2EE wiring', () => {
       // Must be stashed for deferred retry — contains the OMEMO namespace.
       expect(msg.encryptedPayload).toBeDefined()
       expect(msg.encryptedPayload).toContain('eu.siacs.conversations.axolotl')
+      expect(msg).toMatchObject({ threadId: 'legacy thread', threadIsProtected: false })
       // Not yet tagged unsupported — we don't know that until a plugin exists.
       expect(msg.unsupportedEncryption).toBeUndefined()
       // Fallback body must be preserved.

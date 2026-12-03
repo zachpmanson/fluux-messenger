@@ -55,7 +55,7 @@ type RetryModification = ArchiveSignal['effect']
  *   leave `encryptedPayload`.
  */
 type RetryOutcome =
-  | { kind: 'decrypted'; authoredAt?: Date; body: string; references?: MessageReference[]; forwarded?: ForwardedCopy; securityContext?: MessageSecurityContext; attachment?: FileAttachment; threadId?: string; unverified?: true }
+  | { kind: 'decrypted'; authoredAt?: Date; body: string; references?: MessageReference[]; forwarded?: ForwardedCopy; securityContext?: MessageSecurityContext; attachment?: FileAttachment; threadId?: string; replyTo?: Message['replyTo']; unverified?: true }
   | { kind: 'modification'; modification: RetryModification; stanza: string; securityContext?: MessageSecurityContext; authoredAt?: Date }
   | { kind: 'unsupported'; info: { namespace: string; name: string } }
   | { kind: 'rejected'; securityContext?: MessageSecurityContext }
@@ -165,6 +165,7 @@ function recoveredUpdates(
     ...(outcome.securityContext && { securityContext: outcome.securityContext }),
     ...(outcome.attachment && { attachment: outcome.attachment }),
     ...(!message.isEdited && outcome.threadId && { threadId: outcome.threadId, threadIsProtected: true as const }),
+    ...(!message.isEdited && outcome.replyTo && { replyTo: outcome.replyTo }),
     ...(message.isEdited && {
       isEdited: true,
       correctionRevision: message.correctionRevision,
@@ -796,7 +797,7 @@ export class DeferredDecryptEngine {
         kind: 'decrypted',
         ...(parsed.timestampSource === 'authored' && { authoredAt: parsed.timestamp }),
         body: processedBody,
-        ...(messageContext === 'chat' && { threadId: readProtectedThreadId(stanza) }),
+        ...(messageContext === 'chat' && { threadId: readProtectedThreadId(stanza), replyTo: parsed.replyTo }),
         references: parsed.references,
         ...(parsed.forwarded && { forwarded: parsed.forwarded }),
         ...(securityContext && { securityContext }),

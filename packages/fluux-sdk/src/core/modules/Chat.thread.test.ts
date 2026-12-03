@@ -236,6 +236,17 @@ describe('direct chat threads', () => {
   const peer = 'bob@example.org'
   const options = { threadId: token, threadProtection: 'cleartext' } as const
 
+  it('requires an explicit valid protection mode only for direct thread sends', async () => {
+    const h = harness()
+    await expect(h.chat.sendMessage(peer, 'New text', { threadId: token })).rejects.toThrow('explicit protection mode')
+    const invalidMode = 'unknown' as typeof options.threadProtection
+    await expect(h.chat.sendMessage(peer, 'New text', { threadId: token, threadProtection: invalidMode })).rejects.toThrow('explicit protection mode')
+    await expect(h.chat.sendMessage(peer, 'New text', { threadProtection: 'cleartext' })).rejects.toThrow('only be supplied for a direct thread')
+    await expect(h.chat.sendMessage(roomJid, 'New text', options)).rejects.toThrow('only be supplied for a direct thread')
+    await expect(h.chat.resendMessage(peer, 'New text', 'old-id', undefined, undefined, undefined, undefined, token)).rejects.toThrow('explicit protection mode')
+    expect(h.send).not.toHaveBeenCalled()
+  })
+
   it('writes the exact new text and token, optimistic on local write without any echo', async () => {
     const h = harness()
     const text = '  Exact text with <&>\nno quote  '

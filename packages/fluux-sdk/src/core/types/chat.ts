@@ -107,7 +107,7 @@ export interface ReplyTarget {
 export interface SendMessageOptions {
   /** Exact XMPP thread token, independent of an ordinary reply. */
   threadId?: string
-  /** For a direct thread, keep its existing protection level or refuse to send. */
+  /** Required for a direct thread send, and refused for any other send. */
   threadProtection?: 'cleartext' | 'encrypted'
   /** Reply to an earlier message (XEP-0461). */
   replyTo?: ReplyTarget

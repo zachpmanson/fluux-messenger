@@ -1173,9 +1173,9 @@ type CanonicalRow = Pick<
  * date stays with its body and does not establish revision identity or
  * chronology.
  */
-function contentProjection(m: CanonicalRow): unknown {
+function contentProjection(m: CanonicalRow & Pick<Message, 'threadIsProtected'>): unknown {
   const {
-    stanzaId: _s, localRowRef: _lr, originId: _o, threadId: _thread, occupantId: _oi, timestamp: _t, reactions: _r, reactionTimestamps: _rts,
+    stanzaId: _s, localRowRef: _lr, originId: _o, threadId: _thread, threadIsProtected: _threadProtection, occupantId: _oi, timestamp: _t, reactions: _r, reactionTimestamps: _rts,
     receivedAt: _ra2, isDelayed: _d,
     identityKeys: _ik, ids: _ids, correctionStanzaIds: _cs, correctionRevision: _cr, correctionAlternatives: _ca,
     isRetracted: _rt, retractedAt: _ra, isModerated: _m, moderatedBy: _mb, moderationReason: _mr,
@@ -1196,14 +1196,13 @@ function contentOwner<T extends CanonicalRow>(a: T, b: T): T {
 }
 
 /**
- * `rekey` supplies the scope-dependent half — the primary key and the row's own
- * identity aliases — because that is the ONLY thing that differs between the two
- * stores: room keys are namespaced by room JID, chat keys by conversation.
+ * `reconcile` supplies the store-specific keys and any additional fields that
+ * need to follow the selected content owner.
  */
 function mergeCanonicalRows<T extends CanonicalRow>(
   a: T,
   b: T,
-  rekey: (row: T) => Pick<CanonicalRow, 'cacheKey' | 'identityKeys'>
+  reconcile: (row: T, owner: T, other: T) => Pick<T, 'cacheKey' | 'identityKeys'> & Partial<T>
 ): T {
   const owner = contentOwner(a, b)
   const other = owner === a ? b : a
@@ -1255,7 +1254,7 @@ function mergeCanonicalRows<T extends CanonicalRow>(
     ...(pollClosed ? { pollClosed, pollClosedAt: minNum(a.pollClosedAt, b.pollClosedAt) } : {}),
     ...(mentioned ? { isMention: true } : {}),
   } as T
-  return { ...merged, ...rekey(merged) }
+  return { ...merged, ...reconcile(merged, owner, other) }
 }
 
 function reconciledRoomIdentityKeys(row: StoredRoomMessage): string[] {
@@ -1282,13 +1281,33 @@ function roomMergeRows(a: StoredRoomMessage, b: StoredRoomMessage): StoredRoomMe
   return { ...row, cacheKey: canonicalKey(roomScope(row.roomJid), row), identityKeys: reconciledRoomIdentityKeys(row) }
 }
 
+function reconciledChatThread(owner: StoredMessage, other: StoredMessage): Pick<Message, 'threadId' | 'threadIsProtected'> {
+  const { threadId, threadIsProtected } = owner
+  if (threadId && threadId === other.threadId && threadIsProtected === other.threadIsProtected) {
+    return { threadId, threadIsProtected }
+  }
+  // The account's own archive and the author must agree. A legacy stanza-id,
+  // client ID or origin alias alone doesn't establish thread membership.
+  const corroborated = owner.ownArchiveId && owner.ownArchiveId === other.ownArchiveId &&
+    owner.ownArchiveBy && owner.ownArchiveBy === other.ownArchiveBy &&
+    chatMessageAuthor(other, { actorJid: owner.from })
+  const unavailable = (row: StoredMessage) => row.encryptedPayload || row.unsupportedEncryption ||
+    row.contentAvailability?.state === 'waiting' || row.contentAvailability?.state === 'failed'
+  if (corroborated && threadId && threadIsProtected === true && owner.securityContext &&
+      owner.securityContext.trust !== 'rejected' && !owner.securityContext.failureReason &&
+      !unavailable(owner) && owner.contentAvailability?.state !== 'verification' && unavailable(other)) {
+    return { threadId, threadIsProtected }
+  }
+  return { threadId: undefined, threadIsProtected: undefined }
+}
+
 /** {@link mergeCanonicalRows} bound to the chat store's conversation-scoped keys. */
 function chatMergeRows(a: StoredMessage, b: StoredMessage): StoredMessage {
-  const row = mergeCanonicalRows(a, b, (row) => ({
+  return mergeCanonicalRows(a, b, (row, owner, other) => ({
     cacheKey: chatCacheKey(row),
     identityKeys: unionSorted(row.identityKeys, [...identityKeys(CHAT_SCOPE, row), ...correctionReferenceKeys(CHAT_SCOPE, row)]),
+    ...reconciledChatThread(owner, other),
   }))
-  return { ...row, threadId: a.threadId === b.threadId ? a.threadId : undefined }
 }
 
 /**
@@ -1358,6 +1377,9 @@ function reconcileHistoryRow<T extends (StoredMessage | StoredRoomMessage) & Can
   // The page row re-delivers the held row: it is that occurrence from here on.
   const adopted = 'roomJid' in held ? adoptDeliveryEvidence(row, held) : row
   if ('roomJid' in page && 'roomJid' in held && 'roomJid' in adopted) Object.assign(adopted, mergeRoomStanzaId(page, held, adopted))
+  if (owner.type === 'chat' && page.type === 'chat' && held.type === 'chat') {
+    Object.assign(adopted, reconciledChatThread(owner, owner === page ? held : page))
+  }
   return adopted.isRetracted ? scrubRetractedContent(adopted) : adopted
 }
 

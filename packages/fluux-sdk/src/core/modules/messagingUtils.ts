@@ -12,7 +12,7 @@
 import type { MessageImplState } from '../types/message-internal'
 import { Element, xml } from '@xmpp/client'
 import { getBareJid } from '../jid'
-import { readStashedEncryptedPayload, readStashedContentAvailability, readStashedSecurityContext, readStashedUnsupportedEncryption, readProtectedThreadId, stanzaHasEMEHint } from '../e2ee/stanzaDecrypt'
+import { readStashedEncryptedPayload, readStashedContentAvailability, readStashedSecurityContext, readStashedUnsupportedEncryption, readProtectedThreadId, stanzaHasEncryptionEnvelope } from '../e2ee/stanzaDecrypt'
 import {
   NS_DELAY,
   NS_REFERENCE,
@@ -572,7 +572,7 @@ export function directThreadMetadata(stanza: Element): Pick<Message, 'threadId' 
   // A legacy outer token on an encrypted message does not become an untagged
   // head, either. Mark it unsupported rather than forming a new thread for it.
   const hasEncryption = readStashedSecurityContext(stanza) || readStashedEncryptedPayload(stanza) ||
-    readStashedUnsupportedEncryption(stanza) || stanzaHasEMEHint(stanza)
+    readStashedUnsupportedEncryption(stanza) || readStashedContentAvailability(stanza) || stanzaHasEncryptionEnvelope(stanza)
   return hasEncryption ? { threadId, threadIsProtected: false } : { threadId }
 }
 

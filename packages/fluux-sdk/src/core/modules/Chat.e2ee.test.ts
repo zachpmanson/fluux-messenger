@@ -1150,7 +1150,7 @@ describe('Chat E2EE wiring', () => {
       return { deps, emitted, sdkEmitted }
     }
 
-    it('sets encryptedPayload when EME hint is present but no plugin claims', async () => {
+    it.each([true, false])('stashes an unclaimed envelope and marks its outer thread unprotected (EME=%s)', async withEME => {
       const built = makeDepsNoManager('me@example.com')
       const noManagerChat = new Chat(built.deps, new MAM(built.deps))
 
@@ -1159,7 +1159,8 @@ describe('Chat E2EE wiring', () => {
         { from: 'bob@example.com/r', to: 'me@example.com', type: 'chat', id: 'm-deferred-1' },
         xml('body', {}, '[OpenPGP-encrypted message]'),
         xml('openpgp', { xmlns: 'urn:xmpp:openpgp:0' }, 'base64ciphertext'),
-        xml('encryption', { xmlns: 'urn:xmpp:eme:0', namespace: 'urn:xmpp:openpgp:0', name: 'OpenPGP' }),
+        xml('thread', {}, 'legacy thread'),
+        ...(withEME ? [xml('encryption', { xmlns: 'urn:xmpp:eme:0', namespace: 'urn:xmpp:openpgp:0', name: 'OpenPGP' })] : []),
       )
 
       noManagerChat.handle(inbound)
@@ -1172,7 +1173,9 @@ describe('Chat E2EE wiring', () => {
       expect(chatMessageEvent).toBeDefined()
       expect(chatMessageEvent!.payload.message.encryptedPayload).toBeDefined()
       expect(chatMessageEvent!.payload.message.encryptedPayload).toContain('urn:xmpp:openpgp:0')
-      expect(chatMessageEvent!.payload.message.body).toBe('[OpenPGP-encrypted message]')
+      expect(chatMessageEvent!.payload.message).toMatchObject({
+        body: '[OpenPGP-encrypted message]', threadId: 'legacy thread', threadIsProtected: false,
+      })
     })
 
     it('does not set encryptedPayload on a plain message without EME', async () => {

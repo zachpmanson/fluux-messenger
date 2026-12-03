@@ -116,6 +116,27 @@ describe('messageCache', () => {
     expect(rows.find(row => row.id === 'private')).toMatchObject({ isPrivate: true, threadId: undefined })
   })
 
+  it.each([undefined, 'legacy-stanza-id'])('does not adopt DM thread metadata from aliases alone (legacy=%s)', async stanzaId => {
+    const peer = 'alice@example.com'
+    const held = createMockMessage(peer, { id: 'client-id', originId: 'origin-id', stanzaId, body: 'Encrypted fallback',
+      encryptedPayload: '<fixture/>', threadId: 'legacy thread', threadIsProtected: false })
+    const page = createMockMessage(peer, { ...held, stanzaId: stanzaId ?? 'archive-id', body: 'Decrypted text',
+      encryptedPayload: undefined, threadId: held.threadId, threadIsProtected: true,
+      securityContext: { protocolId: 'openpgp', trust: 'verified' } })
+    await messageCache.saveMessage('chat', held)
+    const [reconciled] = await messageCache.reconcileHistoryMessages('chat', [page], () => [held])
+    expect(reconciled.body).toBe('Decrypted text')
+    expect(reconciled.threadId).toBeUndefined()
+    expect(reconciled.threadIsProtected).toBeUndefined()
+
+    await messageCache.saveMessage('chat', page)
+    const reloaded = await messageCache.getMessages('chat', peer)
+    expect(reloaded).toHaveLength(1)
+    expect(reloaded[0].body).toBe('Decrypted text')
+    expect(reloaded[0].threadId).toBeUndefined()
+    expect(reloaded[0].threadIsProtected).toBeUndefined()
+  })
+
   it.each([false, true])('does not carry a room thread through delivery reconciliation (retractionsOnly=%s)', async retractionsOnly => {
     const room = 'team@conference.example.com'
     const held = createMockRoomMessage(room, { id: 'same-client-id', body: 'private text', isPrivate: true })

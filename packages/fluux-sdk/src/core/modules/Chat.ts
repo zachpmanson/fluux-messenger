@@ -52,6 +52,7 @@ import {
   recordUnclaimedEME,
   stanzaHasE2EEClaim,
   stanzaHasEMEHint,
+  stanzaHasEncryptionEnvelope,
 } from '../e2ee/stanzaDecrypt'
 import { serialize as serializePayloadEnvelope } from '../e2ee/payloadEnvelope'
 import { build as buildAesgcmUri } from './AesgcmUri'
@@ -358,7 +359,7 @@ export class Chat extends BaseModule {
     if (
       !readStashedEncryptedPayload(stanza) &&
       !readStashedUnsupportedEncryption(stanza) &&
-      stanzaHasEMEHint(stanza)
+      (stanzaHasEMEHint(stanza) || (this.badgeEntityKind(stanza) === 'chat' && stanzaHasEncryptionEnvelope(stanza)))
     ) {
       const { peer } = deriveConversationContext(stanza, getBareJid(this.deps.getCurrentJid() ?? ''))
       recordUnclaimedEME(stanza, manager ?? false, { peer, source: 'live',
@@ -1053,8 +1054,13 @@ export class Chat extends BaseModule {
       if (!references.some(existing => existing.type === 'data' && existing.uri === ref.uri)) references.push(ref)
     }
     const type = this.conversationKind(to)
-    if (threadProtection !== undefined && (type !== 'chat' || threadId === undefined)) {
-      throw new Error('A direct thread cannot be sent to a room')
+    const directThread = type === 'chat' && threadId !== undefined
+    if (directThread) {
+      if (threadProtection !== 'cleartext' && threadProtection !== 'encrypted') {
+        throw new Error('Direct thread sends require an explicit protection mode')
+      }
+    } else if (threadProtection !== undefined) {
+      throw new Error('A protection mode can only be supplied for a direct thread send')
     }
     if (threadId !== undefined && type === 'groupchat') {
       if (!threadId || !body.trim() || to !== getBareJid(to) ||
@@ -1062,7 +1068,6 @@ export class Chat extends BaseModule {
         throw new Error('Thread messages require a joined public room with permission to send')
       }
     }
-    const directThread = type === 'chat' && threadId !== undefined
     const directGuard = directThread ? this.directThreadSendGuard(to) : undefined
     if (directThread && (!threadId || !body.trim() || attachment || replyTo || options?.forwarded || options?.references?.length)) {
       throw new Error('Direct thread messages must contain only new text')
@@ -1291,10 +1296,13 @@ export class Chat extends BaseModule {
     attachment?: FileAttachment,
     storedReferences?: MessageReference[],
     storedForwarded?: ForwardedCopy,
-    /** The row first went out encrypted: a retry never sends its file unencrypted. */
+    /** Whether the original was encrypted; required for thread retries, and protects files on ordinary retries. */
     wasEncrypted?: boolean,
     threadId?: string,
   ): Promise<void> {
+    if (threadId && typeof wasEncrypted !== 'boolean') {
+      throw new Error('Direct thread retries require an explicit protection mode')
+    }
     // Before the first await: the caller has just cleared the error, so this record now stands for it.
     const finishRetry = this.deps.beginMessageRetry?.(getBareJid(to), messageId)
     let sent = false
