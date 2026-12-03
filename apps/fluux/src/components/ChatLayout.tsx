@@ -1258,7 +1258,7 @@ function ChatLayoutContent() {
               ) : undefined}
             />
           ) : activeConversationId ? (
-            <ChatView onRegisterDraftResume={registerDraftResume} onBack={() => mainPane.back(handleChatBack)} onSwitchToMessages={(conversationId) => navigateToMessages(conversationId)} mainContentRef={focusZoneRefs.mainContent} composerRef={focusZoneRefs.composer} findOnPageRef={findOnPageRef} onSearchInConversation={handleSearchInConversation} onShowSavedInConversation={handleShowSavedInConversation} onShowProfile={handleShowProfileFromRoom} />
+            <ChatView directThreadDrafts={roomThreadDrafts} onRegisterDraftResume={registerDraftResume} onBack={() => mainPane.back(handleChatBack)} onSwitchToMessages={(conversationId) => navigateToMessages(conversationId)} mainContentRef={focusZoneRefs.mainContent} composerRef={focusZoneRefs.composer} findOnPageRef={findOnPageRef} onSearchInConversation={handleSearchInConversation} onShowSavedInConversation={handleShowSavedInConversation} onShowProfile={handleShowProfileFromRoom} />
           ) : selectedContact ? (
             <Suspense fallback={<ViewLoadingFallback />}>
               <ContactProfileView

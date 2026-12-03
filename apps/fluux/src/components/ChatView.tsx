@@ -22,6 +22,8 @@ import { Loader2 } from 'lucide-react'
 import { MessageBubble, MessageList as MessageListComponent, shouldShowAvatar, groupHeaderIndex, buildReplyContext } from './conversation'
 import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import { useConversationEncryptionState, encryptionSendBlock, type ConversationEncryptionState } from '@/hooks/useConversationEncryptionState'
+import { createRoomThreadDrafts, type RoomThreadDrafts } from './conversation/roomThreadDrafts'
+import type { ThreadProtection } from './conversation/xmppThread'
 import { HeldKeysBanner } from './HeldKeysBanner'
 import { useContactSecurityRequestStore } from '@/stores/contactSecurityRequestStore'
 import { useConversationFileDropStore } from '@/stores/conversationFileDropStore'
@@ -56,6 +58,7 @@ interface ChatViewProps {
   composerRef?: RefObject<HTMLElement | null>
   /** Ref for find-on-page handle (toggle, navigate from parent shortcuts) */
   findOnPageRef?: RefObject<FindOnPageHandle | null>
+  directThreadDrafts?: RoomThreadDrafts
 }
 
 
@@ -63,8 +66,17 @@ interface ChatViewProps {
 const setChatTargetMessageId = (target: string | MessageRowRef) => chatStore.getState().setTargetMessageId(target)
 const triggerChatAnimation = (id: string, animation: string, senderName: string) => chatStore.getState().triggerAnimation(id, animation, senderName)
 
-export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, onShowSavedInConversation, onShowProfile, mainContentRef, composerRef, findOnPageRef, onRegisterDraftResume }: ChatViewProps) {
+function directThreadSendProtection(state: ConversationEncryptionState): ThreadProtection | undefined {
+  if (state.kind === 'encrypted') return 'encrypted'
+  if (state.kind === 'disabled' || state.kind === 'plaintextForced' ||
+      (state.kind === 'unsupported' && !state.needsDecision && !state.listError)) return 'cleartext'
+  // Checking, key locked, blocked or no acceptable recipient keys.
+  return undefined
+}
+
+export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, onShowSavedInConversation, onShowProfile, mainContentRef, composerRef, findOnPageRef, onRegisterDraftResume, directThreadDrafts }: ChatViewProps) {
   const { t } = useTranslation()
+  const [localThreadDrafts] = useState(createRoomThreadDrafts)
   // Use useChatActive instead of useChat to avoid subscribing to the conversation list.
   // This prevents re-renders during background MAM sync of other conversations.
   const { activeConversation, firstNewMessageRow, firstNewMessageIsProvisional, firstNewMessageCount, readPointerRow, activeMessages, activeMessageIngressVersion, activeTypingUsers, sendMessage, sendReaction, sendCorrection, retractMessage, retryMessage, sendChatState, isArchived, archiveConversation, unarchiveConversation, setDraft, getDraft, clearDraft, activeAnimation, sendEasterEgg, clearAnimation, clearFirstNewMessageId, advanceReadPointer, activeHistoryState, fetchOlderHistory, loadMessagesAround, loadNewer, recenterToLatest, windowAtLiveEdge, continueChatCatchUp, targetMessageId, clearTargetMessageId } = useChatActive()
@@ -241,6 +253,11 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
     contactsByJid.has(activeConversation.id) ? 'direct-contact' : 'direct-stranger',
   )
 
+  const threadPeer = activeConversation.id
+  const threadAccount = getStorageScopeJid() ?? myBareJid ?? null
+  const sendProtection = threadAccount && contact && !blockedJids.has(threadPeer)
+    ? directThreadSendProtection(encryptionState) : undefined
+
   return (
     <ConversationThread
       thread={thread.layout}
@@ -248,6 +265,19 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
       mediaAutoLoad={mediaAutoLoad}
       rootClassName="flex h-full min-h-0 relative"
       xmppMessages={activeMessages}
+      xmppDirect={activeConversation.type === 'chat' ? {
+        jid: threadPeer,
+        account: threadAccount,
+        drafts: directThreadDrafts ?? localThreadDrafts,
+        sendProtection,
+        send: (body, threadId, protection) => {
+          const liveAccount = getStorageScopeJid() ?? myBareJid ?? null
+          if (liveAccount !== threadAccount || sendProtection !== protection) {
+            return Promise.reject(new Error('Direct thread is no longer writable'))
+          }
+          return sendMessage(threadPeer, body, { threadId, threadProtection: protection })
+        },
+      } : undefined}
       renderXmppList={(messages, listId) => (
         <ChatMessageList
           threadListId={listId}

@@ -103,7 +103,7 @@ import type {
   HistoryPagingSearchOptions,
   ArchivingPreferences,
 } from '../types'
-import { parseMessageContent, parseForwardedCopy, parseOgpFastening, applyRetraction, applyCorrection, parseStanzaId, parseArchiveStanzaId, parseOriginId, hasRenderableContent, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, isMessageSignal } from './messagingUtils'
+import { directThreadMetadata, parseMessageContent, parseForwardedCopy, parseOgpFastening, applyRetraction, applyCorrection, parseStanzaId, parseArchiveStanzaId, parseOriginId, hasRenderableContent, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, isMessageSignal } from './messagingUtils'
 import { getDomain } from '../jid'
 import { logInfo, logError as logErr } from '../logger'
 import {
@@ -3366,7 +3366,7 @@ export class MAM extends BaseModule {
       isOutgoing,
       isDelayed: true,
       ...(parsed.noStyling && { noStyling: parsed.noStyling }),
-      ...(parsed.threadId && { threadId: parsed.threadId }),
+      ...directThreadMetadata(messageEl),
       ...(parsed.replyTo && { replyTo: parsed.replyTo }),
       ...(parsed.attachment && { attachment: parsed.attachment }),
       ...(securityContext && { securityContext }),

@@ -40,7 +40,7 @@ import {
 import { dataToElement } from '../e2ee/stanzaAdapter'
 import type { E2EEManager } from '../e2ee'
 import { E2EEEncryptionRequiredError } from '../e2ee'
-import { WhisperCounterpartGoneError } from '../errors'
+import { WhisperCounterpartGoneError, DirectThreadWriteUncertainError } from '../errors'
 import {
   decryptStanzaInPlace,
   deriveConversationContext,
@@ -76,7 +76,7 @@ import type {
   PollClosedData,
 } from '../types'
 import { getCorrectionStanzaIds, withCorrectionStanzaId, type StoredMessage, type StoredRoomMessage } from '../types/message-internal'
-import { parseMessageContent, parseForwardedCopy, forwardedCopyElement, parseMessageReferences, parseOgpFastening, applyRetraction, applyCorrection, createOriginIdElement, parseOriginId, parseStanzaId, hasRenderableContent, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, correctionMarks } from './messagingUtils'
+import { directThreadMetadata, parseMessageContent, parseForwardedCopy, forwardedCopyElement, parseMessageReferences, parseOgpFastening, applyRetraction, applyCorrection, createOriginIdElement, parseOriginId, parseStanzaId, hasRenderableContent, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, correctionMarks } from './messagingUtils'
 import { checkForMention } from '../mentionDetection'
 import { parsePollElement, parsePollClosedElement } from '../poll'
 import { logWarn } from '../logger'
@@ -978,7 +978,7 @@ export class Chat extends BaseModule {
    */
   private static readonly E2EE_PROTECTED_CHILD_KEYS: ReadonlySet<string> =
     new Set([
-      `x|${NS_OOB}`, `file|${NS_FILE_METADATA}`, `reference|${NS_REFERENCE}`,
+      `x|${NS_OOB}`, `file|${NS_FILE_METADATA}`, `reference|${NS_REFERENCE}`, 'thread|',
       // A forward's quote and link ride in the payload, so the marker that tells a
       // reader to hide them must travel with them. Keyed by `for` so reply and OOB
       // fallbacks keep their current handling.
@@ -1037,7 +1037,7 @@ export class Chat extends BaseModule {
    * ```
    */
   async sendMessage(to: string, body: string, options?: SendMessageOptions): Promise<string> {
-    const { replyTo, attachment, threadId } = options ?? {}
+    const { replyTo, attachment, threadId, threadProtection } = options ?? {}
     const references = [...(options?.references ?? [])]
     if (options?.forwarded && this.conversationKind(to) !== 'chat') {
       // A room's support says nothing about every present and future reader: rooms get the quoted copy.
@@ -1053,12 +1053,21 @@ export class Chat extends BaseModule {
       if (!references.some(existing => existing.type === 'data' && existing.uri === ref.uri)) references.push(ref)
     }
     const type = this.conversationKind(to)
-    if (threadId !== undefined) {
-      if (!threadId || !body.trim() || type !== 'groupchat' || to !== getBareJid(to) ||
+    if (threadProtection !== undefined && (type !== 'chat' || threadId === undefined)) {
+      throw new Error('A direct thread cannot be sent to a room')
+    }
+    if (threadId !== undefined && type === 'groupchat') {
+      if (!threadId || !body.trim() || to !== getBareJid(to) ||
           !canSendRoomThread(this.deps.stores?.room.getRoom(to))) {
         throw new Error('Thread messages require a joined public room with permission to send')
       }
     }
+    const directThread = type === 'chat' && threadId !== undefined
+    const assertDirectThread = directThread ? this.directThreadSendGuard(to) : undefined
+    if (directThread && (!threadId || !body.trim() || attachment || replyTo || options?.forwarded || options?.references?.length)) {
+      throw new Error('Direct thread messages must contain only new text')
+    }
+    assertDirectThread?.()
     const id = generateUUID()
     const recipient = type === 'chat' ? getBareJid(to) : to
 
@@ -1189,8 +1198,13 @@ export class Chat extends BaseModule {
     }
 
     const message = xml('message', { to: recipient, type, id }, ...children)
-    if (threadId !== undefined) return this.sendRoomThread(message, recipient, threadId, id)
-    await this.deps.sendStanza(message)
+    if (type === 'groupchat' && threadId !== undefined) return this.sendRoomThread(message, recipient, threadId, id)
+    if (assertDirectThread) {
+      this.assertDirectThreadProtection(recipient, threadProtection, outgoingSecurityContext)
+      await this.writeDirectThread(message, assertDirectThread)
+    } else {
+      await this.deps.sendStanza(message)
+    }
 
     if (type === 'chat') {
       // SDK events only - bindings call store methods
@@ -1207,6 +1221,7 @@ export class Chat extends BaseModule {
         body: body === attachment?.url ? '' : body,
         timestamp: new Date(),
         isOutgoing: true,
+        ...(directThread && { threadId, ...(outgoingSecurityContext && { threadIsProtected: true as const }) }),
         ...(references.length && { references }),
         ...(forwarded && { forwarded }),
         ...(replyTo && { replyTo: { id: replyTo.id, to: replyTo.to } }),
@@ -1219,6 +1234,38 @@ export class Chat extends BaseModule {
     return id
   }
 
+
+  private directThreadSendGuard(peer: string): () => void {
+    const scope = captureStorageScope()
+    const account = this.deps.getCurrentJid()
+    const stores = this.deps.stores
+    return () => {
+      scope.assertCurrent()
+      if (!account || account !== this.deps.getCurrentJid() || stores !== this.deps.stores ||
+          peer !== getBareJid(peer) || this.isKnownRoomAddress(peer) ||
+          !stores?.roster.hasContact(peer) || stores.blocking.isBlocked(peer)) {
+        throw new Error('Direct thread messages require an unblocked roster contact')
+      }
+    }
+  }
+
+  private assertDirectThreadProtection(peer: string, protection: SendMessageOptions['threadProtection'], security?: MessageSecurityContext): void {
+    if (protection === 'encrypted' && !security) {
+      throw new E2EEEncryptionRequiredError({ kind: 'direct', peer })
+    }
+    if (protection === 'cleartext' && security) throw new Error('The direct thread protection mode changed')
+  }
+
+  private async writeDirectThread(stanza: Element, guard: () => void): Promise<void> {
+    guard()
+    let began = false
+    try {
+      await this.deps.sendStanza(stanza, () => { guard(); began = true })
+    } catch (error) {
+      if (began) throw new DirectThreadWriteUncertainError(error)
+      throw error
+    }
+  }
 
   /**
    * Resend a previously failed message.
@@ -1242,12 +1289,13 @@ export class Chat extends BaseModule {
     storedForwarded?: ForwardedCopy,
     /** The row first went out encrypted: a retry never sends its file unencrypted. */
     wasEncrypted?: boolean,
+    threadId?: string,
   ): Promise<void> {
     // Before the first await: the caller has just cleared the error, so this record now stands for it.
     const finishRetry = this.deps.beginMessageRetry?.(getBareJid(to), messageId)
     let sent = false
     try {
-      await this.sendRetry(to, body, messageId, attachment, storedReferences, storedForwarded, wasEncrypted)
+      await this.sendRetry(to, body, messageId, attachment, storedReferences, storedForwarded, wasEncrypted, threadId)
       sent = true
     } finally {
       finishRetry?.(sent)
@@ -1262,7 +1310,10 @@ export class Chat extends BaseModule {
     storedReferences?: MessageReference[],
     storedForwarded?: ForwardedCopy,
     wasEncrypted?: boolean,
+    threadId?: string,
   ): Promise<void> {
+    const assertDirectThread = threadId ? this.directThreadSendGuard(to) : undefined
+    assertDirectThread?.()
     const recipient = getBareJid(to)
 
     let fullBody = body
@@ -1329,6 +1380,7 @@ export class Chat extends BaseModule {
       ))
     }
 
+    if (threadId) children.push(xml('thread', {}, threadId))
     children.push(createOriginIdElement(messageId))
 
     // Same E2EE rewrite as the original sendMessage path. Without this a
@@ -1350,7 +1402,12 @@ export class Chat extends BaseModule {
     }
 
     const message = xml('message', { to: recipient, type: 'chat', id: messageId }, ...children)
-    await this.deps.sendStanza(message)
+    if (assertDirectThread) {
+      this.assertDirectThreadProtection(recipient, wasEncrypted ? 'encrypted' : 'cleartext', resendSecurityContext)
+      await this.writeDirectThread(message, assertDirectThread)
+    } else {
+      await this.deps.sendStanza(message)
+    }
   }
 
   /**
@@ -2570,7 +2627,7 @@ export class Chat extends BaseModule {
       isOutgoing,
       ...(parsed.isDelayed && { isDelayed: true }),
       ...(parsed.noStyling && { noStyling: true }),
-      ...(parsed.threadId && { threadId: parsed.threadId }),
+      ...directThreadMetadata(stanza),
       ...(parsed.replyTo && { replyTo: parsed.replyTo }),
       ...(parsed.attachment && { attachment: parsed.attachment }),
       ...(isCorrection && this.correctionReceipts.withOrder(stanza, correctionMarks(parsed))),

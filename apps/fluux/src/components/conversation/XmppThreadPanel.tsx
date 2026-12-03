@@ -5,11 +5,12 @@ import { emptyRoomThreadDraft, type RoomThreadDrafts } from './roomThreadDrafts'
 import { MessagesSquare, X } from 'lucide-react'
 import { MessageComposer, type ComposerInputElement } from '../MessageComposer'
 import { ConversationBody } from './ConversationColumn'
-import type { indexRoomThreads, ThreadSelection } from './xmppThread'
+import type { indexDirectThreads, indexRoomThreads, ThreadProtection, ThreadSelection } from './xmppThread'
 
 export const OpenXmppThreadContext = createContext<{
   open: (thread: ThreadSelection, opener: HTMLElement | null) => void
   room?: ReturnType<typeof indexRoomThreads> & { jid: string }
+  direct?: ReturnType<typeof indexDirectThreads> & { sendProtection?: ThreadProtection }
 } | null>(null)
 
 export function XmppThreadIndicator({ selection, keyboardSelected }: { selection: ThreadSelection; keyboardSelected: boolean }) {
@@ -43,28 +44,30 @@ export function XmppThreadIndicator({ selection, keyboardSelected }: { selection
 }
 
 /** Keep drafts reachable even when neither the head nor its replies are loaded. */
-export function RoomThreadDraftOpeners({ account, roomJid, drafts, open }: {
+export function ThreadDraftOpeners({ account, jid, drafts, open }: {
   account: string
-  roomJid: string
+  jid: string
   drafts: RoomThreadDrafts
   open: (selection: ThreadSelection, opener: HTMLElement) => void
 }) {
   const { t } = useTranslation()
   const entries = useStore(drafts.store)
-  const tokens: string[] = []
+  const selections: [string, ThreadSelection][] = []
   for (const key of entries.keys()) {
-    const [owner, room, token] = JSON.parse(key) as [string, string, string]
-    if (owner === account && room === roomJid) tokens.push(token)
+    const [owner, conversationId, threadId, protection] = JSON.parse(key) as [string, string, string, ThreadProtection?]
+    if (owner === account && conversationId === jid) {
+      selections.push([key, protection ? { type: 'chat', conversationId, threadId, protection } : { type: 'groupchat', conversationId, threadId }])
+    }
   }
-  if (!tokens.length) return null
+  if (!selections.length) return null
   const label = `${t('chat.xmppThread.open')} — ${t('conversations.draft')}`
   return (
     <div className="flex shrink-0 gap-2 overflow-x-auto px-3 py-1">
-      {tokens.map((threadId, index) => (
-        <button key={threadId} type="button" data-xmpp-thread-draft-stop
+      {selections.map(([key, selection], index) => (
+        <button key={key} type="button" data-xmpp-thread-draft-stop
           className="shrink-0 rounded border border-fluux-border px-2 py-1 text-xs text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text"
-          onClick={event => open({ type: 'groupchat', conversationId: roomJid, threadId }, event.currentTarget)}>
-          {tokens.length === 1 ? label : `${label} (${index + 1})`}
+          onClick={event => open(selection, event.currentTarget)}>
+          {selections.length === 1 ? label : `${label} (${index + 1})`}
         </button>
       ))}
     </div>
@@ -141,13 +144,13 @@ export function XmppThreadPanel({ selection, children, onClose, onOpenMembers, c
         list={<div className="min-h-0 flex-1 flex flex-col px-1">
           {children}
         </div>}
-        composer={composer && <ThreadComposer {...composer} />}
+        composer={composer && <ThreadComposer {...composer} direct={!isRoom} />}
       />
     </aside>
   )
 }
 
-function ThreadComposer({ draftKey, drafts, restoreOnly, send }: ComposerProps) {
+function ThreadComposer({ draftKey, drafts, restoreOnly, send, direct }: ComposerProps & { direct: boolean }) {
   const { t } = useTranslation()
   const { text, status } = useStore(drafts.store, state => state.get(draftKey) ?? emptyRoomThreadDraft)
   const input = useRef<ComposerInputElement>(null)
@@ -156,7 +159,7 @@ function ThreadComposer({ draftKey, drafts, restoreOnly, send }: ComposerProps) 
   return (
     <div data-xmpp-thread-composer>
       <div className="px-4 py-1 text-xs">
-        {status === 'uncertain' && <p className="text-fluux-error" role="alert">{t('chat.xmppThread.uncertain')}</p>}
+        {status === 'uncertain' && <p className="text-fluux-error" role="alert">{direct ? t('chat.xmppThread.directUncertain', { defaultValue: 'Could not confirm the write. Check the conversation before sending again.' }) : t('chat.xmppThread.uncertain')}</p>}
         {status === 'failed' && <p className="text-fluux-error" role="alert">{t('chat.xmppThread.failed')}</p>}
         {sending && <p className="text-fluux-muted" role="status">{t('chat.xmppThread.sending')}</p>}
         {!send && !sending && <p className="text-fluux-muted" role="status">{t('chat.xmppThread.unavailable')}</p>}
@@ -175,7 +178,7 @@ function ThreadComposer({ draftKey, drafts, restoreOnly, send }: ComposerProps) 
         onSend={async () => {
           if (!send) return false
           input.current?.focus({ preventScroll: true })
-          return drafts.submit(draftKey, send)
+          return drafts.submit(draftKey, send, direct)
         }}
       />
     </div>

@@ -230,7 +230,12 @@ export function useChatActive() {
       chatStore.getState().updateMessage(conversationId, messageId, { deliveryError: undefined })
 
       try {
-        await client.messages.resendMessage(conversationId, message.body, messageId, message.attachment, message.references, message.forwarded, !!message.securityContext)
+        const args = [conversationId, message.body, messageId, message.attachment, message.references, message.forwarded, !!message.securityContext] as const
+        if (message.threadId && (!message.securityContext || message.threadIsProtected)) {
+          await client.messages.resendMessage(...args, message.threadId)
+        } else {
+          await client.messages.resendMessage(...args)
+        }
       } catch (err) {
         // A refused retry (such as an encrypted forward with no encryption) sent nothing: it stays failed.
         chatStore.getState().updateMessage(conversationId, messageId, { deliveryError: message.deliveryError })
