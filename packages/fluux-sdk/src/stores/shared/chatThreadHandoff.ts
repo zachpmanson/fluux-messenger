@@ -1,5 +1,5 @@
 import type { Message } from '../../core/types/chat'
-import { CHAT_SCOPE, identityKeys, sameChatMessage, type IdentityFields } from '../../utils/messageIdentity'
+import { CHAT_SCOPE, canonicalKey, identityKeys, sameChatMessage, type IdentityFields } from '../../utils/messageIdentity'
 import { buildMessageIdentityIndex, findMessagesSharingIdentity, nextPositionSharingIdentity } from './messageArrayUtils'
 
 type ThreadIdentity = Pick<IdentityFields, 'from' | 'id' | 'stanzaId' | 'originId' | 'occupantId'> &
@@ -19,11 +19,34 @@ function snapshotIdentity({ id, from, conversationId, stanzaId, originId, occupa
 // History reconciliation can borrow an archive alias (or a refusal) while
 // resolving content. Neither the borrowed alias nor an unproven refusal may
 // authorize a handoff. Keep this evidence local, off the message/cache schema.
-const historyEvidence = new WeakMap<Message, { original: ThreadIdentity; witnesses: readonly ThreadIdentity[] | null }>()
+const historyEvidence = new WeakMap<Message, {
+  original: ThreadIdentity
+  witnesses: readonly ThreadIdentity[] | null
+  rejectedProjection: boolean
+}>()
 
-/** Null rejects a refusal; an empty witness list means it arrived already marked. */
-export function recordChatThreadHistoryEvidence(row: Message, original: ThreadIdentity, witnesses: readonly ThreadIdentity[] | null): void {
-  historyEvidence.set(row, { original: snapshotIdentity(original), witnesses: witnesses?.map(snapshotIdentity) ?? null })
+/** An empty witness list means the refusal arrived already marked. */
+export function recordChatThreadHistoryEvidence(
+  row: Message, original: ThreadIdentity, witnesses: readonly ThreadIdentity[] | null, rejectedProjection: boolean,
+): void {
+  historyEvidence.set(row, { original: snapshotIdentity(original), witnesses: witnesses?.map(snapshotIdentity) ?? null, rejectedProjection })
+}
+
+export function rejectedChatThreadProjection(row: Message): boolean {
+  return historyEvidence.get(row)?.rejectedProjection === true
+}
+
+/** A rejected projection may match only its own canonical archive occurrence, never a fallback-only candidate. */
+export function matchesChatThreadHistoryBoundary(row: Message, candidate: ThreadIdentity): boolean {
+  const evidence = historyEvidence.get(row)
+  if (!evidence?.rejectedProjection) return true
+  const original = evidence.original
+  const archiveProof = original.stanzaId || original.originId || (
+    original.ownArchiveId && original.ownArchiveId === candidate.ownArchiveId &&
+    original.ownArchiveBy && original.ownArchiveBy === candidate.ownArchiveBy
+  )
+  return !!archiveProof && sameChatThreadOccurrence(original, candidate) &&
+    canonicalKey(CHAT_SCOPE, original) === canonicalKey(CHAT_SCOPE, candidate)
 }
 
 export function retainChatThreadHistoryEvidence(from: Message, to: Message): void {

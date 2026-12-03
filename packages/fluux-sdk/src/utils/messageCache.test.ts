@@ -131,7 +131,7 @@ describe('messageCache', () => {
     expect(reconciled).toMatchObject(refused)
     expect(directThreadHeadId(reconciled)).toBeUndefined()
 
-    await messageCache.saveMessage('chat', page)
+    expect(await messageCache.saveMessages('chat', [reconciled])).toBe(true)
     const [cached] = await messageCache.getMessages('chat', peer)
     expect(cached).toMatchObject(refused)
 
@@ -151,6 +151,49 @@ describe('messageCache', () => {
     expect(unthreaded.body).toBe('Decrypted text')
     expect(unthreaded.threadMetadataDiscarded).toBeUndefined()
     expect(directThreadHeadId(unthreaded)).toBeDefined()
+  })
+
+  it.each([false, true])('stores independent history under its original key (resident: %s)', async hasResident => {
+    const peer = 'alice@example.com'
+    const refused = createMockMessage(peer, { id: 'shared-client', originId: 'origin-one', body: 'First stored message',
+      threadMetadataDiscarded: true })
+    const other = createMockMessage(peer, { id: refused.id, originId: 'origin-two', body: 'Second stored message',
+      threadId: 'second topic', threadIsProtected: false })
+    const page = createMockMessage(peer, { id: refused.id, stanzaId: 'archive-entry', body: 'Archive message',
+      threadId: 'archive topic', threadIsProtected: true, securityContext: { protocolId: 'openpgp', trust: 'verified' } })
+    expect(await messageCache.saveMessages('chat', [refused, other])).toBe(true)
+
+    const reconciled = await messageCache.reconcileHistoryMessages('chat', [page], () => hasResident ? [refused, other] : [])
+    expect(reconciled).toEqual([expect.objectContaining(page)])
+    expect(reconciled[0].threadMetadataDiscarded).toBeUndefined()
+    expect(await messageCache.saveMessages('chat', reconciled)).toBe(true)
+
+    messageCache._resetDBForTesting()
+    const reloaded = await messageCache.getMessages('chat', peer)
+    expect(reloaded).toHaveLength(3)
+    const secondRow = reloaded.find(row => row.originId === other.originId)
+    const archiveRow = reloaded.find(row => row.stanzaId === page.stanzaId)
+    expect(reloaded.find(row => row.originId === refused.originId)).toMatchObject(refused)
+    expect(secondRow).toMatchObject(other)
+    expect(secondRow?.threadMetadataDiscarded).toBeUndefined()
+    expect(archiveRow).toMatchObject(page)
+    expect(archiveRow?.threadMetadataDiscarded).toBeUndefined()
+  })
+
+  it('rolls back a page if an independent history row cannot use its original key', async () => {
+    const peer = 'alice@example.com'
+    const held = createMockMessage(peer, { id: 'held-client', stanzaId: 'legacy-entry', ownArchiveId: 'held-entry',
+      ownArchiveBy: 'owner@example.com', threadMetadataDiscarded: true })
+    expect(await messageCache.saveMessages('chat', [held])).toBe(true)
+    const independent = createMockMessage(peer, { stanzaId: held.stanzaId, ownArchiveBy: held.ownArchiveBy,
+      ownArchiveId: 'page-entry', threadId: 'archive topic' })
+    const unrelated = createMockMessage(peer, { stanzaId: 'unrelated-entry' })
+    const reconciled = await messageCache.reconcileHistoryMessages('chat', [unrelated, independent], () => [])
+    expect(reconciled[1].threadId).toBe(independent.threadId)
+    expect(await messageCache.saveMessages('chat', reconciled)).toBe(false)
+
+    messageCache._resetDBForTesting()
+    expect(await messageCache.getMessages('chat', peer)).toEqual([expect.objectContaining(held)])
   })
 
   it.each([false, true])('does not carry a room thread through delivery reconciliation (retractionsOnly=%s)', async retractionsOnly => {

@@ -249,15 +249,37 @@ describe('resident direct-thread refusal', () => {
     expect(resident()[0]).toBe(held)
   })
 
-  it.each([false, true])('does not borrow corroboration from a reconciled archive alias (intake marked: %s)', async marked => {
-    const rows = [threaded(), second()]
+  it.each([false, true])('queues an independent archive row without backfilling weak resident matches (intake marked: %s)', async marked => {
+    const rows = [
+      { ...threaded(), stanzaId: undefined, originId: 'o1' },
+      { ...second(), stanzaId: undefined, originId: 'o2' },
+    ]
     seed(rows)
-    const incoming = { ...first(), stanzaId: undefined }
-    const page = await chatStore.getState().reconcileHistoryMessages([marked ? refusal(incoming) : incoming])
-    expect(page[0]).toMatchObject({ stanzaId: 's1', threadMetadataDiscarded: true })
+    const incoming = { ...first(), stanzaId: 'independent-entry' }
+    const original = marked ? refusal(incoming) : incoming
+    const page = await chatStore.getState().reconcileHistoryMessages([original])
+    expect(page[0]).toMatchObject(original)
+    expect(page[0].threadMetadataDiscarded).toBe(original.threadMetadataDiscarded)
     fetchArchive(page)
-    expect(resident()).toBe(rows)
-    expect(messageCache.saveMessages).not.toHaveBeenCalled()
+    expect(resident()).toHaveLength(3)
+    expect(resident()).toEqual(expect.arrayContaining([...rows, page[0]]))
+    expect(messageCache.saveMessages).toHaveBeenCalledExactlyOnceWith('chat', page)
+  })
+
+  it('queues a guarded archive write ahead of an exact resident backfill', async () => {
+    const exact = threaded()
+    const weak = { ...refusal(exact), stanzaId: undefined, originId: 'weak-origin' }
+    seed([weak, exact])
+    const page = await chatStore.getState().reconcileHistoryMessages([
+      { ...exact, ownArchiveId: 'archive-entry', ownArchiveBy: 'owner@example.test' },
+    ])
+    expect(page[0].originId).toBeUndefined()
+    expect(page[0].threadId).toBe(exact.threadId)
+    fetchArchive(page)
+    expect(resident()).toHaveLength(2)
+    expect(messageCache.saveMessages).toHaveBeenCalledExactlyOnceWith('chat', [page[0], {
+      ...exact, ownArchiveId: 'archive-entry', ownArchiveBy: 'owner@example.test',
+    }])
   })
 
   it('does not let an archive backfill disambiguate a refusal between competing copies in the same page', () => {

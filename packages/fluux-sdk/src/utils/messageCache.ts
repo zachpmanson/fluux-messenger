@@ -10,7 +10,7 @@ import { withoutLegacyRoomAuthority, backfillRoomStanzaId, getRoomModerationId, 
  */
 
 import { moderationMetadata, roomRetractionAuthorized, roomRetractionRecordApplies, type ModerationMetadata } from './moderation'
-import { openDB, type IDBPDatabase, type DBSchema, type IDBPObjectStore } from 'idb'
+import { openDB, type IDBPDatabase, type DBSchema, type IDBPObjectStore, type IDBPTransaction } from 'idb'
 import { openGuarded } from './idbConnection'
 import { beginCacheMigration, resetCacheMigration } from '../stores/cacheMigrationStore'
 // Imported from the declaring modules rather than the `core/types` barrel:
@@ -92,7 +92,9 @@ import {
   type PointerOrder,
 } from '../stores/shared/readState'
 import { buildMessageIdentityIndex, findMessagesSharingIdentity, nextPositionSharingIdentity } from '../stores/shared/messageArrayUtils'
-import { recordChatThreadHistoryEvidence, sameChatThreadOccurrence } from '../stores/shared/chatThreadHandoff'
+import {
+  matchesChatThreadHistoryBoundary, recordChatThreadHistoryEvidence, rejectedChatThreadProjection, sameChatThreadOccurrence,
+} from '../stores/shared/chatThreadHandoff'
 
 const DB_NAME = 'fluux-message-cache'
 // v3: add a SPARSE index on `encryptedPayload` so deferred decryption can list
@@ -1502,23 +1504,10 @@ async function chatReconcileHistoryMessages(
     }
     return row
   })
-  pending.sort((a, b) => a.timestamp - b.timestamp || a.sequence - b.sequence)
-  for (const signal of pending) {
-    const effect = signal.effect
-    const authorOnly = effect.type === 'retract' || (effect.type === 'update' && effect.authorOnly)
-    const scoped = rows.filter(row => row.conversationId === signal.conversationId)
-    const canonical = resolvedTargets.get(signal.key)
-    const resolution = resolveMessageReference(scoped, effect.targetId, authorOnly ? 'archive-first' : 'client-id-first')
-    const target = resolvedTargets.has(signal.key)
-      ? canonical && scoped.find(row => !chatArchiveConflict(row, canonical) && sameChatMessage(row, canonical))
-      : resolution?.candidates.find(({ message }) => !authorOnly || chatMessageAuthor(message, { actorJid: signal.from }))?.message
-    if (target) rows[rows.indexOf(target)] = applyArchiveSignalToRow(target, signal, scopeJid)
-  }
   const pageKeys = (row: StoredMessage) => identityKeys(CHAT_SCOPE, row)
   let pageIndex: ReturnType<typeof buildMessageIdentityIndex> | undefined
-  return rows.map((row, i) => {
+  const evidence = rows.map((row, i) => {
     const original = originals[i]
-    const result = deserializeMessage(row)
     let witnesses: StoredMessage[] | null = null
     if (row.threadMetadataDiscarded) {
       // Prove any refusal on the original identities, not on the aliases
@@ -1541,8 +1530,31 @@ async function chatReconcileHistoryMessages(
         }
       }
     }
+    const rejected = !!row.threadMetadataDiscarded && witnesses === null
+    if (rejected) {
+      // The refusal and the aliases that led to it are both unproven. Keep
+      // the original archive row, including any metadata it already carried.
+      rows[i] = original.isRetracted ? scrubRetractedContent(original) : original
+    }
+    return { witnesses, rejected }
+  })
+  pending.sort((a, b) => a.timestamp - b.timestamp || a.sequence - b.sequence)
+  for (const signal of pending) {
+    const effect = signal.effect
+    const authorOnly = effect.type === 'retract' || (effect.type === 'update' && effect.authorOnly)
+    const scoped = rows.filter(row => row.conversationId === signal.conversationId)
+    const canonical = resolvedTargets.get(signal.key)
+    const resolution = resolveMessageReference(scoped, effect.targetId, authorOnly ? 'archive-first' : 'client-id-first')
+    const target = resolvedTargets.has(signal.key)
+      ? canonical && scoped.find(row => !chatArchiveConflict(row, canonical) && sameChatMessage(row, canonical))
+      : resolution?.candidates.find(({ message }) => !authorOnly || chatMessageAuthor(message, { actorJid: signal.from }))?.message
+    if (target) rows[rows.indexOf(target)] = applyArchiveSignalToRow(target, signal, scopeJid)
+  }
+  return rows.map((row, i) => {
+    const result = deserializeMessage(row)
+    const { witnesses, rejected } = evidence[i]
     // Unmarked page rows can still be competing original occurrences.
-    recordChatThreadHistoryEvidence(result, original, witnesses)
+    recordChatThreadHistoryEvidence(result, originals[i], witnesses, rejected)
     return result
   })
 }
@@ -1612,6 +1624,15 @@ async function upsertChatRowByIdentity(
   scopeJid?: string | null
 ): Promise<{ previous: StoredMessage[]; current: StoredMessage }> {
   const incoming = serializeMessage(message)
+  if (rejectedChatThreadProjection(message)) {
+    // Re-running the ordinary identity ladder would select one of the same
+    // unproven candidates even after the projection's aliases were removed.
+    const exact = await store.get(incoming.cacheKey)
+    if (exact && !matchesChatThreadHistoryBoundary(message, exact)) {
+      throw new Error('Cannot store independent chat history row at an occupied canonical key')
+    }
+    return upsertStoredChatRow(store, incoming, exact ? [exact] : [], scopeJid)
+  }
   const matches = await findChatRowsByIdentity(store, incoming)
   return upsertStoredChatRow(store, incoming, matches, scopeJid)
 }
@@ -1862,14 +1883,18 @@ async function commitArchiveSignal(
   }
 }
 
+type ChatSaveTransaction = IDBPTransaction<MessageCacheSchema, [typeof MESSAGES_STORE, typeof ARCHIVE_SIGNALS_STORE], 'readwrite'>
+
 /**
  * Save a chat message to IndexedDB.
  */
 async function chatSaveMessageWithResult(message: Message): Promise<boolean> {
   const scopeJid = getStorageScopeJid()
+  let tx: ChatSaveTransaction | undefined
   try {
     const db = await getDB(scopeJid)
-    const tx = db.transaction([MESSAGES_STORE, ARCHIVE_SIGNALS_STORE], 'readwrite')
+    tx = db.transaction([MESSAGES_STORE, ARCHIVE_SIGNALS_STORE], 'readwrite')
+    void tx.done.catch(() => {})
     const store = tx.objectStore(MESSAGES_STORE)
     const signal = message.ownArchiveId && message.ownArchiveBy === scopeJid
       ? await tx.objectStore(ARCHIVE_SIGNALS_STORE).get(archiveSignalKey(message.conversationId, message.ownArchiveId)) : undefined
@@ -1884,6 +1909,7 @@ async function chatSaveMessageWithResult(message: Message): Promise<boolean> {
     await reconcileChatIndexChanges([change], scopeJid)
     return true
   } catch (error) {
+    try { tx?.abort() } catch { /* The transaction may already have finished. */ }
     if (isIndexedDBAvailable()) {
       console.warn('Failed to save message:', error)
     }
@@ -1903,9 +1929,11 @@ async function chatSaveMessages(messages: Message[]): Promise<boolean> {
   if (messages.length === 0) return true
 
   const scopeJid = getStorageScopeJid()
+  let tx: ChatSaveTransaction | undefined
   try {
     const db = await getDB(scopeJid)
-    const tx = db.transaction([MESSAGES_STORE, ARCHIVE_SIGNALS_STORE], 'readwrite')
+    tx = db.transaction([MESSAGES_STORE, ARCHIVE_SIGNALS_STORE], 'readwrite')
+    void tx.done.catch(() => {})
     const store = tx.objectStore(MESSAGES_STORE)
     const changes = []
     for (const msg of messages) {
@@ -1926,6 +1954,9 @@ async function chatSaveMessages(messages: Message[]): Promise<boolean> {
     await reconcileChatIndexChanges(changes, scopeJid)
     return true
   } catch (error) {
+    // A rejected projection can fail a check after earlier rows were queued.
+    // Abort explicitly: throwing from JS does not roll back IndexedDB writes.
+    try { tx?.abort() } catch { /* The transaction may already have finished. */ }
     if (isIndexedDBAvailable()) {
       console.warn('Failed to save messages:', error)
     }

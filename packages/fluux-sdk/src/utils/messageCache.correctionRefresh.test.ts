@@ -65,7 +65,8 @@ it('does not hand off refusal across disjoint own archive IDs despite a shared l
 
   const snapshot = [held]
   const [projection] = await cache.reconcileHistoryMessages('chat', snapshot, () => [])
-  expect(projection).toMatchObject({ ownArchiveId: 'snapshot-entry', threadMetadataDiscarded: true })
+  expect(projection).toMatchObject(held)
+  expect(projection.threadMetadataDiscarded).toBeUndefined()
   expect(await refreshCachedCorrections(snapshot, () => true)).toBe(snapshot)
 })
 
