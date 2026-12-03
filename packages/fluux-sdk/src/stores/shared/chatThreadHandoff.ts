@@ -1,33 +1,63 @@
 import type { Message } from '../../core/types/chat'
-import { CHAT_SCOPE, identityKeys, sameChatMessage } from '../../utils/messageIdentity'
-import { buildMessageIdentityIndex, findMessagesSharingIdentity } from './messageArrayUtils'
+import { CHAT_SCOPE, identityKeys, sameChatMessage, type IdentityFields } from '../../utils/messageIdentity'
+import { buildMessageIdentityIndex, findMessagesSharingIdentity, nextPositionSharingIdentity } from './messageArrayUtils'
 
-const getKeys = (row: Message) => identityKeys(CHAT_SCOPE, row)
+type ThreadIdentity = Pick<IdentityFields, 'from' | 'id' | 'stanzaId' | 'originId' | 'occupantId'> &
+  Pick<Message, 'conversationId' | 'ownArchiveBy' | 'ownArchiveId'>
+const getKeys = (row: ThreadIdentity) => identityKeys(CHAT_SCOPE, row)
 
-function sameOccurrence(a: Message, b: Message): boolean {
+export function sameChatThreadOccurrence(a: ThreadIdentity, b: ThreadIdentity): boolean {
   return a.conversationId === b.conversationId && a.from === b.from && sameChatMessage(a, b) &&
-    !(a.ownArchiveBy && a.ownArchiveBy === b.ownArchiveBy && a.ownArchiveId && b.ownArchiveId && a.ownArchiveId !== b.ownArchiveId)
+    !(a.ownArchiveId && b.ownArchiveId && (a.ownArchiveId !== b.ownArchiveId ||
+      (a.ownArchiveBy && b.ownArchiveBy && a.ownArchiveBy !== b.ownArchiveBy)))
+}
+
+function snapshotIdentity({ id, from, conversationId, stanzaId, originId, occupantId, ownArchiveId, ownArchiveBy }: ThreadIdentity): ThreadIdentity {
+  return { id, from, conversationId, stanzaId, originId, occupantId, ownArchiveId, ownArchiveBy }
+}
+
+// History reconciliation can borrow an archive alias (or a refusal) while
+// resolving content. Neither the borrowed alias nor an unproven refusal may
+// authorize a handoff. Keep this evidence local, off the message/cache schema.
+const historyEvidence = new WeakMap<Message, { original: ThreadIdentity; witnesses: readonly ThreadIdentity[] | null }>()
+
+/** Null rejects a refusal; an empty witness list means it arrived already marked. */
+export function recordChatThreadHistoryEvidence(row: Message, original: ThreadIdentity, witnesses: readonly ThreadIdentity[] | null): void {
+  historyEvidence.set(row, { original: snapshotIdentity(original), witnesses: witnesses?.map(snapshotIdentity) ?? null })
+}
+
+export function retainChatThreadHistoryEvidence(from: Message, to: Message): void {
+  const evidence = historyEvidence.get(from)
+  if (evidence && from !== to) historyEvidence.set(to, evidence)
 }
 
 /** Keep explicit refusal only, independently of which copy supplies the body or archive ID. */
 export function reconcileChatThreadRefusals<T extends Message>(resident: T[], incoming: readonly T[]): T[] {
   if (resident.length === 0 || !incoming.some(row => row.threadMetadataDiscarded)) return resident
   const residentIndex = buildMessageIdentityIndex(resident, getKeys)
-  const incomingIndex = buildMessageIdentityIndex(incoming, getKeys)
+  const originals = incoming.map(row => historyEvidence.get(row)?.original ?? row)
+  const incomingIndex = buildMessageIdentityIndex(originals, getKeys)
   const refused = new Set<T>()
 
-  for (const donor of incoming) {
-    if (!donor.threadMetadataDiscarded) continue
-    // Use the original identity on both sides: a backfill must not make a
-    // reused client ID look unambiguous after the fact.
-    const matches = findMessagesSharingIdentity<T>(resident, donor, getKeys, residentIndex)
-      .filter(row => sameOccurrence(row, donor))
-    if (matches.length !== 1) continue
-    const held = matches[0]
+  for (const [i, row] of incoming.entries()) {
+    const witnesses = historyEvidence.get(row)?.witnesses
+    if (!row.threadMetadataDiscarded || witnesses === null) continue
+    const donor = originals[i]
+    const keys = getKeys(donor)
+    let held: T | undefined
+    for (let at = nextPositionSharingIdentity(residentIndex, keys, -1); at !== -1;
+      at = nextPositionSharingIdentity(residentIndex, keys, at)) {
+      const candidate = resident[at]
+      if (!sameChatThreadOccurrence(candidate, donor)) continue
+      if (held) { held = undefined; break }
+      held = candidate
+    }
+    if (!held) continue
+    if (witnesses?.some(witness => !sameChatThreadOccurrence(held, witness))) continue
     if (held.threadMetadataDiscarded && held.threadId === undefined && held.threadIsProtected === undefined) continue
     // An ID-less resident may also match a different occurrence in this page.
-    if (findMessagesSharingIdentity(incoming, held, getKeys, incomingIndex)
-      .some(row => sameOccurrence(held, row) && !sameOccurrence(donor, row))) continue
+    if (findMessagesSharingIdentity(originals, held, getKeys, incomingIndex)
+      .some(row => sameChatThreadOccurrence(held, row) && !sameChatThreadOccurrence(donor, row))) continue
     refused.add(held)
   }
 

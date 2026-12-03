@@ -43,7 +43,7 @@ afterEach(() => {
 })
 
 it('hands a durable direct thread refusal to a cache snapshot without handing off content', async () => {
-  const original = message('chat') as StoredMessage
+  const original = { ...(message('chat') as StoredMessage), ownArchiveBy: 'own@example.test', ownArchiveId: 'own-entry' }
   const held = { ...original, threadId: 'topic', threadIsProtected: true, reactions: { '👍': ['viewer'] } }
   const refused = { threadId: undefined, threadIsProtected: undefined, threadMetadataDiscarded: true as const }
   await cache.saveMessages('chat', [{ ...original, ...refused, body: 'stored body' }])
@@ -52,6 +52,21 @@ it('hands a durable direct thread refusal to a cache snapshot without handing of
   expect(refreshed).toEqual([{ ...held, ...refused }])
   expect(refreshed[0].reactions).toBe(held.reactions)
   expect(await refreshCachedCorrections(refreshed, () => true)).toBe(refreshed)
+})
+
+it('does not hand off refusal across disjoint own archive IDs despite a shared legacy stanza ID', async () => {
+  const original = message('chat') as StoredMessage
+  const held: StoredMessage = {
+    ...original, ownArchiveBy: 'own@example.test', ownArchiveId: 'snapshot-entry', threadId: 'topic', threadIsProtected: true,
+  }
+  await cache.saveMessages('chat', [{
+    ...held, ownArchiveId: 'stored-entry', threadId: undefined, threadIsProtected: undefined, threadMetadataDiscarded: true,
+  }])
+
+  const snapshot = [held]
+  const [projection] = await cache.reconcileHistoryMessages('chat', snapshot, () => [])
+  expect(projection).toMatchObject({ ownArchiveId: 'snapshot-entry', threadMetadataDiscarded: true })
+  expect(await refreshCachedCorrections(snapshot, () => true)).toBe(snapshot)
 })
 
 describe.each<Kind>(['chat', 'room'])('%s correction refresh', kind => {

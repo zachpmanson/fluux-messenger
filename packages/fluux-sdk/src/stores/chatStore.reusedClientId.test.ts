@@ -201,15 +201,39 @@ describe('resident direct-thread refusal', () => {
     expect(reconciled[0].threadMetadataDiscarded).toBe(true)
     fetchArchive(reconciled)
     expect(resident()).toEqual([refusal(held)])
+    expect(messageCache.saveMessages).toHaveBeenCalledExactlyOnceWith('chat', [refusal(held)])
   })
 
-  it.each([false, true])('patches a parked MAM duplicate without attaching the page (has archive ID: %s)', hasArchiveId => {
+  it.each([false, true])('patches a loaded non-active window without attaching new page rows (mixed page: %s)', async mixed => {
+    const held = threaded()
+    seed([held], true)
+    chatStore.setState({ activeConversationId: null })
+    const unrelated = { ...second(), id: 'later-client' }
+    const page = await chatStore.getState().reconcileHistoryMessages(mixed ? [first(), unrelated] : [first()])
+    fetchArchive(page)
+    expect(resident()).toEqual([refusal(held)])
+    expect(chatStore.getState().windowAtLiveEdge.get(A)).toBe(false)
+    expect(messageCache.saveMessages).toHaveBeenCalledExactlyOnceWith('chat', mixed ? [page[1], refusal(held)] : [refusal(held)])
+  })
+
+  it('does not allocate a window for an unloaded non-active MAM page', async () => {
+    chatStore.setState({ activeConversationId: null })
+    const page = await chatStore.getState().reconcileHistoryMessages([refusal(first())])
+    fetchArchive(page)
+    expect(chatStore.getState().messages.has(A)).toBe(false)
+    expect(messageCache.saveMessages).toHaveBeenCalledExactlyOnceWith('chat', page)
+  })
+
+  it.each([false, true])('patches a parked MAM duplicate without attaching the page (has archive ID: %s)', async hasArchiveId => {
     const held = { ...threaded(), stanzaId: hasArchiveId ? 's1' : undefined }
     seed([held], true)
     const newer = { ...second(), id: 'later-client' }
-    fetchArchive([{ ...refusal(first()), body: 'archive body' }, newer])
-    expect(resident()).toEqual([{ ...refusal(held), stanzaId: 's1' }])
+    const page = await chatStore.getState().reconcileHistoryMessages([{ ...refusal(first()), body: 'archive body' }, newer])
+    fetchArchive(page)
+    const patched = { ...refusal(held), stanzaId: 's1' }
+    expect(resident()).toEqual([patched])
     expect(chatStore.getState().windowAtLiveEdge.get(A)).toBe(false)
+    expect(messageCache.saveMessages).toHaveBeenCalledExactlyOnceWith('chat', [page[1], patched])
   })
 
   it.each(['cache', 'archive'] as const)('does not transfer %s refusal between conflicting occurrences', async source => {
@@ -225,12 +249,15 @@ describe('resident direct-thread refusal', () => {
     expect(resident()[0]).toBe(held)
   })
 
-  it('does not transfer refusal from an archive-ID-less copy that matches two resident occurrences', () => {
-    const held = threaded()
-    const rows = [held, second()]
+  it.each([false, true])('does not borrow corroboration from a reconciled archive alias (intake marked: %s)', async marked => {
+    const rows = [threaded(), second()]
     seed(rows)
-    fetchArchive([refusal({ ...first(), stanzaId: undefined })])
+    const incoming = { ...first(), stanzaId: undefined }
+    const page = await chatStore.getState().reconcileHistoryMessages([marked ? refusal(incoming) : incoming])
+    expect(page[0]).toMatchObject({ stanzaId: 's1', threadMetadataDiscarded: true })
+    fetchArchive(page)
     expect(resident()).toBe(rows)
+    expect(messageCache.saveMessages).not.toHaveBeenCalled()
   })
 
   it('does not let an archive backfill disambiguate a refusal between competing copies in the same page', () => {

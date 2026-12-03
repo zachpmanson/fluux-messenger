@@ -40,7 +40,7 @@ import {
 import {
   matchesCorrectionTarget, reconcileCachedCorrections, reconcileCorrectionHandoff, refreshCachedCorrections,
 } from './shared/correctionHandoff'
-import { reconcileChatThreadRefusals } from './shared/chatThreadHandoff'
+import { reconcileChatThreadRefusals, retainChatThreadHistoryEvidence } from './shared/chatThreadHandoff'
 import { createArchiveSaveChain } from './shared/archiveSaveChain'
 import * as draftState from './shared/draftState'
 import * as timeline from './shared/messageTimeline'
@@ -418,6 +418,7 @@ function resolvePendingRetractions(
     chatMessageAuthor
   )
   if (remaining.length === pending.length) return { messages }
+  messages.forEach((message, i) => retainChatThreadHistoryEvidence(slice[i], message))
 
   if (options.persist !== false) {
     for (const { message, retractedAt } of resolved) {
@@ -2867,8 +2868,9 @@ export const chatStore = createStore<ChatState>()(
           // the live-edge gate for a parked window.
           // Refusals are not archive-id backfills: carry them even for archived or
           // parked rows, without making a duplicate-only page trim the window.
-          const { merged: trimmed, resident, gated, newMessages, patched, newestEvicted } = timeline.mergeArchive(
-            reconcileChatThreadRefusals(rawExisting, mamMessages),
+          const refused = reconcileChatThreadRefusals(rawExisting, mamMessages)
+          const { merged: trimmed, resident, gated, newMessages, patched, backfilledExisting, newestEvicted } = timeline.mergeArchive(
+            refused,
             mamMessages,
             direction,
             chatTimelineConfig(),
@@ -2886,26 +2888,29 @@ export const chatStore = createStore<ChatState>()(
             existing: rawExisting,
             merged: trimmed,
             newMessages,
-            patched,
+            // Queue each changed resident once, with both patches if its archive
+            // identity was also backfilled. This includes rows not kept after trim.
+            patched: refused === rawExisting ? patched : backfilledExisting.filter((row, i) => row !== rawExisting[i]),
           })
           const newStates = plan.mamStates
           const gapsAfterMerge = plan.gapsAfterMerge
           const coverageAfterMerge = plan.coverageAfterMerge
 
-          // If no new messages (all duplicates), only update MAM state to avoid
-          // unnecessary re-renders. Exception: a duplicate can patch a resident
-          // row — but only for the ACTIVE conversation
-          // (non-active conversations keep no resident array).
           const isActive = state.activeConversationId === conversationId
+          // Cache loading can leave a resident window before activation. Apply
+          // only refusals there; never populate or extend a background window.
+          const backgroundPatch = !isActive && refused !== rawExisting
+            ? withChatMessageWindow(state, conversationId, { messages: refused, mamStates: newStates })
+            : null
           const meta = state.conversationMeta.get(conversationId)
           const currentPreview = backfillChatPreviewIdentity(meta?.lastMessage, mamMessages)
           if (newMessages.length === 0) {
             const draft = draftConversationMaps(state)
             if (currentPreview !== meta?.lastMessage) draft.patchMeta(conversationId, { lastMessage: currentPreview })
-            if (resident === rawExisting || !isActive) {
-              return { ...draft.commit(), mamQueryStates: newStates, conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
-            }
-            return { mamQueryStates: newStates, ...withChatMessageWindow(state, conversationId, { messages: resident, mamStates: newStates }), ...draft.commit(), conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
+            const window = isActive && resident !== rawExisting
+              ? withChatMessageWindow(state, conversationId, { messages: resident, mamStates: newStates })
+              : backgroundPatch
+            return { mamQueryStates: newStates, ...window, ...draft.commit(), conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
           }
 
           // Sidebar preview via the shared policy: the newest previewable message
@@ -2917,10 +2922,8 @@ export const chatStore = createStore<ChatState>()(
           const previewUpdate = !!(meta && conv && lastMessage !== meta.lastMessage)
 
           // NON-ACTIVE conversation (background catch-up): the messages are durable
-          // in IndexedDB and the preview/gap are updated, but we DON'T populate the
-          // resident array. Only the active conversation is kept in RAM, so a
-          // reconnect's forward catch-up can't refill a backgrounded conversation
-          // toward the cap. It rehydrates from cache on open.
+          // in IndexedDB and the preview/gap are updated, but we DON'T populate or
+          // extend the resident array. It rehydrates from cache on open.
           if (!isActive) {
             // Badge hydration (spec §1): a forward merge extends contiguous
             // history past the read pointer, so an unopened conversation may
@@ -2936,9 +2939,9 @@ export const chatStore = createStore<ChatState>()(
             if (previewUpdate) {
               const draft = draftConversationMaps(state)
               draft.patchMeta(conversationId, { lastMessage })
-              return { mamQueryStates: newStates, ...draft.commit(), conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
+              return { mamQueryStates: newStates, ...backgroundPatch, ...draft.commit(), conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
             }
-            return { mamQueryStates: newStates, conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
+            return { mamQueryStates: newStates, ...backgroundPatch, conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
           }
 
           // ACTIVE conversation: populate the resident messages map.

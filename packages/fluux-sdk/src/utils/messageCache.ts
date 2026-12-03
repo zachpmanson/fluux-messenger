@@ -91,7 +91,8 @@ import {
   exactPosition,
   type PointerOrder,
 } from '../stores/shared/readState'
-import { buildMessageIdentityIndex, nextPositionSharingIdentity } from '../stores/shared/messageArrayUtils'
+import { buildMessageIdentityIndex, findMessagesSharingIdentity, nextPositionSharingIdentity } from '../stores/shared/messageArrayUtils'
+import { recordChatThreadHistoryEvidence, sameChatThreadOccurrence } from '../stores/shared/chatThreadHandoff'
 
 const DB_NAME = 'fluux-message-cache'
 // v3: add a SPARSE index on `encryptedPayload` so deferred decryption can list
@@ -1455,7 +1456,9 @@ async function chatReconcileHistoryMessages(
   resident: () => readonly Message[],
   scopeJid: string | null = getStorageScopeJid(),
 ): Promise<Message[]> {
-  let rows = messages.map(serializeMessage)
+  const originals = messages.map(serializeMessage)
+  let rows = [...originals]
+  const cacheMatches = new Map<StoredMessage, StoredMessage[]>()
   const pending: StoredArchiveSignal[] = []
   const resolvedTargets = new Map<string, StoredMessage | null>()
   if (rows.length && isIndexedDBAvailable()) {
@@ -1463,8 +1466,11 @@ async function chatReconcileHistoryMessages(
       const db = await getDB(scopeJid)
       const tx = db.transaction([MESSAGES_STORE, ARCHIVE_SIGNALS_STORE])
       void tx.done.catch(() => {})
-      await reconcileHistoryCacheRows(rows, row => findChatRowsByIdentity(tx.objectStore(MESSAGES_STORE), row),
-        (row, cached) => !chatArchiveConflict(row, cached) && chatMessageAuthor(cached, { actorJid: row.from }))
+      await reconcileHistoryCacheRows(rows, async row => {
+        const matches = await findChatRowsByIdentity(tx.objectStore(MESSAGES_STORE), row)
+        if (matches.length) cacheMatches.set(row, matches)
+        return matches
+      }, (row, cached) => !chatArchiveConflict(row, cached) && chatMessageAuthor(cached, { actorJid: row.from }))
       for (const conversationId of new Set(rows.map(row => row.conversationId))) {
         pending.push(...await tx.objectStore(ARCHIVE_SIGNALS_STORE).index('pendingConversation').getAll([conversationId, 0]))
       }
@@ -1476,7 +1482,8 @@ async function chatReconcileHistoryMessages(
       }
       await tx.done
     } catch {
-      rows = messages.map(serializeMessage)
+      rows = [...originals]
+      cacheMatches.clear()
     }
   }
   const current = resident()
@@ -1507,7 +1514,37 @@ async function chatReconcileHistoryMessages(
       : resolution?.candidates.find(({ message }) => !authorOnly || chatMessageAuthor(message, { actorJid: signal.from }))?.message
     if (target) rows[rows.indexOf(target)] = applyArchiveSignalToRow(target, signal, scopeJid)
   }
-  return rows.map(deserializeMessage)
+  const pageKeys = (row: StoredMessage) => identityKeys(CHAT_SCOPE, row)
+  let pageIndex: ReturnType<typeof buildMessageIdentityIndex> | undefined
+  return rows.map((row, i) => {
+    const original = originals[i]
+    const result = deserializeMessage(row)
+    let witnesses: StoredMessage[] | null = null
+    if (row.threadMetadataDiscarded) {
+      // Prove any refusal on the original identities, not on the aliases
+      // accumulated by the content/reaction reconciliation above.
+      const cached = (cacheMatches.get(original) ?? []).filter(held => sameChatThreadOccurrence(original, held))
+      const held = findMessagesSharingIdentity(current, messages[i], message => identityKeys(CHAT_SCOPE, message), residentIndex)
+        .filter(candidate => sameChatThreadOccurrence(original, candidate))
+      if (cached.length <= 1 && held.length <= 1 &&
+          (!cached.length || !held.length || sameChatThreadOccurrence(cached[0], held[0]))) {
+        if (original.threadMetadataDiscarded) witnesses = []
+        else {
+          const sources = [...cached, ...held.map(serializeMessage)]
+          pageIndex ??= buildMessageIdentityIndex(originals, pageKeys)
+          const ambiguous = sources.some(source => findMessagesSharingIdentity(originals, source, pageKeys, pageIndex)
+            .some(other => sameChatThreadOccurrence(source, other) && !sameChatThreadOccurrence(original, other)))
+          if (!ambiguous && sources.some(source => {
+            const owner = contentOwner(original, source)
+            return reconciledChatThread(owner, owner === original ? source : original).threadMetadataDiscarded
+          })) witnesses = sources
+        }
+      }
+    }
+    // Unmarked page rows can still be competing original occurrences.
+    recordChatThreadHistoryEvidence(result, original, witnesses)
+    return result
+  })
 }
 
 function reconcileRoomRetractionRow(page: StoredRoomMessage, held: StoredRoomMessage): StoredRoomMessage {
