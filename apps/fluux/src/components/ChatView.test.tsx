@@ -93,6 +93,7 @@ vi.mock('@fluux/sdk', async (importOriginal) => ({
   chatStore: { subscribe: () => () => {}, getState: () => ({}) },
   // The list resolves row handles through the SDK's own lookup; keep the real one.
   findMessageRowIndex: (await importOriginal<typeof import('@fluux/sdk')>()).findMessageRowIndex,
+  directThreadHeadId: (await importOriginal<typeof import('@fluux/sdk')>()).directThreadHeadId,
   // Saving a message uses the SDK's own identity and builder; keep the real ones.
   buildSavedMessage: (await importOriginal<typeof import('@fluux/sdk')>()).buildSavedMessage,
   // The header's Saved count reads the real saved store.

@@ -225,13 +225,16 @@ export function useChatActive() {
     async (conversationId: string, messageId: string) => {
       const message = chatStore.getState().getMessage(conversationId, messageId)
       if (!message || !message.deliveryError) return
+      if (message.threadId && (message.threadIsProtected === false || (message.securityContext && !message.threadIsProtected))) {
+        throw new Error('Cannot safely resend this direct thread message')
+      }
 
       // Clear the error before resending
       chatStore.getState().updateMessage(conversationId, messageId, { deliveryError: undefined })
 
       try {
         const args = [conversationId, message.body, messageId, message.attachment, message.references, message.forwarded, !!message.securityContext] as const
-        if (message.threadId && (!message.securityContext || message.threadIsProtected)) {
+        if (message.threadId) {
           await client.messages.resendMessage(...args, message.threadId)
         } else {
           await client.messages.resendMessage(...args)

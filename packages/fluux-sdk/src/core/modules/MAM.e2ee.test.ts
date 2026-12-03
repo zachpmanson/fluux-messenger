@@ -268,6 +268,25 @@ describe('MAM E2EE wiring', () => {
     expect(msg.securityContext!.trust).toBe('untrusted')
   })
 
+  it.each([true, false])('marks only the decrypted DM thread token as protected (inner=%s)', async withThread => {
+    const token = ' Exact & Archive Token '
+    const peerManager = await makeManagerWithDummyPlugin(PEER)
+    const payload = await peerManager.encryptOutbound({ kind: 'direct', peer: ME }, new TextEncoder().encode(
+      serializePayloadEnvelope([xml('body', {}, 'Archive text'), ...(withThread ? [xml('thread', {}, token)] : [])]),
+    ))
+    if (!payload) throw new Error('Test setup: encryptOutbound returned null')
+    const entry = buildMAMResult({ archiveId: 'thread-archive', forwardedMessage: xml('message',
+      { from: `${PEER}/res`, to: ME, type: 'chat', id: 'thread-message' },
+      xml('thread', {}, 'unprotected outer token'),
+      xml('body', {}, 'fallback'),
+      xml(payload.payload.stanzaElement.name, payload.payload.stanzaElement.attrs,
+        ...(payload.payload.stanzaElement.children as (string | Element)[])),
+    ) })
+    const messages = await runQueryWithEntry(harness, PEER, entry)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toMatchObject({ body: 'Archive text', threadId: withThread ? token : 'unprotected outer token', threadIsProtected: withThread })
+  })
+
   it('falls back to the XEP-0373 hint body and marks untrusted when decrypt fails', async () => {
     const spy = vi
       .spyOn(manager, 'decryptArchive')

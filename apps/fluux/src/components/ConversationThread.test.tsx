@@ -15,8 +15,9 @@ import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import { useFocusZones } from '@/hooks/useFocusZones'
-import { RoomThreadSendUnconfirmedError, type Message, type RoomMessage, type Room } from '@fluux/sdk'
+import { DirectThreadWriteUncertainError, RoomThreadSendUnconfirmedError, directThreadHeadId, type ContactIdentity, type Message, type RoomMessage, type Room } from '@fluux/sdk'
 import { createRoomThreadDrafts } from './conversation/roomThreadDrafts'
+import type { ConversationEncryptionState } from '@/hooks/useConversationEncryptionState'
 import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import type { MessageListProps } from './conversation/MessageList'
 import { messageRowId } from './conversation/messageRowIdentity'
@@ -47,6 +48,8 @@ const h = vi.hoisted(() => ({
   emptySet: new Set<string>(),
   emptyMap: new Map<string, number>(),
   blocked: new Set<string>(),
+  contacts: new Map<string, ContactIdentity>(),
+  encryption: { kind: 'disabled' } as ConversationEncryptionState,
   ignored: {} as Record<string, never>,
 }))
 
@@ -58,7 +61,7 @@ vi.mock('@fluux/sdk', async (importOriginal) => {
     ...actual,
     useChatActive: () => h.chat,
     useRoomActive: () => h.room,
-    useContactIdentities: () => new Map(),
+    useContactIdentities: () => h.contacts,
     useReferencedMessage: () => undefined,
     useRoomMessageSnapshots: (_jid: string, messages: unknown) => messages,
     useXMPPContext: () => ({ client: { e2ee: null, messages: h.archiveMessages } }),
@@ -126,7 +129,7 @@ vi.mock('@/hooks', async (importOriginal) => ({
 vi.mock('@/hooks/useRoomJoinWarning', () => ({ useRoomJoinWarning: () => ({ confirmJoin: () => Promise.resolve(true), warningDialog: null }) }))
 vi.mock('@/hooks/useConversationEncryptionState', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/useConversationEncryptionState')>()),
-  useConversationEncryptionState: () => ({ kind: 'disabled' }),
+  useConversationEncryptionState: () => h.encryption,
 }))
 vi.mock('@/hooks/useHasHover', () => ({ useHasHover: () => true, hasHover: () => true }))
 vi.mock('./easter-eggs/EasterEggAnimation', () => ({ EasterEggAnimation: () => <div data-testid="easter-egg-animation" /> }))
@@ -321,6 +324,9 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     h.headerProps = null
     h.serverInfo = null
     h.account = 'me@example.com'
+    h.contacts.clear()
+    h.blocked.clear()
+    h.encryption = { kind: 'disabled' }
     h.focus = vi.fn()
     h.reportViewport = vi.fn()
     kind.activate(firstId, kind.messages())
@@ -517,6 +523,74 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         expect(underlay).not.toHaveAttribute('inert')
         expect(opener).toHaveFocus()
       } finally { window.matchMedia = originalMatchMedia }
+    })
+
+    if (kind.name === 'chat') it('starts a thread without resending its head and restores drafts only to the same account, peer and token', async () => {
+      h.contacts.set(firstId, { jid: firstId, name: 'Alice' } as ContactIdentity)
+      const head = Object.freeze(chatMessage('head-id', { originId: 'sender-id', stanzaId: 'only-my-archive-id' }))
+      const other = chatMessage('other', { threadId: ' other & Token ' })
+      const drafts = createRoomThreadDrafts()
+      const view = render(<ChatView directThreadDrafts={drafts} />)
+      const refresh = () => view.rerender(<ChatView directThreadDrafts={drafts} />)
+      kind.activate(firstId, [head, other]); refresh()
+      callProp('onValueChange', 'ordinary draft')
+      const start = () => fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      const panel = () => within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))
+      const input = () => panel().getByRole('combobox', { name: 'chat.xmppThread.write' })
+      const send = () => fireEvent.click(panel().getByRole('button', { name: 'Send' }))
+      const close = () => fireEvent.click(panel().getByRole('button', { name: 'common.close' }))
+      start()
+      expect(panel().getByText(head.body)).toBeInTheDocument()
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
+      expect(panel().queryByRole('button', { name: /attach/i })).toBeNull()
+      const text = '  /only new text  '
+      fireEvent.change(input(), { target: { value: text } })
+      baseActive.sendMessage.mockRejectedValueOnce(new DirectThreadWriteUncertainError(new Error('write failed')))
+      await act(async () => { send() })
+      expect(baseActive.sendMessage).toHaveBeenCalledExactlyOnceWith(firstId, text, { threadId: directThreadHeadId(head), threadProtection: 'cleartext' })
+      expect(input()).toHaveValue(text)
+      expect(panel().getByRole('alert')).toBeInTheDocument()
+      expect(composerProps().value).toBe('ordinary draft')
+      close()
+
+      fireEvent.click(within(rowOf(other)).getByRole('button', { name: 'chat.xmppThread.open' }))
+      expect(input()).toHaveValue('')
+      fireEvent.change(input(), { target: { value: 'Existing token' } })
+      baseActive.sendMessage.mockResolvedValueOnce('local-write-id')
+      await act(async () => { send() })
+      expect(baseActive.sendMessage).toHaveBeenLastCalledWith(firstId, 'Existing token', { threadId: other.threadId, threadProtection: 'cleartext' })
+      expect(input()).toHaveValue('')
+      close()
+      h.account = 'someone-else@example.com'; refresh()
+      expect(document.querySelector('[data-xmpp-thread-draft-stop]')).toBeNull()
+      h.account = ME
+      kind.activate(secondId, []); refresh()
+      expect(document.querySelector('[data-xmpp-thread-draft-stop]')).toBeNull()
+      kind.activate(firstId, [head, other]); refresh()
+      fireEvent.click(document.querySelector<HTMLButtonElement>('[data-xmpp-thread-draft-stop]')!)
+      expect(input()).toHaveValue(text)
+    })
+
+    if (kind.name === 'chat') it('makes a protected DM thread read-only when encryption is locked, overridden or blocked', () => {
+      h.contacts.set(firstId, { jid: firstId, name: 'Alice' } as ContactIdentity)
+      const threaded = chatMessage('protected', { threadId: 'token', threadIsProtected: true,
+        securityContext: { protocolId: 'openpgp', trust: 'verified' } })
+      h.encryption = { kind: 'keyLocked' }
+      kind.activate(firstId, [threaded])
+      const view = kind.mount()
+      fireEvent.click(within(rowOf(threaded)).getByRole('button', { name: 'chat.xmppThread.open' }))
+      const panel = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))
+      expect(panel.queryByRole('combobox')).toBeNull()
+      h.encryption = { kind: 'plaintextForced' }
+      view.rerender(<ChatView />)
+      expect(panel.queryByRole('combobox')).toBeNull()
+      h.encryption = { kind: 'encrypted', protocolId: 'openpgp', displayName: 'OpenPGP', trust: 'verified' }
+      view.rerender(<ChatView />)
+      expect(panel.getByRole('combobox')).toBeInTheDocument()
+      h.blocked.add(firstId)
+      view.rerender(<ChatView />)
+      expect(panel.queryByRole('combobox')).toBeNull()
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
     })
 
     if (kind.name === 'room') it('does not take focus back after a slow accepted thread send', async () => {

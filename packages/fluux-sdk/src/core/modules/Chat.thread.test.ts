@@ -4,6 +4,7 @@ import { xml } from '@xmpp/client'
 import { MUC } from './MUC'
 import { RoomThreadSendUnconfirmedError } from '../roomThreadPolicy'
 import { Chat } from './Chat'
+import { DirectThreadWriteUncertainError } from '../errors'
 import { MAM } from './MAM'
 import type { ModuleDependencies } from './BaseModule'
 import { createMockPresenceReader, createMockRoom, createMockStores } from '../test-utils'
@@ -218,9 +219,9 @@ describe('public groupchat threads', () => {
     expect(stanza.getChildText('body')).toBe('> Bob wrote:\n> Old text\nOrdinary reply')
   })
 
-  it.each(['bob@example.org', `${roomJid}/Bob`])('does not send a threaded stanza to %s', async recipient => {
+  it('does not send a threaded stanza to a room occupant', async () => {
     const h = harness()
-    await expect(h.chat.sendMessage(recipient, 'New text', { threadId: token })).rejects.toThrow()
+    await expect(h.chat.sendMessage(`${roomJid}/Bob`, 'New text', { threadId: token })).rejects.toThrow()
     expect(h.send).not.toHaveBeenCalled()
   })
 
@@ -228,5 +229,74 @@ describe('public groupchat threads', () => {
     const h = harness(fields)
     await expect(h.chat.sendMessage(roomJid, 'New text', { threadId: token })).rejects.toThrow()
     expect(h.send).not.toHaveBeenCalled()
+  })
+})
+
+describe('direct chat threads', () => {
+  const peer = 'bob@example.org'
+  const options = { threadId: token, threadProtection: 'cleartext' } as const
+
+  it('writes the exact new text and token, optimistic on local write without any echo', async () => {
+    const h = harness()
+    const text = '  Exact text with <&>\nno quote  '
+    const id = await h.chat.sendMessage(peer, text, options)
+    const stanza = parse(h.send.mock.calls[0][0].toString())
+    expect(stanza.attrs).toMatchObject({ to: peer, type: 'chat', id })
+    expect(stanza.getChildText('thread')).toBe(token)
+    expect(stanza.getChildText('body')).toBe(text)
+    for (const child of ['reply', 'fallback', 'replace']) expect(stanza.getChild(child)).toBeUndefined()
+    expect(h.emit).toHaveBeenCalledWith('chat:message', { isLiveArrival: true, message: expect.objectContaining({ id, threadId: token, body: text, conversationId: peer, isOutgoing: true }) })
+  })
+
+  it('keeps an ordinary reply as standalone XEP-0461', async () => {
+    const h = harness()
+    await h.chat.sendMessage(peer, 'New text', { replyTo: { id: 'client-id', fallback: { author: 'Bob', body: 'Old text' } } })
+    const stanza = h.send.mock.calls[0][0]
+    expect(stanza.getChildText('body')).toBe('> Bob wrote:\n> Old text\nNew text')
+    expect(stanza.getChild('reply', NS_REPLY)?.attrs.id).toBe('client-id')
+    expect(stanza.getChild('thread')).toBeUndefined()
+  })
+
+  it('preserves the thread token on an ordinary delivery retry', async () => {
+    const h = harness()
+    await h.chat.resendMessage(peer, 'Thread reply', 'old-id', undefined, undefined, undefined, false, token)
+    expect(h.send.mock.calls[0][0].attrs.id).toBe('old-id')
+    expect(h.send.mock.calls[0][0].getChildText('thread')).toBe(token)
+  })
+
+  it('does not fall back to plaintext on a protected thread without encryption', async () => {
+    const h = harness()
+    await expect(h.chat.sendMessage(peer, 'Private', { ...options, threadProtection: 'encrypted' })).rejects.toThrow()
+    await expect(h.chat.resendMessage(peer, 'Private', 'old-id', undefined, undefined, undefined, true, token)).rejects.toThrow()
+    expect(h.send).not.toHaveBeenCalled()
+  })
+
+  it('rejects drafts for local requests, rooms and full-JID routing', async () => {
+    const h = harness()
+    vi.mocked(h.deps.stores!.roster.hasContact).mockReturnValueOnce(false)
+    await expect(h.chat.sendMessage(peer, 'Request', options)).rejects.toThrow()
+    await expect(h.chat.sendMessage(roomJid, 'Not a DM', options)).rejects.toThrow()
+    await expect(h.chat.sendMessage(`${peer}/resource`, 'Not a bare JID', options)).rejects.toThrow()
+    expect(h.send).not.toHaveBeenCalled()
+  })
+
+  it('rechecks the contact block at the write boundary', async () => {
+    const h = harness()
+    h.send.mockImplementation(async (_stanza, beforeWrite) => {
+      vi.mocked(h.deps.stores!.blocking.isBlocked).mockReturnValue(true)
+      beforeWrite?.()
+    })
+    await expect(h.chat.sendMessage(peer, 'Do not write', options)).rejects.toThrow('unblocked roster contact')
+    expect(h.emit).not.toHaveBeenCalledWith('chat:message', expect.anything())
+  })
+
+  it('reports a rejected started write as uncertain without generating an optimistic row', async () => {
+    const h = harness()
+    h.send.mockImplementation(async (_stanza, beforeWrite) => {
+      beforeWrite?.()
+      throw new Error('Lost the connection')
+    })
+    await expect(h.chat.sendMessage(peer, 'Keep draft', options)).rejects.toBeInstanceOf(DirectThreadWriteUncertainError)
+    expect(h.emit).not.toHaveBeenCalledWith('chat:message', expect.anything())
   })
 })

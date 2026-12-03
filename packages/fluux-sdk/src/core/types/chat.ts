@@ -163,8 +163,8 @@ export interface Message extends Omit<BaseMessage, 'type'> {
   type: 'chat'
   /** Bare JID of the conversation partner */
   conversationId: string
-  /** This thread token arrived inside the encrypted payload, not on its outer stanza. */
-  threadIsProtected?: true
+  /** True for a token from an encrypted payload; false marks an unsupported outer token on an encrypted stanza. */
+  threadIsProtected?: boolean
 }
 
 /**

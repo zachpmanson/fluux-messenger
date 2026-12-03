@@ -1063,11 +1063,11 @@ export class Chat extends BaseModule {
       }
     }
     const directThread = type === 'chat' && threadId !== undefined
-    const assertDirectThread = directThread ? this.directThreadSendGuard(to) : undefined
+    const directGuard = directThread ? this.directThreadSendGuard(to) : undefined
     if (directThread && (!threadId || !body.trim() || attachment || replyTo || options?.forwarded || options?.references?.length)) {
       throw new Error('Direct thread messages must contain only new text')
     }
-    assertDirectThread?.()
+    directGuard?.assertWritable()
     const id = generateUUID()
     const recipient = type === 'chat' ? getBareJid(to) : to
 
@@ -1199,9 +1199,11 @@ export class Chat extends BaseModule {
 
     const message = xml('message', { to: recipient, type, id }, ...children)
     if (type === 'groupchat' && threadId !== undefined) return this.sendRoomThread(message, recipient, threadId, id)
-    if (assertDirectThread) {
+    if (directGuard) {
       this.assertDirectThreadProtection(recipient, threadProtection, outgoingSecurityContext)
-      await this.writeDirectThread(message, assertDirectThread)
+      await this.writeDirectThread(message, directGuard.assertWritable)
+      // A completed write still belongs to the sending account, even if the UI has since switched accounts.
+      if (!directGuard.isCurrent()) return id
     } else {
       await this.deps.sendStanza(message)
     }
@@ -1235,17 +1237,19 @@ export class Chat extends BaseModule {
   }
 
 
-  private directThreadSendGuard(peer: string): () => void {
+  private directThreadSendGuard(peer: string) {
     const scope = captureStorageScope()
     const account = this.deps.getCurrentJid()
     const stores = this.deps.stores
-    return () => {
-      scope.assertCurrent()
-      if (!account || account !== this.deps.getCurrentJid() || stores !== this.deps.stores ||
-          peer !== getBareJid(peer) || this.isKnownRoomAddress(peer) ||
-          !stores?.roster.hasContact(peer) || stores.blocking.isBlocked(peer)) {
-        throw new Error('Direct thread messages require an unblocked roster contact')
-      }
+    const isCurrent = () => scope.isCurrent() && !!account && account === this.deps.getCurrentJid() && stores === this.deps.stores
+    return {
+      isCurrent,
+      assertWritable: () => {
+        if (!isCurrent() || peer !== getBareJid(peer) || this.isKnownRoomAddress(peer) ||
+            !stores?.roster.hasContact(peer) || stores.blocking.isBlocked(peer)) {
+          throw new Error('Direct thread messages require an unblocked roster contact')
+        }
+      },
     }
   }
 
@@ -1312,8 +1316,8 @@ export class Chat extends BaseModule {
     wasEncrypted?: boolean,
     threadId?: string,
   ): Promise<void> {
-    const assertDirectThread = threadId ? this.directThreadSendGuard(to) : undefined
-    assertDirectThread?.()
+    const directGuard = threadId ? this.directThreadSendGuard(to) : undefined
+    directGuard?.assertWritable()
     const recipient = getBareJid(to)
 
     let fullBody = body
@@ -1402,9 +1406,9 @@ export class Chat extends BaseModule {
     }
 
     const message = xml('message', { to: recipient, type: 'chat', id: messageId }, ...children)
-    if (assertDirectThread) {
+    if (directGuard) {
       this.assertDirectThreadProtection(recipient, wasEncrypted ? 'encrypted' : 'cleartext', resendSecurityContext)
-      await this.writeDirectThread(message, assertDirectThread)
+      await this.writeDirectThread(message, directGuard.assertWritable)
     } else {
       await this.deps.sendStanza(message)
     }

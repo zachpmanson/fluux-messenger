@@ -567,10 +567,13 @@ export function parseThreadId(messageEl: Element): string | undefined {
 export function directThreadMetadata(stanza: Element): Pick<Message, 'threadId' | 'threadIsProtected'> {
   const protectedId = readProtectedThreadId(stanza)
   if (protectedId) return { threadId: protectedId, threadIsProtected: true }
-  if (readStashedSecurityContext(stanza) || readStashedEncryptedPayload(stanza) ||
-      readStashedUnsupportedEncryption(stanza) || stanzaHasEMEHint(stanza)) return {}
   const threadId = parseThreadId(stanza)
-  return threadId ? { threadId } : {}
+  if (!threadId) return {}
+  // A legacy outer token on an encrypted message does not become an untagged
+  // head, either. Mark it unsupported rather than forming a new thread for it.
+  const hasEncryption = readStashedSecurityContext(stanza) || readStashedEncryptedPayload(stanza) ||
+    readStashedUnsupportedEncryption(stanza) || stanzaHasEMEHint(stanza)
+  return hasEncryption ? { threadId, threadIsProtected: false } : { threadId }
 }
 
 /**

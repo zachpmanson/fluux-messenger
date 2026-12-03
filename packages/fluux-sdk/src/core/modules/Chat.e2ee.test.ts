@@ -198,6 +198,45 @@ describe('Chat E2EE wiring', () => {
     chat = new Chat(built.deps, new MAM(built.deps))
   })
 
+  describe('protected direct threads', () => {
+    const peer = 'bob@example.com'
+    const token = ' Exact & <Token> '
+    const options = { threadId: token, threadProtection: 'encrypted' } as const
+
+    it('protects the exact token and prefers it over an injected outer token on receive', async () => {
+      const tx = makeDeps({ jid: 'me@example.com', manager, captureStanza: el => captured.push(el) })
+      tx.deps.stores = createMockStores()
+      const sender = new Chat(tx.deps, new MAM(tx.deps))
+      const text = '  Only the new text  '
+      await sender.sendMessage(peer, text, options)
+      const sent = captured[0]
+      const encrypted = sent.getChild('plain', 'urn:fluux:e2ee-dummy:0')!
+      expect(sent.getChild('thread')).toBeUndefined()
+      expect(sent.toString()).not.toContain('Exact')
+      expect(sent.toString()).not.toContain(text)
+      expect(tx.sdkEmitted).toContainEqual(expect.objectContaining({ event: 'chat:message', payload: expect.objectContaining({ message: expect.objectContaining({ threadId: token, threadIsProtected: true }) }) }))
+
+      const rx = makeDeps({ jid: peer, manager: await makeManagerWithDummyPlugin(peer), captureStanza: () => {} })
+      const receiver = new Chat(rx.deps, new MAM(rx.deps))
+      receiver.handle(xml('message', { ...sent.attrs, from: 'me@example.com/phone', to: peer },
+        encrypted, xml('body', {}, 'fallback'), xml('thread', {}, 'injected token')))
+      await receiver.whenLiveDecryptsSettled()
+      expect(rx.sdkEmitted).toContainEqual(expect.objectContaining({ event: 'chat:message', payload: expect.objectContaining({ message: expect.objectContaining({ body: text, threadId: token, threadIsProtected: true }) }) }))
+    })
+
+    it.each(['key-locked', 'peer-key-missing'] as const)('preserves the no-plaintext policy on %s', async code => {
+      const built = makeDeps({ jid: 'me@example.com', manager, captureStanza: el => captured.push(el) })
+      built.deps.stores = createMockStores()
+      const sender = new Chat(built.deps, new MAM(built.deps))
+      const error = new E2EEPluginError('permanent', code, 'Encryption unavailable')
+      vi.spyOn(manager, 'encryptOutbound').mockRejectedValueOnce(error)
+      await expect(sender.sendMessage(peer, 'Private', options)).rejects.toBe(error)
+      manager.setForcedPlaintext({ kind: 'direct', peer }, true)
+      await expect(sender.sendMessage(peer, 'Private', options)).rejects.toBeInstanceOf(E2EEEncryptionRequiredError)
+      expect(captured).toHaveLength(0)
+    })
+  })
+
   describe('outbound encryption', () => {
     it('replaces <body> with fallback and appends the plugin element, EME, and store hint', async () => {
       await chat.sendMessage('bob@example.com', 'Hello, Bob!')

@@ -134,7 +134,9 @@ export function ConversationThread({
     else focusConversationActions(root)
   }, [id])
 
-  const listId = selection && JSON.stringify(['xmpp-thread', selection.type, account && threadDraftKey(account, selection), selection.conversationId, selection.threadId])
+  const listId = selection && JSON.stringify(['xmpp-thread', account, selection.type, selection.conversationId, selection.threadId,
+    ...(selection.type === 'chat' ? [selection.protection] : []),
+  ])
   const panel = selection && listId && renderXmppList ? (
     <XmppThreadPanel key={listId} selection={selection} onClose={closeXmppThread}
       onOpenMembers={roomAccessory?.openMembers}
@@ -191,7 +193,7 @@ export function ConversationThread({
         {id && <ReactionMentions conversationId={id} onSee={thread.onSeeReaction} />}
         {id && <EasterEggMentions conversationId={id} onReplay={thread.onReplayEasterEgg} />}
         {draftScope && account && (
-          <ThreadDraftOpeners account={account} jid={draftScope.jid} drafts={draftScope.drafts} open={openXmppThread} />
+          <ThreadDraftOpeners type={xmppRoom ? 'groupchat' : 'chat'} account={account} jid={draftScope.jid} drafts={draftScope.drafts} open={openXmppThread} />
         )}
         {composer}
         </>}

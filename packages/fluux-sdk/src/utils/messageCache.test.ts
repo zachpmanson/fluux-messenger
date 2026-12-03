@@ -102,11 +102,15 @@ describe('messageCache', () => {
   it('loads explicit threads from new standalone DM and public room cache rows, but not whispers', async () => {
     const address = 'team@conference.example.com'
     await messageCache.saveMessage('chat', createMockMessage(address, { threadId: 'Dm' }))
+    await messageCache.saveMessage('chat', createMockMessage(address, { id: 'protected', threadId: ' Protected & Dm ',
+      threadIsProtected: true, securityContext: { protocolId: 'openpgp', trust: 'verified' } }))
     await messageCache.saveMessages('room', [
       createMockRoomMessage(address, { id: 'public', threadId: 'Room' }),
       createMockRoomMessage(address, { id: 'private', isPrivate: true, threadId: 'Room' }),
     ])
-    expect((await messageCache.getMessages('chat', address))[0]?.threadId).toBe('Dm')
+    const chats = await messageCache.getMessages('chat', address)
+    expect(chats.find(row => row.threadId === 'Dm')).toBeDefined()
+    expect(chats.find(row => row.id === 'protected')).toMatchObject({ threadId: ' Protected & Dm ', threadIsProtected: true })
     const rows = await messageCache.getMessages('room', address)
     expect(rows.find(row => row.id === 'public')?.threadId).toBe('Room')
     expect(rows.find(row => row.id === 'private')).toMatchObject({ isPrivate: true, threadId: undefined })

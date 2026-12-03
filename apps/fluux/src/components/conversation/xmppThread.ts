@@ -7,7 +7,7 @@ export type ThreadSelection = { conversationId: string; threadId: string } & (
 )
 
 function directProtection(message: Message): ThreadProtection | undefined {
-  if (message.unsupportedEncryption || message.contentAvailability?.state === 'waiting' ||
+  if (message.threadIsProtected === false || message.unsupportedEncryption || message.contentAvailability?.state === 'waiting' ||
       message.contentAvailability?.state === 'failed' || message.contentAvailability?.state === 'verification') return undefined
   if (!message.securityContext) return message.encryptedPayload || message.threadIsProtected ? undefined : 'cleartext'
   const { trust, authenticatedDevice, failureReason } = message.securityContext

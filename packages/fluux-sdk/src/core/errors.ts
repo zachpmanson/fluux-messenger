@@ -230,7 +230,7 @@ export class HatCommandError extends Error {
 
 /** A direct thread write started, but failed before the transport could confirm the write. */
 export class DirectThreadWriteUncertainError extends Error {
-  readonly cause: unknown
+  override readonly cause: unknown
 
   constructor(cause: unknown) {
     super('Could not confirm the direct thread write')

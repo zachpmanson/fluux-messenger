@@ -44,7 +44,8 @@ export function XmppThreadIndicator({ selection, keyboardSelected }: { selection
 }
 
 /** Keep drafts reachable even when neither the head nor its replies are loaded. */
-export function ThreadDraftOpeners({ account, jid, drafts, open }: {
+export function ThreadDraftOpeners({ type, account, jid, drafts, open }: {
+  type: ThreadSelection['type']
   account: string
   jid: string
   drafts: RoomThreadDrafts
@@ -55,7 +56,7 @@ export function ThreadDraftOpeners({ account, jid, drafts, open }: {
   const selections: [string, ThreadSelection][] = []
   for (const key of entries.keys()) {
     const [owner, conversationId, threadId, protection] = JSON.parse(key) as [string, string, string, ThreadProtection?]
-    if (owner === account && conversationId === jid) {
+    if (owner === account && conversationId === jid && (protection ? 'chat' : 'groupchat') === type) {
       selections.push([key, protection ? { type: 'chat', conversationId, threadId, protection } : { type: 'groupchat', conversationId, threadId }])
     }
   }
@@ -156,6 +157,9 @@ function ThreadComposer({ draftKey, drafts, restoreOnly, send, direct }: Compose
   const input = useRef<ComposerInputElement>(null)
   const sending = status === 'pending'
   if (restoreOnly && !text) return null
+  if (direct && !send && !text) {
+    return <p className="px-4 py-2 text-xs text-fluux-muted" role="status">{t('chat.xmppThread.unavailable')}</p>
+  }
   return (
     <div data-xmpp-thread-composer>
       <div className="px-4 py-1 text-xs">
