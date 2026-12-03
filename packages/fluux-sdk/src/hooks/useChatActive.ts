@@ -261,7 +261,7 @@ export function useChatActive() {
         // Cache handoff can copy the resident row. Restore only the same
         // occurrence, not a replacement or a newer retry/delivery result.
         const current = chatStore.getState()
-        const row = current.getMessage(conversationId, ref)
+        const row = current.getMessage(conversationId, { id: ref.id, stanzaId: ref.stanzaId, originId: ref.originId })
         if (pendingRetryRestores.has(isRetryOccurrence) && row && isRetryOccurrence(row) && !row.deliveryError && !row.isRetracted) {
           current.updateMessage(conversationId, row, { deliveryError: message.deliveryError })
         }
