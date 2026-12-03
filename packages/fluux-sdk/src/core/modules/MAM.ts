@@ -103,7 +103,7 @@ import type {
   HistoryPagingSearchOptions,
   ArchivingPreferences,
 } from '../types'
-import { parseMessageContent, parseForwardedCopy, parseOgpFastening, applyRetraction, applyCorrection, parseStanzaId, parseArchiveStanzaId, parseOriginId, hasRenderableContent, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, isMessageSignal } from './messagingUtils'
+import { directThreadMetadata, parseMessageContent, parseForwardedCopy, parseOgpFastening, applyRetraction, applyCorrection, parseStanzaId, parseArchiveStanzaId, parseOriginId, hasRenderableContent, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, isMessageSignal } from './messagingUtils'
 import { getDomain } from '../jid'
 import { logInfo, logError as logErr } from '../logger'
 import {
@@ -117,6 +117,7 @@ import {
   recordUnclaimedEME,
   restoreArchiveSignalContext,
   stanzaHasEMEHint,
+  stanzaHasEncryptionEnvelope,
   stanzaHasE2EEClaim,
 } from '../e2ee/stanzaDecrypt'
 import type { MessageSecurityContext } from '../types'
@@ -3162,7 +3163,8 @@ export class MAM extends BaseModule {
     const chat = messageEl.attrs.type !== 'groupchat' ? this.deps.stores?.chat : undefined
     const from = getBareJid(messageEl.attrs.from ?? '')
     const manager = this.deps.getE2EEManager?.()
-    const encrypted = stanzaHasEMEHint(messageEl) || (!!manager && stanzaHasE2EEClaim(messageEl, manager))
+    const encrypted = (entityKind === 'chat' ? stanzaHasEncryptionEnvelope(messageEl) : stanzaHasEMEHint(messageEl)) ||
+      (!!manager && stanzaHasE2EEClaim(messageEl, manager))
     if (entityKind === 'room' && messageEl.attrs.type === 'groupchat' && from === peer &&
         (encrypted || hasKnownRoomEncryptionEnvelope(messageEl))) {
       this.observeRoomEncryption(peer)
@@ -3198,7 +3200,7 @@ export class MAM extends BaseModule {
     }
     if (!manager) {
       // No E2EE manager yet (archive replayed before E2EE init). Mirror the
-      // live path's no-manager handling: stash an EME-tagged payload for
+      // live path's no-manager handling: stash a recognized envelope for
       // deferred retry so it self-heals (decrypts, or is tagged unsupported)
       // once a manager + plugin come online.
       recordUnclaimedEME(messageEl, false, { peer, source: 'archive', entityKind })
@@ -3366,7 +3368,7 @@ export class MAM extends BaseModule {
       isOutgoing,
       isDelayed: true,
       ...(parsed.noStyling && { noStyling: parsed.noStyling }),
-      ...(parsed.threadId && { threadId: parsed.threadId }),
+      ...directThreadMetadata(messageEl),
       ...(parsed.replyTo && { replyTo: parsed.replyTo }),
       ...(parsed.attachment && { attachment: parsed.attachment }),
       ...(securityContext && { securityContext }),

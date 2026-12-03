@@ -704,12 +704,13 @@ export type { XMPPStanzaError, XMPPErrorType } from './utils/xmppError'
 // for side effects (core/mdsSideEffects) via a relative import.
 
 // Transport error classification and humanization
+export { directThreadHeadId } from './utils/directThread'
 export { canSendRoomThread, RoomThreadSendUnconfirmedError } from './core/roomThreadPolicy'
 export { classifyConnectionError, extractTransportErrorClass, humanizeTransportError } from './core/modules/transportErrors'
 export type { ConnectionErrorKind } from './core/modules/transportErrors'
 
 // The failures a caller distinguishes by type rather than by message.
-export { FastTokenLogoutError, ConnectionCancelledError, RoomJoinError, WhisperCounterpartGoneError, HatCommandError, RequestTimeoutError } from './core/errors'
+export { FastTokenLogoutError, ConnectionCancelledError, RoomJoinError, WhisperCounterpartGoneError, DirectThreadWriteUncertainError, HatCommandError, RequestTimeoutError } from './core/errors'
 // The reason a join failed, stated in the application's terms. Exported with
 // its resolver so a consumer can classify a condition it obtained elsewhere.
 export { roomJoinReasonFor } from './core/errors'

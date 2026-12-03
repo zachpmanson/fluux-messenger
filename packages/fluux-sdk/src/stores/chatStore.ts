@@ -40,6 +40,9 @@ import {
 import {
   matchesCorrectionTarget, reconcileCachedCorrections, reconcileCorrectionHandoff, refreshCachedCorrections,
 } from './shared/correctionHandoff'
+import {
+  matchesChatThreadHistoryBoundary, reconcileChatThreadRefusals, rejectedChatThreadProjection, retainChatThreadHistoryEvidence,
+} from './shared/chatThreadHandoff'
 import { createArchiveSaveChain } from './shared/archiveSaveChain'
 import * as draftState from './shared/draftState'
 import * as timeline from './shared/messageTimeline'
@@ -275,7 +278,8 @@ function deliveryAlreadySettled(row: DeliveryFacts): boolean {
 
 function reconcileCachedChatRows(resident: Message[], cached: Message[]): Message[] {
   const config = chatTimelineConfig()
-  const { messages } = backfillArchiveIds(resident, cached, config.getKeys, config.sameMessage, config.getMergeCandidates)
+  const held = reconcileChatThreadRefusals(resident, cached)
+  const { messages } = backfillArchiveIds(held, cached, config.getKeys, config.sameMessage, config.getMergeCandidates)
   return reconcileCachedCorrections(messages, cached, getStorageScopeJid())
 }
 
@@ -368,8 +372,14 @@ const chatCacheLoaderAdapter: CacheLoaderAdapter<Message, ChatState> = {
   residentOf: (state, id) => state.messages.get(id) || EMPTY_MESSAGE_ARRAY,
   timelineConfig: chatTimelineConfig,
   reconcileAround: reconcileCachedChatRows,
-  reconcilePage: (resident, cached) => reconcileCachedCorrections(resident, cached, getStorageScopeJid()),
+  reconcilePage: (resident, cached) => reconcileCachedCorrections(
+    reconcileChatThreadRefusals(resident, cached), cached, getStorageScopeJid(),
+  ),
   mergeLatest: mergeCachedChatMessages,
+  reconcileParkedLatest: (state, id, cached) => {
+    const held = state.messages.get(id)
+    return held ? withChatMessageWindow(state, id, { messages: reconcileChatThreadRefusals(held, cached) }) : null
+  },
   mergeAround: mergeCachedChatAround,
   commit: (state, id, merged, edge) => {
     const update = commitCachedChatMessages(state, id, merged)
@@ -410,6 +420,7 @@ function resolvePendingRetractions(
     chatMessageAuthor
   )
   if (remaining.length === pending.length) return { messages }
+  messages.forEach((message, i) => retainChatThreadHistoryEvidence(slice[i], message))
 
   if (options.persist !== false) {
     for (const { message, retractedAt } of resolved) {
@@ -2857,15 +2868,33 @@ export const chatStore = createStore<ChatState>()(
           // direction-aware merge (backward = optimized prepend + keep-oldest,
           // forward = full sort + keep-newest), dedupe, eviction reporting, and
           // the live-edge gate for a parked window.
-          const { merged: trimmed, resident, gated, newMessages, patched, newestEvicted } = timeline.mergeArchive(
-            rawExisting,
+          // Refusals are not archive-id backfills: carry them even for archived or
+          // parked rows, without making a duplicate-only page trim the window.
+          const refused = reconcileChatThreadRefusals(rawExisting, mamMessages)
+          const config = chatTimelineConfig()
+          const { merged: trimmed, resident, gated, newMessages, patched, backfilledExisting, newestEvicted } = timeline.mergeArchive(
+            refused,
             mamMessages,
             direction,
-            chatTimelineConfig(),
+            {
+              ...config,
+              // Do not backfill a weakly matching resident or let it suppress this page row's write.
+              sameMessage: (a, b) => sameChatMessage(a, b) &&
+                matchesChatThreadHistoryBoundary(a, b) && matchesChatThreadHistoryBoundary(b, a),
+            },
             isFetchLatest,
             state.windowAtLiveEdge.get(conversationId) !== false
           )
           mergedForMarker = trimmed
+
+          const residentPatches = refused === rawExisting ? patched : backfilledExisting.filter((row, i) => row !== rawExisting[i])
+          // Even an exact resident duplicate doesn't prove the on-disk key is safe.
+          // Submit it to the guarded cache write before any resident patch to that key.
+          const guardedRows = mamMessages.filter(rejectedChatThreadProjection)
+          const newRows = guardedRows.length ? new Set(newMessages) : undefined
+          const rowsToSave = newRows
+            ? [...guardedRows.filter(row => !newRows.has(row)), ...residentPatches]
+            : residentPatches
 
           // The MAM query state, the persisted gap and coverage sync, and this page's own durable
           // write — see createArchiveMerge for the crash-window protocol they follow.
@@ -2876,26 +2905,28 @@ export const chatStore = createStore<ChatState>()(
             existing: rawExisting,
             merged: trimmed,
             newMessages,
-            patched,
+            // Queue changed residents once (even if trimmed), plus guarded duplicates.
+            patched: rowsToSave,
           })
           const newStates = plan.mamStates
           const gapsAfterMerge = plan.gapsAfterMerge
           const coverageAfterMerge = plan.coverageAfterMerge
 
-          // If no new messages (all duplicates), only update MAM state to avoid
-          // unnecessary re-renders. Exception: a stanzaId backfill onto existing
-          // RAM messages must persist — but only for the ACTIVE conversation
-          // (non-active conversations keep no resident array).
           const isActive = state.activeConversationId === conversationId
+          // Cache loading can leave a resident window before activation. Apply
+          // only refusals there; never populate or extend a background window.
+          const backgroundPatch = !isActive && refused !== rawExisting
+            ? withChatMessageWindow(state, conversationId, { messages: refused, mamStates: newStates })
+            : null
           const meta = state.conversationMeta.get(conversationId)
           const currentPreview = backfillChatPreviewIdentity(meta?.lastMessage, mamMessages)
           if (newMessages.length === 0) {
             const draft = draftConversationMaps(state)
             if (currentPreview !== meta?.lastMessage) draft.patchMeta(conversationId, { lastMessage: currentPreview })
-            if (patched.length === 0 || !isActive) {
-              return { ...draft.commit(), mamQueryStates: newStates, conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
-            }
-            return { mamQueryStates: newStates, ...withChatMessageWindow(state, conversationId, { messages: resident, mamStates: newStates }), ...draft.commit(), conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
+            const window = isActive && resident !== rawExisting
+              ? withChatMessageWindow(state, conversationId, { messages: resident, mamStates: newStates })
+              : backgroundPatch
+            return { mamQueryStates: newStates, ...window, ...draft.commit(), conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
           }
 
           // Sidebar preview via the shared policy: the newest previewable message
@@ -2907,10 +2938,8 @@ export const chatStore = createStore<ChatState>()(
           const previewUpdate = !!(meta && conv && lastMessage !== meta.lastMessage)
 
           // NON-ACTIVE conversation (background catch-up): the messages are durable
-          // in IndexedDB and the preview/gap are updated, but we DON'T populate the
-          // resident array. Only the active conversation is kept in RAM, so a
-          // reconnect's forward catch-up can't refill a backgrounded conversation
-          // toward the cap. It rehydrates from cache on open.
+          // in IndexedDB and the preview/gap are updated, but we DON'T populate or
+          // extend the resident array. It rehydrates from cache on open.
           if (!isActive) {
             // Badge hydration (spec §1): a forward merge extends contiguous
             // history past the read pointer, so an unopened conversation may
@@ -2926,9 +2955,9 @@ export const chatStore = createStore<ChatState>()(
             if (previewUpdate) {
               const draft = draftConversationMaps(state)
               draft.patchMeta(conversationId, { lastMessage })
-              return { mamQueryStates: newStates, ...draft.commit(), conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
+              return { mamQueryStates: newStates, ...backgroundPatch, ...draft.commit(), conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
             }
-            return { mamQueryStates: newStates, conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
+            return { mamQueryStates: newStates, ...backgroundPatch, conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
           }
 
           // ACTIVE conversation: populate the resident messages map.

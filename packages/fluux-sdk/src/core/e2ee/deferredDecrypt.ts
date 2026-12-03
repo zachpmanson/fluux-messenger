@@ -22,7 +22,7 @@ import { badgeMessageKey } from '../../diagnostics/badgeIdentity'
 import { xml, Element } from '@xmpp/client'
 import * as ltx from 'ltx'
 import type { E2EEManager } from '.'
-import { decryptStanzaInPlace, COULD_NOT_DECRYPT_BODY, MESSAGE_REJECTED_BODY } from './stanzaDecrypt'
+import { decryptStanzaInPlace, COULD_NOT_DECRYPT_BODY, MESSAGE_REJECTED_BODY, readProtectedThreadId } from './stanzaDecrypt'
 import { parseMessageContent, parseForwardedCopy, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, applyCorrection, parseOgpFastening, isMessageSignal } from '../modules/messagingUtils'
 import { getBareJid, getDomain } from '../jid'
 import { logDebug, logInfo, logWarn } from '../logger'
@@ -55,7 +55,7 @@ type RetryModification = ArchiveSignal['effect']
  *   leave `encryptedPayload`.
  */
 type RetryOutcome =
-  | { kind: 'decrypted'; authoredAt?: Date; body: string; references?: MessageReference[]; forwarded?: ForwardedCopy; securityContext?: MessageSecurityContext; attachment?: FileAttachment; unverified?: true }
+  | { kind: 'decrypted'; authoredAt?: Date; body: string; references?: MessageReference[]; forwarded?: ForwardedCopy; securityContext?: MessageSecurityContext; attachment?: FileAttachment; threadId?: string; replyTo?: Message['replyTo']; unverified?: true }
   | { kind: 'modification'; modification: RetryModification; stanza: string; securityContext?: MessageSecurityContext; authoredAt?: Date }
   | { kind: 'unsupported'; info: { namespace: string; name: string } }
   | { kind: 'rejected'; securityContext?: MessageSecurityContext }
@@ -164,6 +164,8 @@ function recoveredUpdates(
     ...((outcome.forwarded || !message.isEdited) && { forwarded: outcome.forwarded }),
     ...(outcome.securityContext && { securityContext: outcome.securityContext }),
     ...(outcome.attachment && { attachment: outcome.attachment }),
+    ...(!message.isEdited && outcome.threadId && { threadId: outcome.threadId, threadIsProtected: true as const }),
+    ...(!message.isEdited && outcome.replyTo && { replyTo: outcome.replyTo }),
     ...(message.isEdited && {
       isEdited: true,
       correctionRevision: message.correctionRevision,
@@ -795,6 +797,7 @@ export class DeferredDecryptEngine {
         kind: 'decrypted',
         ...(parsed.timestampSource === 'authored' && { authoredAt: parsed.timestamp }),
         body: processedBody,
+        ...(messageContext === 'chat' && { threadId: readProtectedThreadId(stanza), replyTo: parsed.replyTo }),
         references: parsed.references,
         ...(parsed.forwarded && { forwarded: parsed.forwarded }),
         ...(securityContext && { securityContext }),

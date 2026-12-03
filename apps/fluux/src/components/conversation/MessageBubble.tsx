@@ -54,7 +54,7 @@ import { roomMessageLinkFor } from '@/utils/roomMessageLink'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useSavedMessageAction } from './useSavedMessageAction'
 import { OpenXmppThreadContext, XmppThreadIndicator } from './XmppThreadPanel'
-import { explicitThreadSelection, roomThreadHeadId, type ThreadMessage, type ThreadSelection } from './xmppThread'
+import { directThreadHead, directThreadKey, explicitThreadSelection, roomThreadHeadId, type ThreadMessage, type ThreadSelection } from './xmppThread'
 
 type ReplyQuoteCardStyle = CSSProperties & {
   '--fluux-quote-frame-color': string
@@ -433,12 +433,18 @@ export const MessageBubble = memo(function MessageBubble({
   const threadContext = threadPreview ? null : openThreadContext
   const threadRoom = threadContext?.room
   const headId = threadRoom && roomThreadHeadId(message as ThreadMessage, threadRoom.jid)
-  const headThread: ThreadSelection | undefined = threadRoom && headId && threadRoom.heads.get(headId)
+  const roomHead: ThreadSelection | undefined = threadRoom && headId && threadRoom.heads.get(headId)
     ? { type: 'groupchat', conversationId: threadRoom.jid, threadId: headId } : undefined
+  const direct = threadContext?.direct
+  const dmHead = direct && directThreadHead(message as ThreadMessage, direct.jid)
+  const dmKey = dmHead && directThreadKey(dmHead)
+  const uniqueDmHead = dmKey && direct?.heads.get(dmKey) === message ? dmHead : undefined
   const threadSelection = threadContext && (explicitThreadSelection(message as ThreadMessage) ??
-    (headThread && threadRoom?.tokens.has(headThread.threadId) ? headThread : undefined))
-  const startThread = threadContext && headThread && !threadSelection && !readOnlyActions
-    ? (opener?: HTMLButtonElement) => threadContext.open(headThread, opener ?? null) : undefined
+    (roomHead && threadRoom?.tokens.has(roomHead.threadId) ? roomHead : undefined) ??
+    (uniqueDmHead && dmKey && direct?.tokens.has(dmKey) ? uniqueDmHead : undefined))
+  const startableHead = roomHead ?? (uniqueDmHead?.protection === direct?.sendProtection ? uniqueDmHead : undefined)
+  const startThread = threadContext && startableHead && !threadSelection && !readOnlyActions
+    ? (opener?: HTMLButtonElement) => threadContext.open(startableHead, opener ?? null) : undefined
   const rowId = messageRowId(message)
   // Stable between renders so the memoized body does not re-render; the late fields
   // (archive/origin/occupant ids) only change when backfill supplies them.

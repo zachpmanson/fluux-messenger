@@ -12,7 +12,7 @@
 import type { MessageImplState } from '../types/message-internal'
 import { Element, xml } from '@xmpp/client'
 import { getBareJid } from '../jid'
-import { readStashedEncryptedPayload, readStashedContentAvailability } from '../e2ee/stanzaDecrypt'
+import { readStashedEncryptedPayload, readStashedContentAvailability, readStashedSecurityContext, readStashedUnsupportedEncryption, readProtectedThreadId, stanzaHasEncryptionEnvelope } from '../e2ee/stanzaDecrypt'
 import {
   NS_DELAY,
   NS_REFERENCE,
@@ -561,6 +561,19 @@ export interface ParsedMessageContent {
 /** The XMPP thread is in the stanza namespace. Its ID is opaque and must not be trimmed. */
 export function parseThreadId(messageEl: Element): string | undefined {
   return messageEl.getChildren('thread').find(el => el.getNS() === messageEl.getNS())?.getText() || undefined
+}
+
+/** Parse a DM token at its protection boundary, never trusting an encrypted stanza's outer token. */
+export function directThreadMetadata(stanza: Element): Pick<Message, 'threadId' | 'threadIsProtected'> {
+  const protectedId = readProtectedThreadId(stanza)
+  if (protectedId) return { threadId: protectedId, threadIsProtected: true }
+  const threadId = parseThreadId(stanza)
+  if (!threadId) return {}
+  // A legacy outer token on an encrypted message does not become an untagged
+  // head, either. Mark it unsupported rather than forming a new thread for it.
+  const hasEncryption = readStashedSecurityContext(stanza) || readStashedEncryptedPayload(stanza) ||
+    readStashedUnsupportedEncryption(stanza) || readStashedContentAvailability(stanza) || stanzaHasEncryptionEnvelope(stanza)
+  return hasEncryption ? { threadId, threadIsProtected: false } : { threadId }
 }
 
 /**

@@ -105,8 +105,10 @@ export interface ReplyTarget {
  * @category Chat
  */
 export interface SendMessageOptions {
-  /** Exact XMPP thread token (public groupchat only), independent of an ordinary reply. */
+  /** Exact XMPP thread token, independent of an ordinary reply. */
   threadId?: string
+  /** Required for a direct thread send, and refused for any other send. */
+  threadProtection?: 'cleartext' | 'encrypted'
   /** Reply to an earlier message (XEP-0461). */
   replyTo?: ReplyTarget
   /** Mention or resource references (XEP-0372); pasted room links are added automatically. */
@@ -161,6 +163,10 @@ export interface Message extends Omit<BaseMessage, 'type'> {
   type: 'chat'
   /** Bare JID of the conversation partner */
   conversationId: string
+  /** True for a token from an encrypted payload; false marks an unsupported outer token on an encrypted stanza. */
+  threadIsProtected?: boolean
+  /** Local cache refusal: reconciliation discarded thread metadata. Not a token or an encryption claim. */
+  threadMetadataDiscarded?: true
 }
 
 /**
