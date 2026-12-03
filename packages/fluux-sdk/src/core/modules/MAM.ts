@@ -174,7 +174,7 @@ interface RawArchiveEntry {
 
 function isGroupchatFromRoom(message: Element, roomJid: string): boolean {
   const { type, from } = message.attrs
-  return type === 'groupchat' && !!from && getBareJid(from) === roomJid
+  return type === 'groupchat' && !!from && getBareJid(from).toLowerCase() === roomJid.toLowerCase()
 }
 
 /**

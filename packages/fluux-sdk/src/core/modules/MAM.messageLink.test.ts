@@ -240,11 +240,17 @@ describe('linked room message lookup', () => {
       expect(roomStore.getState().roomEntities.get(ROOM)?.hasEncryptedRoomTraffic).toBe(true)
       return reconcile(...args)
     })
-    const h = harness()
-    expect(await h.mam.readRoomMessagePreview(ROOM, row.stanzaId)).toMatchObject({ kind: 'found' })
-    expect(reconciliation).toHaveBeenCalled()
-    expect(h.sendIQ).not.toHaveBeenCalled()
-    expect(roomStore.getState().messages.get(ROOM)).toEqual([])
+    try {
+      const h = harness()
+      expect(await h.mam.readRoomMessagePreview(ROOM, row.stanzaId)).toMatchObject({ kind: 'found' })
+      expect(reconciliation).toHaveBeenCalled()
+      expect(h.sendIQ).not.toHaveBeenCalled()
+      expect(roomStore.getState().messages.get(ROOM)).toEqual([])
+    } finally {
+      // Observing encryption copies the Zustand state, including this spied action.
+      reconciliation.mockRestore()
+      roomStore.setState({ reconcileHistoryMessages: reconcile })
+    }
   })
 
   it('does not record detached cache encryption after switching storage accounts', async () => {
