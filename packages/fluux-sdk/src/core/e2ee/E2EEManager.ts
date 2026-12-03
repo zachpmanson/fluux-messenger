@@ -398,7 +398,9 @@ export class E2EEManager {
   }
 
   setSendPolicy(policy: E2EESendPolicy): void {
+    if (this.sendPolicy === policy) return
     this.sendPolicy = policy
+    this.dispatchConversationSecurityChanged(null)
   }
 
   /**

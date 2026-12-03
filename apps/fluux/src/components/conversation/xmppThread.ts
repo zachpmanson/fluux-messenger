@@ -42,13 +42,13 @@ export function indexDirectThreads(messages: readonly ThreadMessage[], jid: stri
   return { jid, heads, tokens }
 }
 
-function isPublicThreadRow(message: RoomMessage) {
+function isGroupchatThreadRow(message: RoomMessage) {
   // Corrected room content can change independently of its thread metadata.
   return !message.isPrivate && !message.isEdited && !message.isRetracted
 }
 
 export function explicitThreadSelection(message: ThreadMessage): ThreadSelection | undefined {
-  if (!message.threadId || message.isRetracted || (message.type === 'groupchat' && !isPublicThreadRow(message))) return undefined
+  if (!message.threadId || message.isRetracted || (message.type === 'groupchat' && !isGroupchatThreadRow(message))) return undefined
   if (message.type === 'groupchat') return { type: 'groupchat', conversationId: message.roomJid, threadId: message.threadId }
   const protection = directProtection(message)
   if (!protection || (protection === 'encrypted' && !message.threadIsProtected)) return undefined
@@ -56,7 +56,7 @@ export function explicitThreadSelection(message: ThreadMessage): ThreadSelection
 }
 
 export function roomThreadHeadId(message: ThreadMessage, roomJid: string): string | undefined {
-  if (message.type !== 'groupchat' || message.roomJid !== roomJid || !isPublicThreadRow(message) || message.threadId) return undefined
+  if (message.type !== 'groupchat' || message.roomJid !== roomJid || !isGroupchatThreadRow(message) || message.threadId) return undefined
   return getRoomModerationId(message)
 }
 

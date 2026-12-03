@@ -1,4 +1,4 @@
-import { hasKnownRoomEncryptionEnvelope, isEncryptedPublicRoomRow } from '../roomThreadPolicy'
+import { hasKnownRoomEncryptionEnvelope, isEncryptedGroupchatRow } from '../roomThreadPolicy'
 import { badgeMessageKey } from '../../diagnostics/badgeIdentity'
 import { isStandaloneRoomReadMarker } from './RoomReadMarkers'
 /**
@@ -3564,7 +3564,7 @@ export class MAM extends BaseModule {
       isOutgoing,
       isDelayed: true,
       ...(parsed.noStyling && { noStyling: parsed.noStyling }),
-      // Only a public groupchat stanza can establish thread membership here.
+      // Groupchat can establish thread membership, regardless of room access flags; whispers cannot.
       ...(messageEl.attrs.type === 'groupchat' && parsed.threadId && { threadId: parsed.threadId }),
       ...(parsed.replyTo && { replyTo: parsed.replyTo }),
       ...(parsed.attachment && { attachment: parsed.attachment }),
@@ -3805,7 +3805,7 @@ export class MAM extends BaseModule {
     signal?.throwIfAborted()
     session.assertCurrent()
     if (!joined()) return { kind: 'unknown' }
-    if (message?.roomJid === roomJid && isEncryptedPublicRoomRow(message)) this.observeRoomEncryption(roomJid)
+    if (message?.roomJid === roomJid && isEncryptedGroupchatRow(message)) this.observeRoomEncryption(roomJid)
     if (!message) {
       const found = await this.findArchivedEntry(roomJid, true, stanzaId, signal)
       signal?.throwIfAborted()
@@ -3912,7 +3912,7 @@ export class MAM extends BaseModule {
     if (!this.deps.stores.room.getRoom(roomJid)?.joined) return { kind: 'unknown' }
     const resident = this.deps.stores.room.getMessage(roomJid, stanzaId)
     if (resident?.stanzaId === stanzaId && !resident.isPrivate) {
-      if (resident.roomJid === roomJid && isEncryptedPublicRoomRow(resident)) this.observeRoomEncryption(roomJid)
+      if (resident.roomJid === roomJid && isEncryptedGroupchatRow(resident)) this.observeRoomEncryption(roomJid)
       return resident.isRetracted ? { kind: 'absent' } : { kind: 'found', message: resident, source: 'resident' }
     }
     const cached = await this.deps.stores.room.getMessageByArchiveId?.(roomJid, stanzaId)

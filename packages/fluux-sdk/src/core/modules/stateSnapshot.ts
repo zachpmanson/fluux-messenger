@@ -207,7 +207,7 @@ function serializeRoom(r: Room, window: RoomMessage[]): SerializedRoom {
 function deserializeRoom(r: SerializedRoom): Room {
   return {
     ...r,
-    threadPublicConfirmed: undefined,
+    threadMucConfirmed: undefined,
     occupants: new Map(r.occupants),
     typingUsers: new Set<string>(),
     messages: (r.messages || []).map(deserializeRoomMessage),

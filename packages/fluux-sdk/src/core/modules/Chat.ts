@@ -208,6 +208,7 @@ function forwardedCopyFor(copy: { from: string; text: string; timestamp?: number
 }
 
 const ROOM_THREAD_ACCEPTANCE_TIMEOUT_MS = 20_000
+const ROOM_THREAD_UNAVAILABLE = 'Thread messages require a joined MUC that permits plaintext thread sends'
 
 export class Chat extends BaseModule {
   private threadTransportGeneration = 0
@@ -238,7 +239,7 @@ export class Chat extends BaseModule {
         this.pendingRoomThreads.delete(id)
         if (result === 'accepted') resolve(id)
         else if (result === 'uncertain') reject(new RoomThreadSendUnconfirmedError())
-        else reject(new Error(result === 'rejected' ? 'Room rejected the thread message' : 'Thread messages require a joined public room with permission to send'))
+        else reject(new Error(result === 'rejected' ? 'Room rejected the thread message' : ROOM_THREAD_UNAVAILABLE))
       }
       const timer = setTimeout(() => finish(startedWrite ? 'uncertain' : 'not-written'), ROOM_THREAD_ACCEPTANCE_TIMEOUT_MS)
       // Install acceptance before writing, without a gap in which a room echo can be lost.
@@ -247,8 +248,8 @@ export class Chat extends BaseModule {
         const room = this.deps.stores?.room.getRoom(roomJid)
         const self = room?.selfOccupant
         if (settled || generation !== this.threadTransportGeneration || !scope.isCurrent() || !jid ||
-            this.deps.getCurrentJid() !== jid || !canSendRoomThread(room) || !self) {
-          throw new Error('Thread messages require a joined public room with permission to send')
+            this.deps.getCurrentJid() !== jid || !canSendRoomThread(room, this.deps.getE2EEManager?.()) || !self) {
+          throw new Error(ROOM_THREAD_UNAVAILABLE)
         }
         startedWrite = true
         this.pendingRoomThreads.set(id, { roomJid, threadId, nick: self.nick, occupantId: self.occupantId, finish })
@@ -1064,8 +1065,8 @@ export class Chat extends BaseModule {
     }
     if (threadId !== undefined && type === 'groupchat') {
       if (!threadId || !body.trim() || to !== getBareJid(to) ||
-          !canSendRoomThread(this.deps.stores?.room.getRoom(to))) {
-        throw new Error('Thread messages require a joined public room with permission to send')
+          !canSendRoomThread(this.deps.stores?.room.getRoom(to), this.deps.getE2EEManager?.())) {
+        throw new Error(ROOM_THREAD_UNAVAILABLE)
       }
     }
     const directGuard = directThread ? this.directThreadSendGuard(to) : undefined
@@ -2794,7 +2795,7 @@ export class Chat extends BaseModule {
       const self = room.selfOccupant
       for (const id of [stanza.attrs.id, message.originId, message.stanzaId]) {
         const pending = id && this.pendingRoomThreads.get(id)
-        // The raw route is a public room reflection, not a sent carbon or another
+        // The raw route is a groupchat reflection, not a sent carbon or another
         // occupant's lookup hit. A contradictory occupant-id is never our echo.
         if (pending && pending.roomJid === roomJid && pending.threadId === message.threadId &&
             nick && self?.nick === nick && pending.nick === nick &&

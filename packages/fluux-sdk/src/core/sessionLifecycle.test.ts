@@ -27,7 +27,7 @@ import { roomStore } from '../stores/roomStore'
 import { chatStore } from '../stores/chatStore'
 import { connectionStore } from '../stores/connectionStore'
 import { setupBackgroundSyncSideEffects } from './backgroundSync'
-import { NS_DISCO_INFO, NS_MAM } from './namespaces'
+import { NS_DISCO_INFO, NS_MAM, NS_MUC } from './namespaces'
 import { MUC } from './modules/MUC'
 import type { MAM } from './modules/MAM'
 import type { ModuleDependencies } from './modules/BaseModule'
@@ -170,14 +170,14 @@ describe('SessionLifecycleEngine', () => {
     queueOwner.resetThreadDiscovery()
     roomDisco.mockResolvedValue(xml('iq', { type: 'result', from: room.jid },
       xml('query', { xmlns: NS_DISCO_INFO }, xml('identity', { category: 'conference', type: 'text' }),
-        xml('feature', { var: 'muc_public' }))))
+        xml('feature', { var: NS_MUC }), xml('feature', { var: 'muc_public' }))))
     engine = new SessionLifecycleEngine({ ...deps, muc: queueOwner })
 
     await engine.handleConnectionSuccess(true, [room], 5_000)
 
     expect(engine.isSmResumed()).toBe(true)
     expect(roomStore.getState().getRoom(room.jid)).toMatchObject({ joined: true })
-    expect(roomStore.getState().getRoom(room.jid)?.threadPublicConfirmed).toBeUndefined()
+    expect(roomStore.getState().getRoom(room.jid)?.threadMucConfirmed).toBeUndefined()
     expect(roomDisco).not.toHaveBeenCalled()
   })
 
