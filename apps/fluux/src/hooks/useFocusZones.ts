@@ -93,7 +93,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeElement = document.activeElement as HTMLElement
-      const focusedPanel = activeElement?.closest('[data-xmpp-thread-panel]')
+      const focusedPanel = activeElement?.closest('[data-xmpp-thread-panel], [data-right-panel-resize]')
 
       // Don't handle if focus is in a modal
       const isInModal = activeElement?.closest('[data-modal="true"], .fixed.z-50')
@@ -147,7 +147,8 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
       const threadStop = trigger ?? focusedTrigger
       const draftStops = [...(conversation?.querySelectorAll<HTMLElement>('[data-xmpp-thread-draft-stop]') ?? [])]
       const panel = conversation?.querySelector('[data-xmpp-thread-panel]')
-      const panelStops = [...(panel?.querySelectorAll<HTMLElement>('button, textarea, input, a[href], [tabindex]') ?? [])]
+      const resizeStop = conversation?.querySelector<HTMLElement>('[data-right-panel-resize]')
+      const panelStops = [...(resizeStop ? [resizeStop] : []), ...(panel?.querySelectorAll<HTMLElement>('button, textarea, input, a[href], [tabindex]') ?? [])]
         .filter(stop => stop.tabIndex >= 0 && !stop.matches(':disabled, input[type="hidden"]'))
       const underlay = conversation?.querySelector('[data-xmpp-thread-underlay]')
       const panelCoversConversation = !!underlay && (underlay.hasAttribute('inert') || getComputedStyle(underlay).visibility === 'hidden')

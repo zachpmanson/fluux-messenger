@@ -406,6 +406,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       }
       render(<Layout />)
       const timeline = document.querySelector<HTMLElement>('[data-date-focus-target]')!
+      Object.defineProperty(timeline.closest('[data-conversation-thread]'), 'clientWidth', { value: 800 })
       const opener = within(rowOf(openedRow)).getByRole('button', { name: kind.name === 'room' ? 'chat.xmppThread.start' : 'chat.xmppThread.open' })
       expect(timeline.querySelectorAll('[data-xmpp-thread-trigger][tabindex="0"]')).toHaveLength(0)
       timeline.focus()
@@ -418,6 +419,14 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
       const close = within(panel).getByRole('button', { name: 'common.close' })
       const history = within(panel).getByRole('region', { name: 'chat.xmppThread.messages' })
+      expect(close).toHaveFocus()
+      const resize = screen.getByRole('separator', { name: 'chat.xmppThread.title' })
+      tab(true)
+      expect(resize).toHaveFocus()
+      expect(fireEvent.keyDown(resize, { key: 'ArrowLeft' })).toBe(false)
+      expect(resize).toHaveFocus()
+      localStorage.removeItem(`fluux:right-panel-width:${kind.name === 'room' ? 'room' : 'dm'}`)
+      tab()
       expect(close).toHaveFocus()
       tab()
       expect(history).toHaveFocus()
@@ -448,6 +457,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       // Simulate the responsive underlay; jsdom does not evaluate Tailwind's media rules.
       const underlay = document.querySelector<HTMLElement>('[data-xmpp-thread-underlay]')!
       underlay.style.visibility = 'hidden'
+      resize.style.display = 'none'
       tab()
       expect(close).toHaveFocus()
       tab(true)
@@ -476,14 +486,17 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         kind.activate(firstId, rows)
         kind.mount()
         const main = screen.getByTestId('list')
+        Object.defineProperty(main.closest('[data-conversation-thread]'), 'clientWidth', { value: 800 })
         const opener = within(rowOf(rows[0])).getByRole('button', { name: 'chat.xmppThread.open' })
         fireEvent.click(opener)
         const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
         const underlay = main.closest('[data-xmpp-thread-underlay]')!
         expect(main).toHaveAttribute('data-read-suspended', 'false')
         expect(underlay).not.toHaveAttribute('inert')
+        expect(screen.getByRole('separator', { name: 'chat.xmppThread.title' })).toBeInTheDocument()
 
         setOverlay(true)
+        expect(screen.queryByRole('separator', { name: 'chat.xmppThread.title' })).not.toBeInTheDocument()
         expect(main).toHaveAttribute('data-read-suspended', 'true')
         expect(underlay).toHaveAttribute('inert')
         expect(panel.closest('[inert], [aria-hidden="true"]')).toBeNull()
@@ -495,6 +508,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         setOverlay(false)
         expect(main).toHaveAttribute('data-read-suspended', 'false')
         expect(underlay).not.toHaveAttribute('inert')
+        expect(screen.getByRole('separator', { name: 'chat.xmppThread.title' })).toBeInTheDocument()
         expect(history).toHaveFocus()
 
         setOverlay(true)
@@ -591,20 +605,38 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         const head = roomMessage('head', { stanzaId: 'room-token' })
         kind.activate(firstId, [head])
         function Layout() {
-          const [members, setMembers] = React.useState(true)
-          return <RoomView showOccupants={members} onShowOccupantsChange={setMembers} />
+          const [members, setMembers] = React.useState(false)
+          return <><RoomView showOccupants={members} onShowOccupantsChange={setMembers} />
+            <button onClick={() => setMembers(true)}>Show members</button></>
         }
         render(<Layout />)
+        Object.defineProperty(root(), 'clientWidth', { value: 800 })
+        fireEvent.click(screen.getByRole('button', { name: 'Show members' }))
         const slot = screen.getByTestId('occupant-panel').closest('[data-room-accessory]')
+        const resize = within(slot as HTMLElement).getByRole('separator', { name: 'rooms.members' })
+        expect(resize).toHaveAttribute('aria-valuenow', '256')
+        fireEvent.keyDown(resize, { key: 'ArrowLeft' })
+        expect(resize).toHaveAttribute('aria-valuenow', '272')
         fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
         const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
         expect(screen.queryByTestId('occupant-panel')).toBeNull()
         expect(panel.closest('[data-room-accessory]')).toBe(slot)
+        expect(screen.getByRole('separator', { name: 'chat.xmppThread.title' })).toBe(resize)
+        expect(resize).toHaveAttribute('aria-valuenow', '272')
+        fireEvent.keyDown(resize, { key: 'ArrowLeft' })
         fireEvent.click(within(panel).getByRole('button', { name: 'rooms.members' }))
         expect(panel).not.toBeInTheDocument()
         expect(screen.getByTestId('occupant-panel').closest('[data-room-accessory]')).toBe(slot)
         expect(screen.getByRole('button', { name: 'Close members' })).toHaveFocus()
-      } finally { window.innerWidth = width }
+        expect(resize).toHaveAttribute('aria-valuenow', '288')
+        fireEvent.click(screen.getByRole('button', { name: 'Close members' }))
+        expect(resize).not.toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: 'Show members' }))
+        expect(screen.getByRole('separator', { name: 'rooms.members' })).toHaveAttribute('aria-valuenow', '288')
+      } finally {
+        window.innerWidth = width
+        localStorage.removeItem('fluux:right-panel-width:room')
+      }
     })
 
     if (kind.name === 'room') it('starts a thread from the message action menu without sending', () => {

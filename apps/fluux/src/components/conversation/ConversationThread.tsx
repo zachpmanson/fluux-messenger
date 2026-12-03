@@ -16,6 +16,7 @@ import { roomThreadDraftKey, type RoomThreadDrafts } from './roomThreadDrafts'
 import { OpenXmppThreadContext, RoomThreadDraftOpeners, XmppThreadPanel } from './XmppThreadPanel'
 import { indexRoomThreads, loadedThreadMessages, type ThreadSelection } from './xmppThread'
 import { ThreadUnderlayCoveredContext } from './threadUnderlayContext'
+import { ResizableRightPanel } from './ResizableRightPanel'
 
 function useThreadOverlay(open: boolean, room: boolean): boolean {
   const media = useMemo(() => open && typeof window !== 'undefined' && window.matchMedia
@@ -59,7 +60,7 @@ interface ConversationThreadProps {
     membersOpen: boolean
     openMembers?: () => void
     closeMembers: () => void
-    render: (thread: ReactNode, closeThread: () => void) => ReactNode
+    render: (thread: ReactNode, closeThread: () => void, docked: boolean) => ReactNode
   }
   /** Over the view: menus and modals. */
   overlays?: ReactNode
@@ -137,7 +138,8 @@ export function ConversationThread({
       <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId)}</MediaAutoloadProvider>
     </XmppThreadPanel>
   ) : null
-  const underlayCovered = useThreadOverlay(!!panel, !!roomAccessory)
+  const accessoryOverlay = useThreadOverlay(!!panel || !!roomAccessory?.membersOpen, !!roomAccessory)
+  const underlayCovered = !!panel && accessoryOverlay
 
   const column = (
     <ConversationColumn>
@@ -213,7 +215,11 @@ export function ConversationThread({
           {columnEnd}
         </div>
       ) : <>{column}{columnEnd}</>}
-      {roomAccessory ? roomAccessory.render(panel, closeXmppThread) : panel}
+      {roomAccessory ? roomAccessory.render(panel, closeXmppThread, !accessoryOverlay) : panel && (
+        <ResizableRightPanel docked={!accessoryOverlay} label={t('chat.xmppThread.title')} onClose={closeXmppThread}>
+          {panel}
+        </ResizableRightPanel>
+      )}
 
       {/* Easter egg animation */}
       {thread.activeAnimation && (

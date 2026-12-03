@@ -31,6 +31,7 @@ import { composerAutocompleteAriaProps } from './composer/autocompleteAria'
 import { usesMobileEnterKey } from './composer/mobileEnter'
 import { createRoomThreadDrafts, type RoomThreadDrafts } from './conversation/roomThreadDrafts'
 import { ConversationThread } from './conversation/ConversationThread'
+import { ResizableRightPanel } from './conversation/ResizableRightPanel'
 import { useConversationThread } from '@/hooks/useConversationThread'
 import { useDraftResumeTarget, type RegisterDraftResume } from '@/hooks/useDraftResumeTarget'
 import { RoomHeader } from './RoomHeader'
@@ -554,7 +555,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
             focusMembersOnOpen.current = true
             setShowOccupants(true)
           } : undefined,
-          render: (panel, closeThread) => {
+          render: (panel, closeThread, docked) => {
             if (!panel && (!showOccupants || isSmallScreen())) return null
             return <>
               {/* Under lg the shared accessory is a drawer; mobile Threads cover the view.
@@ -566,7 +567,8 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
                 onClick={panel ? closeThread : handleCloseOccupants}
                 className="fixed-below-titlebar z-[32] bg-black/50 max-md:hidden lg:hidden"
               />
-              <div data-room-accessory className="absolute inset-0 z-20 flex min-h-0 md:fixed md:inset-auto md:bottom-0 md:top-[var(--fluux-window-titlebar-height)] md:end-0 md:z-40 md:shadow-xl md:animate-drawer-in lg:static lg:z-auto lg:shadow-none lg:shrink-0 lg:@container/members lg:w-[clamp(13rem,calc(100%_-_16rem),16rem)]">
+              <ResizableRightPanel room docked={docked} label={t(panel ? 'chat.xmppThread.title' : 'rooms.members')}
+                onClose={panel ? closeThread : handleCloseOccupants}>
                 {panel || <RegionErrorBoundary region="occupants" variant="panel" resetKey={activeRoom.jid}>
                   <OccupantPanel
                     room={activeRoom}
@@ -579,7 +581,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
                     onShowProfile={onShowProfile}
                   />
                 </RegionErrorBoundary>}
-              </div>
+              </ResizableRightPanel>
             </>
           },
         }}
