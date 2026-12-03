@@ -70,7 +70,7 @@ describe('Explicit threads in MAM', () => {
       { messages: [received], complete: false },
       { messages: [groupchat('other-room', EXTERNAL_ROOM), groupchat('shared', ROOM)] },
     )
-    const { messages } = await mam.queryRoomArchive({ roomJid: ROOM })
+    const { messages } = await mam.queryRoomArchive({ roomJid: 'studio@Groups.Example.Org' })
     expect(messages).toEqual([expect.objectContaining({ id: 'shared', threadId: ' A&B ' })])
     expect(sendIQ.mock.calls[1]?.[0].getChild('query', NS_MAM)?.getChild('set', NS_RSM)?.getChildText('before')).toBe('archive-private-in')
   })

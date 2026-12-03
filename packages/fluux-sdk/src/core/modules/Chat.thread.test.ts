@@ -25,6 +25,7 @@ function harness(fields: Partial<Room> = {}) {
     sendStanza: vi.fn(async (_stanza, beforeWrite) => beforeWrite?.()), sendIQ: vi.fn(), emit: vi.fn(),
     emitSDK: vi.fn((event, payload) => {
       if (event === 'room:updated') Object.assign(room, (payload as { updates: Partial<Room> }).updates)
+      if (event === 'room:self-occupant') room.selfOccupant = (payload as { occupant: Room['selfOccupant'] }).occupant
       if (event === 'room:joined') {
         room.joined = (payload as { joined: boolean }).joined
         room.isJoining = false
@@ -38,7 +39,8 @@ function harness(fields: Partial<Room> = {}) {
 
 const token = ' Head&Room <ID> '
 const selfPresence = (type?: 'unavailable') => xml('presence', { from: roomJid + '/Alice', ...(type && { type }) }, xml('x', { xmlns: NS_MUC_USER },
-  xml('item', { role: 'participant', affiliation: 'member' }), xml('status', { code: '110' })))
+  xml('item', { role: 'participant', affiliation: 'member' }), xml('status', { code: '110' })),
+  xml('occupant-id', { xmlns: NS_OCCUPANT_ID, id: 'self-session' }))
 const discovery = (...features: string[]) => xml('iq', { type: 'result', from: roomJid },
   xml('query', { xmlns: NS_DISCO_INFO }, xml('identity', { category: 'conference', type: 'text' }),
     ...[NS_MUC, ...features].map(feature => xml('feature', { var: feature }))))
