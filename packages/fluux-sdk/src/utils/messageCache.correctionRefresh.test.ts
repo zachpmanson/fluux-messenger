@@ -70,6 +70,20 @@ it('does not hand off refusal across disjoint own archive IDs despite a shared l
   expect(await refreshCachedCorrections(snapshot, () => true)).toBe(snapshot)
 })
 
+it('keeps an exact archive tombstone when rejecting ambiguous direct thread metadata', async () => {
+  const original: StoredMessage = { ...(message('chat') as StoredMessage), threadId: 'topic', threadIsProtected: true }
+  const retractedAt = new Date(+original.timestamp + 1)
+  await cache.saveMessages('chat', [{
+    ...original, originId: 'archive-origin', body: '', isRetracted: true, retractedAt,
+    threadId: undefined, threadIsProtected: undefined,
+  }])
+  const weakMatch: StoredMessage = { ...original, stanzaId: undefined, originId: 'unrelated-origin' }
+
+  const [projection] = await cache.reconcileHistoryMessages('chat', [original], () => [weakMatch])
+  expect(projection).toMatchObject({ stanzaId: original.stanzaId, originId: undefined, body: '', isRetracted: true, retractedAt })
+  expect(projection.threadMetadataDiscarded).toBeUndefined()
+})
+
 describe.each<Kind>(['chat', 'room'])('%s correction refresh', kind => {
   it('compares corrected rows only with identity candidates', () => {
     const rows = Array.from({ length: 256 }, (_, index) => message(kind, index))

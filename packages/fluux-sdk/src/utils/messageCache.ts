@@ -93,7 +93,8 @@ import {
 } from '../stores/shared/readState'
 import { buildMessageIdentityIndex, findMessagesSharingIdentity, nextPositionSharingIdentity } from '../stores/shared/messageArrayUtils'
 import {
-  matchesChatThreadHistoryBoundary, recordChatThreadHistoryEvidence, rejectedChatThreadProjection, sameChatThreadOccurrence,
+  matchesChatThreadHistoryBoundary, recordChatThreadHistoryEvidence, rejectedChatThreadProjection,
+  sameCanonicalChatThreadOccurrence, sameChatThreadOccurrence,
 } from '../stores/shared/chatThreadHandoff'
 
 const DB_NAME = 'fluux-message-cache'
@@ -1532,9 +1533,18 @@ async function chatReconcileHistoryMessages(
     }
     const rejected = !!row.threadMetadataDiscarded && witnesses === null
     if (rejected) {
-      // The refusal and the aliases that led to it are both unproven. Keep
-      // the original archive row, including any metadata it already carried.
-      rows[i] = original.isRetracted ? scrubRetractedContent(original) : original
+      // Refusing an ambiguous thread projection must not undo a tombstone
+      // independently proved by the original canonical identity.
+      const tombstones = [...(cacheMatches.get(original) ?? []),
+        ...findMessagesSharingIdentity(current, messages[i], message => identityKeys(CHAT_SCOPE, message), residentIndex)]
+        .filter(candidate => candidate.isRetracted && sameCanonicalChatThreadOccurrence(original, candidate))
+      rows[i] = original.isRetracted || tombstones.length > 0
+        ? scrubRetractedContent({
+          ...original,
+          isRetracted: true,
+          retractedAt: tombstones.reduce((at, { retractedAt }) => minNum(at, retractedAt === undefined ? undefined : +retractedAt), original.retractedAt),
+        })
+        : original
     }
     return { witnesses, rejected }
   })

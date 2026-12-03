@@ -36,17 +36,19 @@ export function rejectedChatThreadProjection(row: Message): boolean {
   return historyEvidence.get(row)?.rejectedProjection === true
 }
 
-/** A rejected projection may match only its own canonical archive occurrence, never a fallback-only candidate. */
-export function matchesChatThreadHistoryBoundary(row: Message, candidate: ThreadIdentity): boolean {
-  const evidence = historyEvidence.get(row)
-  if (!evidence?.rejectedProjection) return true
-  const original = evidence.original
+/** Require the original canonical archive occurrence, never a fallback-only candidate. */
+export function sameCanonicalChatThreadOccurrence(original: ThreadIdentity, candidate: ThreadIdentity): boolean {
   const archiveProof = original.stanzaId || original.originId || (
     original.ownArchiveId && original.ownArchiveId === candidate.ownArchiveId &&
     original.ownArchiveBy && original.ownArchiveBy === candidate.ownArchiveBy
   )
   return !!archiveProof && sameChatThreadOccurrence(original, candidate) &&
     canonicalKey(CHAT_SCOPE, original) === canonicalKey(CHAT_SCOPE, candidate)
+}
+
+export function matchesChatThreadHistoryBoundary(row: Message, candidate: ThreadIdentity): boolean {
+  const evidence = historyEvidence.get(row)
+  return !evidence?.rejectedProjection || sameCanonicalChatThreadOccurrence(evidence.original, candidate)
 }
 
 export function retainChatThreadHistoryEvidence(from: Message, to: Message): void {
