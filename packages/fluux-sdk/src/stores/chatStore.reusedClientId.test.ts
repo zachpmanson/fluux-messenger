@@ -32,6 +32,8 @@ vi.mock('../utils/messageCache', async (importOriginal) => {
     saveMessageWithResult: vi.fn().mockResolvedValue(true),
     saveMessages: vi.fn().mockResolvedValue(true),
     getMessages: vi.fn().mockResolvedValue([]),
+    getMessagesAround: vi.fn().mockResolvedValue([]),
+    readMessages: vi.fn().mockResolvedValue({ status: 'ok', value: [] }),
     updateMessage: vi.fn().mockResolvedValue(undefined),
     updateMessageReactions: vi.fn().mockResolvedValue(true),
     deleteMessage: vi.fn().mockResolvedValue(undefined),
@@ -150,6 +152,104 @@ describe('resident chat window with a reused client id', () => {
     vi.mocked(messageCache.getMessages).mockResolvedValueOnce([first(), second()])
     await chatStore.getState().loadMessagesFromCache(A, { limit: 100 })
     expect(resident().map(m => [m.id, m.stanzaId])).toEqual([['X', 's1'], ['X', 's2']])
+  })
+})
+
+describe('resident direct-thread refusal', () => {
+  const threaded = () => ({ ...first(), threadId: 'topic', threadIsProtected: true, reactions: { '👍': [A] } })
+  const refusal = (row: Message): Message => ({
+    ...row, threadId: undefined, threadIsProtected: undefined, threadMetadataDiscarded: true,
+  })
+  const seed = (rows: Message[], parked = false) => chatStore.setState({
+    messages: new Map([[A, rows]]), windowAtLiveEdge: parked ? new Map([[A, false]]) : new Map(),
+  })
+  const fetchArchive = (page: Message[]) => chatStore.getState().mergeMAMMessages(A, page, {}, false, 'forward')
+
+  beforeEach(() => resetStore())
+
+  it.each(['latest', 'around', 'older', 'newer', 'recenter', 'parked'] as const)(
+    'keeps a cache duplicate refusal on the already-archived resident (%s)', async load => {
+      const held = threaded()
+      const parked = load === 'parked'
+      seed([held], parked)
+      const copy = { ...refusal(held), body: 'cached body', reactions: undefined }
+      const page = parked ? [copy, second()] : [copy]
+      const state = chatStore.getState()
+      if (load === 'around') {
+        vi.mocked(messageCache.getMessagesAround).mockResolvedValueOnce(page)
+        await state.loadMessagesAroundFromCache(A, { id: held.id, stanzaId: held.stanzaId })
+      } else if (load === 'newer' || load === 'recenter') {
+        vi.mocked(messageCache.readMessages).mockResolvedValueOnce({ status: 'ok', value: page })
+        if (load === 'newer') await state.loadNewerMessagesFromCache(A)
+        else await state.recenterToLatest(A)
+      } else {
+        vi.mocked(messageCache.getMessages).mockResolvedValueOnce(page)
+        if (load === 'older') await state.loadOlderMessagesFromCache(A)
+        else await state.loadMessagesFromCache(A)
+      }
+      expect(resident()).toEqual([refusal(held)])
+      expect(resident()[0].reactions).toBe(held.reactions)
+      expect(chatStore.getState().windowAtLiveEdge.get(A)).toBe(parked ? false : undefined)
+    },
+  )
+
+  it('keeps the refusal from a reconciled MAM duplicate with no archive ID to backfill', async () => {
+    const held = threaded()
+    seed([held])
+    const state = chatStore.getState()
+    const reconciled = await state.reconcileHistoryMessages([first()])
+    expect(reconciled[0].threadMetadataDiscarded).toBe(true)
+    fetchArchive(reconciled)
+    expect(resident()).toEqual([refusal(held)])
+  })
+
+  it.each([false, true])('patches a parked MAM duplicate without attaching the page (has archive ID: %s)', hasArchiveId => {
+    const held = { ...threaded(), stanzaId: hasArchiveId ? 's1' : undefined }
+    seed([held], true)
+    const newer = { ...second(), id: 'later-client' }
+    fetchArchive([{ ...refusal(first()), body: 'archive body' }, newer])
+    expect(resident()).toEqual([{ ...refusal(held), stanzaId: 's1' }])
+    expect(chatStore.getState().windowAtLiveEdge.get(A)).toBe(false)
+  })
+
+  it.each(['cache', 'archive'] as const)('does not transfer %s refusal between conflicting occurrences', async source => {
+    const held = threaded()
+    seed([held])
+    const copy = refusal(second())
+    if (source === 'archive') fetchArchive([copy])
+    else {
+      vi.mocked(messageCache.getMessages).mockResolvedValueOnce([copy])
+      await chatStore.getState().loadMessagesFromCache(A)
+    }
+    expect(resident()).toEqual([held, copy])
+    expect(resident()[0]).toBe(held)
+  })
+
+  it('does not transfer refusal from an archive-ID-less copy that matches two resident occurrences', () => {
+    const held = threaded()
+    const rows = [held, second()]
+    seed(rows)
+    fetchArchive([refusal({ ...first(), stanzaId: undefined })])
+    expect(resident()).toBe(rows)
+  })
+
+  it('does not let an archive backfill disambiguate a refusal between competing copies in the same page', () => {
+    const held = { ...threaded(), stanzaId: undefined }
+    seed([held])
+    fetchArchive([refusal(first()), second()])
+    expect(resident()[0]).toMatchObject({ stanzaId: 's1', threadId: held.threadId, threadIsProtected: true })
+    expect(resident()[0].threadMetadataDiscarded).toBeUndefined()
+  })
+
+  it.each(['cache', 'archive'] as const)('leaves a resident row untouched when a %s duplicate has no marker', async source => {
+    const rows = [threaded()]
+    seed(rows)
+    if (source === 'archive') fetchArchive([first()])
+    else {
+      vi.mocked(messageCache.getMessages).mockResolvedValueOnce([first()])
+      await chatStore.getState().loadMessagesFromCache(A)
+    }
+    expect(resident()).toBe(rows)
   })
 })
 

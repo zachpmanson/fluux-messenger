@@ -31,6 +31,8 @@ export interface CacheLoaderAdapter<M extends Row, S> {
   reconcilePage(resident: M[], cached: M[]): M[]
   /** Merge a latest slice; the commit of the merged rows. Null when nothing changed. */
   mergeLatest(state: S, entityId: string, cached: M[]): Partial<S> | null
+  /** Optional metadata-only handoff to rows already in a parked window. */
+  reconcileParkedLatest?(state: S, entityId: string, cached: M[]): Partial<S> | null
   mergeAround(state: S, entityId: string, slice: M[], anchor: MessageRowRef, contextBefore: number, tailTruncated: boolean): Partial<S> | null
   /** Commit merged rows; `edge` false parks the window, true reaches the live edge, undefined leaves it. */
   commit(state: S, entityId: string, merged: M[], edge?: boolean): Partial<S> | null
@@ -104,9 +106,9 @@ export function createCacheLoaders<M extends Row, S extends { messages: Map<stri
           // A `before`-anchored load does not establish the live edge.
           const recenter = !options.before
           set((state) => {
-            // A parked window keeps its place; the latest slice waits in the cache for
-            // jump-to-latest (see recenterToLatest).
-            if (recenter && adapter.parked(state, entityId)) return state
+            // A parked window keeps its place; only duplicate metadata may reach it.
+            // The rest waits in the cache for jump-to-latest (see recenterToLatest).
+            if (recenter && adapter.parked(state, entityId)) return adapter.reconcileParkedLatest?.(state, entityId, cached) ?? state
             const update = adapter.mergeLatest(state, entityId, cached)
             if (!recenter) return update ?? state
             return adapter.reachLiveEdge(state, entityId, update) ?? state

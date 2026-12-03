@@ -42,6 +42,18 @@ afterEach(() => {
   cache._resetDBForTesting()
 })
 
+it('hands a durable direct thread refusal to a cache snapshot without handing off content', async () => {
+  const original = message('chat') as StoredMessage
+  const held = { ...original, threadId: 'topic', threadIsProtected: true, reactions: { '👍': ['viewer'] } }
+  const refused = { threadId: undefined, threadIsProtected: undefined, threadMetadataDiscarded: true as const }
+  await cache.saveMessages('chat', [{ ...original, ...refused, body: 'stored body' }])
+
+  const refreshed = await refreshCachedCorrections([held], () => true)
+  expect(refreshed).toEqual([{ ...held, ...refused }])
+  expect(refreshed[0].reactions).toBe(held.reactions)
+  expect(await refreshCachedCorrections(refreshed, () => true)).toBe(refreshed)
+})
+
 describe.each<Kind>(['chat', 'room'])('%s correction refresh', kind => {
   it('compares corrected rows only with identity candidates', () => {
     const rows = Array.from({ length: 256 }, (_, index) => message(kind, index))

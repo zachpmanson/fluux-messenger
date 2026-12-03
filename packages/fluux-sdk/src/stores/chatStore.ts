@@ -40,6 +40,7 @@ import {
 import {
   matchesCorrectionTarget, reconcileCachedCorrections, reconcileCorrectionHandoff, refreshCachedCorrections,
 } from './shared/correctionHandoff'
+import { reconcileChatThreadRefusals } from './shared/chatThreadHandoff'
 import { createArchiveSaveChain } from './shared/archiveSaveChain'
 import * as draftState from './shared/draftState'
 import * as timeline from './shared/messageTimeline'
@@ -275,7 +276,8 @@ function deliveryAlreadySettled(row: DeliveryFacts): boolean {
 
 function reconcileCachedChatRows(resident: Message[], cached: Message[]): Message[] {
   const config = chatTimelineConfig()
-  const { messages } = backfillArchiveIds(resident, cached, config.getKeys, config.sameMessage, config.getMergeCandidates)
+  const held = reconcileChatThreadRefusals(resident, cached)
+  const { messages } = backfillArchiveIds(held, cached, config.getKeys, config.sameMessage, config.getMergeCandidates)
   return reconcileCachedCorrections(messages, cached, getStorageScopeJid())
 }
 
@@ -368,8 +370,14 @@ const chatCacheLoaderAdapter: CacheLoaderAdapter<Message, ChatState> = {
   residentOf: (state, id) => state.messages.get(id) || EMPTY_MESSAGE_ARRAY,
   timelineConfig: chatTimelineConfig,
   reconcileAround: reconcileCachedChatRows,
-  reconcilePage: (resident, cached) => reconcileCachedCorrections(resident, cached, getStorageScopeJid()),
+  reconcilePage: (resident, cached) => reconcileCachedCorrections(
+    reconcileChatThreadRefusals(resident, cached), cached, getStorageScopeJid(),
+  ),
   mergeLatest: mergeCachedChatMessages,
+  reconcileParkedLatest: (state, id, cached) => {
+    const held = state.messages.get(id)
+    return held ? withChatMessageWindow(state, id, { messages: reconcileChatThreadRefusals(held, cached) }) : null
+  },
   mergeAround: mergeCachedChatAround,
   commit: (state, id, merged, edge) => {
     const update = commitCachedChatMessages(state, id, merged)
@@ -2857,8 +2865,10 @@ export const chatStore = createStore<ChatState>()(
           // direction-aware merge (backward = optimized prepend + keep-oldest,
           // forward = full sort + keep-newest), dedupe, eviction reporting, and
           // the live-edge gate for a parked window.
+          // Refusals are not archive-id backfills: carry them even for archived or
+          // parked rows, without making a duplicate-only page trim the window.
           const { merged: trimmed, resident, gated, newMessages, patched, newestEvicted } = timeline.mergeArchive(
-            rawExisting,
+            reconcileChatThreadRefusals(rawExisting, mamMessages),
             mamMessages,
             direction,
             chatTimelineConfig(),
@@ -2883,8 +2893,8 @@ export const chatStore = createStore<ChatState>()(
           const coverageAfterMerge = plan.coverageAfterMerge
 
           // If no new messages (all duplicates), only update MAM state to avoid
-          // unnecessary re-renders. Exception: a stanzaId backfill onto existing
-          // RAM messages must persist — but only for the ACTIVE conversation
+          // unnecessary re-renders. Exception: a duplicate can patch a resident
+          // row — but only for the ACTIVE conversation
           // (non-active conversations keep no resident array).
           const isActive = state.activeConversationId === conversationId
           const meta = state.conversationMeta.get(conversationId)
@@ -2892,7 +2902,7 @@ export const chatStore = createStore<ChatState>()(
           if (newMessages.length === 0) {
             const draft = draftConversationMaps(state)
             if (currentPreview !== meta?.lastMessage) draft.patchMeta(conversationId, { lastMessage: currentPreview })
-            if (patched.length === 0 || !isActive) {
+            if (resident === rawExisting || !isActive) {
               return { ...draft.commit(), mamQueryStates: newStates, conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }
             }
             return { mamQueryStates: newStates, ...withChatMessageWindow(state, conversationId, { messages: resident, mamStates: newStates }), ...draft.commit(), conversationGaps: gapsAfterMerge, conversationCoverage: coverageAfterMerge }

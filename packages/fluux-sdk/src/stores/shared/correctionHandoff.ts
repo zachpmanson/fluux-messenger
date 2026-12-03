@@ -6,6 +6,7 @@ import { archiveIdentityConflict, chatArchiveConflict, CHAT_SCOPE, chatMessageAu
 import { reconcileHistoryMessages } from '../../utils/messageCache'
 import { getStorageScopeJid } from '../../utils/storageScope'
 import { moderationMetadata } from '../../utils/moderation'
+import { reconcileChatThreadRefusals } from './chatThreadHandoff'
 
 export type Row = StoredMessage | StoredRoomMessage
 
@@ -107,9 +108,13 @@ export function reconcileCachedCorrections<T extends Row>(resident: T[], cached:
 export async function refreshCachedCorrections<T extends Row>(cached: T[], isCurrent: () => boolean): Promise<T[]> {
   if (!cached.length || !isCurrent()) return []
   const scope = getStorageScopeJid()
-  const refreshed = cached[0].type === 'chat'
-    ? await reconcileHistoryMessages('chat', cached as StoredMessage[], () => [], scope)
-    : await reconcileHistoryMessages('room', cached as StoredRoomMessage[], () => [], scope)
+  if (cached[0].type === 'chat') {
+    const refreshed = await reconcileHistoryMessages('chat', cached as StoredMessage[], () => [], scope)
+    if (!isCurrent()) return []
+    const held = reconcileChatThreadRefusals(cached as StoredMessage[], refreshed)
+    return reconcileCachedCorrections(held, refreshed, scope) as T[]
+  }
+  const refreshed = await reconcileHistoryMessages('room', cached as StoredRoomMessage[], () => [], scope)
   return isCurrent() ? reconcileCachedCorrections(cached, refreshed as T[], scope) : []
 }
 
