@@ -171,7 +171,7 @@ describe('groupchat threads', () => {
     expect(wire.mock.calls[0][0].getChild('thread')).toBeUndefined()
   })
 
-  it('blocks on private-room groupchat archive encryption before the async page drain, not on whispers', async () => {
+  it.each(['chat', 'groupchat'])('admits only groupchat room archive encryption evidence (%s)', async type => {
     const h = harness({ isPrivate: true })
     let receive!: (stanza: ReturnType<typeof xml>) => void
     let complete!: (stanza: ReturnType<typeof xml>) => void
@@ -179,18 +179,22 @@ describe('groupchat threads', () => {
     h.deps.registerMAMCollector = (id, onStanza) => { queryId = id; receive = onStanza; return () => {} }
     vi.mocked(h.deps.sendIQ).mockImplementation(() => new Promise(resolve => { complete = resolve }))
     const query = h.mam.searchRoomArchive({ roomJid, query: 'history' })
-    const item = (from: string, type = 'groupchat') => xml('message', { from }, xml('result', { xmlns: NS_MAM, queryid: queryId, id: `archive-${type}` },
-      xml('forwarded', { xmlns: NS_FORWARD }, xml('message', { type, from: roomJid + '/Bob' },
+    const item = (from: string, messageType: string) => xml('message', { from }, xml('result', { xmlns: NS_MAM, queryid: queryId, id: `archive-${messageType}` },
+      xml('forwarded', { xmlns: NS_FORWARD }, xml('message', { type: messageType, from: roomJid + '/Bob' },
+        xml('encryption', { xmlns: NS_EME, namespace: 'urn:xmpp:omemo:2' }),
         xml('encrypted', { xmlns: 'urn:xmpp:omemo:2' })))))
-    receive(item('not-the-room@example.org'))
-    receive(item(roomJid, 'chat'))
+    receive(item('not-the-room@example.org', 'groupchat'))
     expect(h.room.hasEncryptedRoomTraffic).toBeUndefined()
-    receive(item(roomJid))
-    expect(h.room.hasEncryptedRoomTraffic).toBe(true)
-    await expect(h.chat.sendMessage(roomJid, 'No leak', { threadId: token })).rejects.toThrow('joined MUC')
-    expect(h.send).not.toHaveBeenCalled()
+    receive(item(roomJid, type))
+    const groupchat = type === 'groupchat'
+    expect(h.room.hasEncryptedRoomTraffic).toBe(groupchat ? true : undefined)
+    if (groupchat) {
+      await expect(h.chat.sendMessage(roomJid, 'New thread reply', { threadId: token })).rejects.toThrow('joined MUC')
+      expect(h.send).not.toHaveBeenCalled()
+    }
     complete(xml('iq', { type: 'result', from: roomJid }, xml('fin', { xmlns: NS_MAM, complete: 'true' })))
-    await query
+    expect((await query).messages).toHaveLength(groupchat ? 1 : 0)
+    expect(h.room.hasEncryptedRoomTraffic).toBe(groupchat ? true : undefined)
   })
 
   it('keeps failed disco unknown while preserving isPrivate metadata semantics', async () => {

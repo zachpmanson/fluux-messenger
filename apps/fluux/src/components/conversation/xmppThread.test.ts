@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Message } from '@fluux/sdk'
-import { directThreadHead, directThreadKey, explicitThreadSelection, indexDirectThreads, loadedThreadMessages } from './xmppThread'
+import type { Message, RoomMessage } from '@fluux/sdk'
+import { directThreadHead, directThreadKey, explicitThreadSelection, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadHeadId } from './xmppThread'
 
 const alice = 'alice@example.org'
 const bob = 'bob@example.org'
@@ -63,5 +63,26 @@ describe('direct XMPP head lookup', () => {
     expect(lookup(rows, bob, selection)).toEqual([protectedHead, protectedReply])
     expect(lookup(rows, bob, directThreadHead(plainHead, bob)!)).toEqual([plainHead, cleartext])
     expect(explicitThreadSelection(forgedOuter)).toBeUndefined()
+  })
+})
+
+describe('room XMPP head lookup', () => {
+  it('withholds inferred delayed heads in private rooms while keeping live heads and explicit threads', () => {
+    const jid = 'studio@conference.example.org'
+    const live: RoomMessage = { type: 'groupchat', id: 'live', stanzaId: 'live-room-id', originId: undefined,
+      occupantId: undefined, roomJid: jid, from: `${jid}/Alice`, nick: 'Alice', body: 'Room note',
+      timestamp: new Date(100), isOutgoing: false }
+    const delayed = { ...live, id: 'delayed', stanzaId: 'delayed-room-id', isDelayed: true }
+    const reply = { ...delayed, id: 'reply', stanzaId: 'reply-room-id', threadId: delayed.stanzaId }
+    const rows = [delayed, live, reply]
+    const privateIndex = indexRoomThreads(rows, jid, true)
+
+    expect(roomThreadHeadId(delayed, jid, true)).toBeUndefined()
+    expect(roomThreadHeadId(live, jid, true)).toBe(live.stanzaId)
+    expect([...privateIndex.heads.values()]).toEqual([live])
+    const selection = explicitThreadSelection(reply)!
+    expect(privateIndex.tokens.has(selection.threadId)).toBe(true)
+    expect(loadedThreadMessages(rows, selection, privateIndex.heads.get(selection.threadId))).toEqual([reply])
+    expect(indexRoomThreads(rows, jid, false).heads.get(selection.threadId)).toBe(delayed)
   })
 })
