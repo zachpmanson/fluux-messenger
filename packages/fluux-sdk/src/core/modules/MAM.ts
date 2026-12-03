@@ -168,7 +168,13 @@ interface RawArchiveEntry {
   forwarded: Element
   messageEl: Element
   archiveId?: string
-  roomPrivate: boolean
+  /** Kept for archive order and cursors, not as conversation content or signals. */
+  positionOnly: boolean
+}
+
+function isGroupchatFromRoom(message: Element, roomJid: string): boolean {
+  const { type, from } = message.attrs
+  return type === 'groupchat' && !!from && getBareJid(from) === roomJid
 }
 
 /**
@@ -415,8 +421,8 @@ export class MAM extends BaseModule {
         const boundaryIndex = end ? entries.findIndex(entry => entry.archiveId === end) : -1
         const boundedEntries = boundaryIndex < 0 ? entries : entries.slice(0, boundaryIndex + 1)
         const modifications: MAMModifications = { retractions: [], corrections: [], fastenings: [], reactions: [] }
-        for (const { forwarded, messageEl, archiveId, roomPrivate } of boundedEntries) {
-          if (roomPrivate) continue
+        for (const { forwarded, messageEl, archiveId, positionOnly } of boundedEntries) {
+          if (positionOnly) continue
           if (!isCurrent()) throw new DOMException('Correction target removed', 'AbortError')
           const delay = forwarded.getChild('delay', NS_DELAY)
           const journaled = await this.decryptArchiveEntryIfNeeded(messageEl, conversationId, room ? 'room' : 'chat', delayStamp(delay), archiveId)
@@ -723,8 +729,8 @@ export class MAM extends BaseModule {
           // Drain the buffer: E2EE decrypt first (so modification bodies are
           // plaintext, not fallback hints), then modification detection, then parse.
           const correctionStart = modifications.corrections.length
-          for (const { forwarded, messageEl, archiveId, roomPrivate } of rawEntries) {
-            if (roomPrivate) continue
+          for (const { forwarded, messageEl, archiveId, positionOnly } of rawEntries) {
+            if (positionOnly) continue
             const forwardedDelayEl = forwarded.getChild('delay', NS_DELAY)
             const journaled = await this.decryptArchiveEntryIfNeeded(messageEl, conversationId, 'chat', delayStamp(forwardedDelayEl), archiveId)
             if (journaled) {
@@ -1066,8 +1072,8 @@ export class MAM extends BaseModule {
           // Peer markers and targets share this page, but markers are not rows.
           // Drain buffer: E2EE decrypt first, then modification detection, then parse.
           const correctionStart = modifications.corrections.length
-          for (const { forwarded, messageEl, archiveId } of rawEntries) {
-            if (isStandaloneRoomReadMarker(messageEl)) {
+          for (const { forwarded, messageEl, archiveId, positionOnly } of rawEntries) {
+            if (positionOnly || isStandaloneRoomReadMarker(messageEl)) {
               continue
             }
             const forwardedDelayEl = forwarded.getChild('delay', NS_DELAY)
@@ -1328,8 +1334,8 @@ export class MAM extends BaseModule {
 
       const currentJid = this.deps.getCurrentJid()
       const ownBareJid = currentJid ? getBareJid(currentJid) : ''
-      for (const { forwarded, messageEl, archiveId, roomPrivate } of rawEntries) {
-        if (roomPrivate) continue
+      for (const { forwarded, messageEl, archiveId, positionOnly } of rawEntries) {
+        if (positionOnly) continue
         const forwardedDelayEl = forwarded.getChild('delay', NS_DELAY)
         // Derive conversationId from the message's from/to
         const from = getBareJid(messageEl.attrs.from || '')
@@ -1408,7 +1414,8 @@ export class MAM extends BaseModule {
       session.assertCurrent()
       const { complete, page: pageInfo } = this.parseMAMResponse(response)
 
-      for (const { forwarded, messageEl, archiveId } of rawEntries) {
+      for (const { forwarded, messageEl, archiveId, positionOnly } of rawEntries) {
+        if (positionOnly) continue
         const forwardedDelayEl = forwarded.getChild('delay', NS_DELAY)
         await this.decryptArchiveEntryIfNeeded(messageEl, roomJid, 'room', delayStamp(forwardedDelayEl))
         session.assertCurrent()
@@ -2399,8 +2406,8 @@ export class MAM extends BaseModule {
         session.assertCurrent()
 
         let latestMessage: Message | null = null
-        for (const { forwarded, messageEl, archiveId, roomPrivate } of rawEntries) {
-          if (roomPrivate) continue
+        for (const { forwarded, messageEl, archiveId, positionOnly } of rawEntries) {
+          if (positionOnly) continue
           const forwardedTimestamp = this.extractForwardedTimestamp(forwarded)
           await this.decryptArchiveEntryIfNeeded(messageEl, conversationId, 'chat', forwardedTimestamp, archiveId)
           session.assertCurrent()
@@ -2623,18 +2630,20 @@ export class MAM extends BaseModule {
       const messageEl = forwarded.getChild('message')
       if (!messageEl) return
 
-      // Keep private rows as archive positions, not as chat content or signals.
-      // An exact lookup can need a private row as another row's predecessor.
-      const roomPrivate = archiveJid === undefined && this.isArchivedRoomPrivateMessage(messageEl)
+      // A room archive may include non-groupchat entries. Like whispers in the
+      // account archive, keep them as positions (e.g. an exact lookup's predecessor).
+      const positionOnly = archiveJid === undefined
+        ? this.isArchivedRoomPrivateMessage(messageEl)
+        : !isGroupchatFromRoom(messageEl, archiveJid)
       const archiveId = result.attrs.id
-      if (!roomPrivate) this.correctionReceipts.observe(messageEl, true, archiveId)
-      if (archiveJid && stanza.attrs.from && messageEl.attrs.type === 'groupchat' && getBareJid(messageEl.attrs.from ?? '') === archiveJid) {
+      if (!positionOnly) this.correctionReceipts.observe(messageEl, true, archiveId)
+      if (!positionOnly && archiveJid && stanza.attrs.from) {
         // Do not wait for <fin/> or a page/decrypt drain to publish encryption evidence.
         const manager = this.deps.getE2EEManager?.()
         if (stanzaHasEMEHint(messageEl) || hasKnownRoomEncryptionEnvelope(messageEl) ||
             (manager && stanzaHasE2EEClaim(messageEl, manager))) this.observeRoomEncryption(archiveJid)
       }
-      onMessage({ forwarded, messageEl, archiveId, roomPrivate })
+      onMessage({ forwarded, messageEl, archiveId, positionOnly })
     }
   }
 
@@ -3165,7 +3174,7 @@ export class MAM extends BaseModule {
     const manager = this.deps.getE2EEManager?.()
     const encrypted = (entityKind === 'chat' ? stanzaHasEncryptionEnvelope(messageEl) : stanzaHasEMEHint(messageEl)) ||
       (!!manager && stanzaHasE2EEClaim(messageEl, manager))
-    if (entityKind === 'room' && messageEl.attrs.type === 'groupchat' && from === peer &&
+    if (entityKind === 'room' && isGroupchatFromRoom(messageEl, peer) &&
         (encrypted || hasKnownRoomEncryptionEnvelope(messageEl))) {
       this.observeRoomEncryption(peer)
     }
@@ -3431,8 +3440,8 @@ export class MAM extends BaseModule {
     if (!markers) return
     const session = this.captureQuery()
     markers.recordArchiveOrder(roomJid, entries.map(entry => entry.archiveId).filter((id): id is string => !!id), cursor, watermarkCurrent)
-    for (const { messageEl } of entries) {
-      if (!messageEl.getChild('displayed', NS_CHAT_MARKERS) || messageEl.getChild('body')) continue
+    for (const { messageEl, positionOnly } of entries) {
+      if (positionOnly || !messageEl.getChild('displayed', NS_CHAT_MARKERS) || messageEl.getChild('body')) continue
       await markers.receive(roomJid, messageEl, messages, true, watermarkCurrent)
       session.assertCurrent()
     }
@@ -3442,7 +3451,8 @@ export class MAM extends BaseModule {
     const session = this.captureQuery()
     const messages: RoomMessage[] = []
     const modifications: MAMModifications = { retractions: [], corrections: [], fastenings: [], reactions: [] }
-    for (const { forwarded, messageEl, archiveId } of entries) {
+    for (const { forwarded, messageEl, archiveId, positionOnly } of entries) {
+      if (positionOnly) continue
       if (!this.collectRoomModeration(messageEl, modifications, roomJid, archiveId)) {
         const message = this.parseRoomArchiveMessage(forwarded, roomJid, me, archiveId)
         if (message) messages.push(message)
@@ -3463,20 +3473,17 @@ export class MAM extends BaseModule {
    */
   private parseRoomArchiveMessage(forwarded: Element, roomJid: string, me: RoomSelf, archiveId?: string): RoomMessage | null {
     const messageEl = forwarded.getChild('message')
-    const delayEl = forwarded.getChild('delay', NS_DELAY)
-    if (!messageEl) return null
+    if (!messageEl || !isGroupchatFromRoom(messageEl, roomJid)) return null
 
+    const delayEl = forwarded.getChild('delay', NS_DELAY)
     const from = messageEl.attrs.from
     const body = messageEl.getChildText('body')
 
-    // Skip modification messages (retractions, corrections, reactions)
-    // These are handled separately by detectAndCollectModification()
+    // Modifications are handled separately by collectModification().
     if (isMessageSignal(messageEl)) return null
 
-    if (!from) return null
-
     const tombstone = parseModerationTombstone(messageEl)
-    if (tombstone && messageEl.attrs.type === 'groupchat' && getBareJid(from) === roomJid) {
+    if (tombstone) {
       const timestamp = delayStamp(delayEl) ?? new Date()
       const nick = getResource(from) || ''
       const stanzaId = parseArchiveStanzaId(messageEl, roomJid) ?? archiveId
@@ -3564,8 +3571,7 @@ export class MAM extends BaseModule {
       isOutgoing,
       isDelayed: true,
       ...(parsed.noStyling && { noStyling: parsed.noStyling }),
-      // Groupchat can establish thread membership, regardless of room access flags; whispers cannot.
-      ...(messageEl.attrs.type === 'groupchat' && parsed.threadId && { threadId: parsed.threadId }),
+      ...(parsed.threadId && { threadId: parsed.threadId }),
       ...(parsed.replyTo && { replyTo: parsed.replyTo }),
       ...(parsed.attachment && { attachment: parsed.attachment }),
       occupantId: occupantId || undefined,
@@ -3625,7 +3631,7 @@ export class MAM extends BaseModule {
 
     const timestamp = this.extractForwardedTimestamp(entry.forwarded)
     if (!timestamp) return { kind: 'unknown' }
-    if (entry.roomPrivate) return { kind: 'found', timestamp }
+    if (entry.positionOnly) return { kind: 'found', timestamp }
     await this.decryptArchiveEntryIfNeeded(entry.messageEl, entityId, isRoom ? 'room' : 'chat', timestamp, entry.archiveId)
     if (!session.isCurrent()) return { kind: 'unknown' }
     const row = isRoom
@@ -3737,6 +3743,7 @@ export class MAM extends BaseModule {
     if (found.kind === 'unknown') return found
     if (found.kind === 'found') {
       const entry = found.entry
+      if (entry.positionOnly) return { kind: 'unknown' }
       await this.decryptArchiveEntryIfNeeded(entry.messageEl, roomJid, 'room', this.extractForwardedTimestamp(entry.forwarded), entry.archiveId)
       if (!current()) return { kind: 'unknown' }
       const target = this.parseRoomArchiveMessage(entry.forwarded, roomJid, roomSelf(this.deps.stores?.room.getRoom(roomJid)), entry.archiveId)
@@ -3812,6 +3819,7 @@ export class MAM extends BaseModule {
       session.assertCurrent()
       if (!joined()) return { kind: 'unknown' }
       if (found.kind !== 'found') return found
+      if (found.entry.positionOnly) return { kind: 'absent' }
       const { forwarded, messageEl, archiveId } = found.entry
       await this.decryptArchiveEntryIfNeeded(messageEl, roomJid, 'room', this.extractForwardedTimestamp(forwarded), archiveId)
       signal?.throwIfAborted()
@@ -3846,6 +3854,7 @@ export class MAM extends BaseModule {
             if (!joined() || page.kind !== 'page') return { kind: 'unknown' }
             const modifications: MAMModifications = { retractions: [], corrections: [], fastenings: [], reactions: [] }
             for (const entry of page.entries) {
+              if (entry.positionOnly) continue
               signal?.throwIfAborted()
               const delay = entry.forwarded.getChild('delay', NS_DELAY)
               await this.decryptArchiveEntryIfNeeded(entry.messageEl, roomJid, 'room', delayStamp(delay), entry.archiveId)
@@ -3932,7 +3941,8 @@ export class MAM extends BaseModule {
     const messages: RoomMessage[] = []
     const modifications: MAMModifications = { retractions: [], corrections: [], fastenings: [], reactions: [] }
     const me = roomSelf(this.deps.stores.room.getRoom(roomJid))
-    for (const { forwarded, messageEl, archiveId } of entries) {
+    for (const { forwarded, messageEl, archiveId, positionOnly } of entries) {
+      if (positionOnly) continue
       await this.decryptArchiveEntryIfNeeded(messageEl, roomJid, 'room', this.extractForwardedTimestamp(forwarded), archiveId)
       session.assertCurrent()
       if (this.collectModification(messageEl, modifications, from => from, forwarded.getChild('delay', NS_DELAY), roomJid, archiveId)) continue
@@ -4051,12 +4061,13 @@ export class MAM extends BaseModule {
     const room = this.deps.stores?.room.getRoom(roomJid)
     const me = roomSelf(room)
     const found = await this.findArchivedEntry(roomJid, true, messageId)
-    if (found.kind !== 'found' || !session.isCurrent()) return null
+    if (found.kind !== 'found' || found.entry.positionOnly || !session.isCurrent()) return null
     const rawEntries = found.page
 
     let result: RoomMessage | null
     try {
-      for (const { forwarded, messageEl } of rawEntries) {
+      for (const { forwarded, messageEl, positionOnly } of rawEntries) {
+        if (positionOnly) continue
         await this.decryptArchiveEntryIfNeeded(messageEl, roomJid, 'room', this.extractForwardedTimestamp(forwarded))
         if (!session.isCurrent()) return null
       }

@@ -404,6 +404,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
         )}
         xmppRoom={{
           allowHeads: !activeRoom.isIrcGateway,
+          suppressDelayedHeads: activeRoom.isPrivate === true,
           jid: activeRoom.jid,
           account,
           drafts: roomThreadDrafts ?? localThreadDrafts,

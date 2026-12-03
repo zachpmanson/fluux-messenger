@@ -428,7 +428,7 @@ export const MessageBubble = memo(function MessageBubble({
   const openThreadContext = useContext(OpenXmppThreadContext)
   const threadContext = threadPreview ? null : openThreadContext
   const threadRoom = threadContext?.room
-  const headId = threadRoom && roomThreadHeadId(message as ThreadMessage, threadRoom.jid)
+  const headId = threadRoom && roomThreadHeadId(message as ThreadMessage, threadRoom.jid, threadRoom.suppressDelayedHeads)
   const roomHead: ThreadSelection | undefined = threadRoom && headId && threadRoom.heads.get(headId)
     ? { type: 'groupchat', conversationId: threadRoom.jid, threadId: headId } : undefined
   const direct = threadContext?.direct

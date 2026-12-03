@@ -55,23 +55,26 @@ export function explicitThreadSelection(message: ThreadMessage): ThreadSelection
   return { type: 'chat', protection, conversationId: message.conversationId, threadId: message.threadId }
 }
 
-export function roomThreadHeadId(message: ThreadMessage, roomJid: string): string | undefined {
+export function roomThreadHeadId(message: ThreadMessage, roomJid: string, suppressDelayedHeads: boolean): string | undefined {
   if (message.type !== 'groupchat' || message.roomJid !== roomJid || !isGroupchatThreadRow(message) || message.threadId) return undefined
+  // Older MAM rows are delayed, but their room ID and stanza ID don't prove
+  // the original stanza was groupchat. In private rooms, don't infer those heads.
+  if (suppressDelayedHeads && message.isDelayed) return undefined
   return getRoomModerationId(message)
 }
 
 /** Index the visible timeline, never mutating a head or reaching outside the loaded room. */
-export function indexRoomThreads(messages: readonly ThreadMessage[], roomJid: string) {
+export function indexRoomThreads(messages: readonly ThreadMessage[], roomJid: string, suppressDelayedHeads: boolean) {
   const heads = new Map<string, RoomMessage | null>()
   const tokens = new Set<string>()
   for (const message of messages) {
     if (message.type !== 'groupchat' || message.roomJid !== roomJid) continue
-    const headId = roomThreadHeadId(message, roomJid)
+    const headId = roomThreadHeadId(message, roomJid, suppressDelayedHeads)
     if (headId) heads.set(headId, heads.has(headId) ? null : message)
     const explicit = explicitThreadSelection(message)
     if (explicit) tokens.add(explicit.threadId)
   }
-  return { heads, tokens }
+  return { heads, tokens, suppressDelayedHeads }
 }
 
 export function loadedThreadMessages(messages: readonly ThreadMessage[], selection: ThreadSelection, head?: ThreadMessage | null) {

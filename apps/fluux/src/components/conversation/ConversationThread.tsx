@@ -51,7 +51,7 @@ interface ConversationThreadProps {
   /** Render the filtered window with the view’s own message renderer. */
   renderXmppList?: (messages: (Message | RoomMessage)[], listId: string) => ReactNode
   /** Room thread index and composer; room access privacy is separate from whispers. */
-  xmppRoom?: { jid: string; allowHeads: boolean; account: string | null; drafts: RoomThreadDrafts; send?: (body: string, threadId: string) => Promise<string> }
+  xmppRoom?: { jid: string; allowHeads: boolean; suppressDelayedHeads: boolean; account: string | null; drafts: RoomThreadDrafts; send?: (body: string, threadId: string) => Promise<string> }
   xmppDirect?: { jid: string; account: string | null; drafts: RoomThreadDrafts; sendProtection?: ThreadProtection; send: (body: string, threadId: string, protection: ThreadProtection) => Promise<string> }
   composer: ReactNode
   /** Beside the column: dialogs the column opens. */
@@ -89,8 +89,10 @@ export function ConversationThread({
   }, [id, account, closeMembers])
   const xmppRoomJid = xmppRoom?.jid
   const allowHeads = xmppRoom?.allowHeads
+  const suppressDelayedHeads = xmppRoom?.suppressDelayedHeads ?? false
   const roomThreads = useMemo(() => allowHeads && xmppRoomJid && xmppMessages
-    ? { jid: xmppRoomJid, ...indexRoomThreads(xmppMessages, xmppRoomJid) } : undefined, [allowHeads, xmppRoomJid, xmppMessages])
+    ? { jid: xmppRoomJid, ...indexRoomThreads(xmppMessages, xmppRoomJid, suppressDelayedHeads) }
+    : undefined, [allowHeads, xmppRoomJid, xmppMessages, suppressDelayedHeads])
   const directJid = xmppDirect?.jid
   const sendProtection = xmppDirect?.sendProtection
   const directThreads = useMemo(() => directJid && xmppMessages

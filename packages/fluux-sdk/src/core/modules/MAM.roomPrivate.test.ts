@@ -62,17 +62,26 @@ describe('Explicit threads in MAM', () => {
     expect(messages.find(message => message.id === 'reply-only')).not.toHaveProperty('threadId')
   })
 
-  it('assigns room thread metadata only to public groupchat stanzas without changing archive admission', async () => {
-    const { mam } = harness({ messages: [
-      xml('message', { xmlns: 'jabber:client', type: 'groupchat', id: 'public', from: `${ROOM}/Bob` }, xml('body', {}, 'A threaded room message'), thread()),
-      chat('private', `${ROOM}/Bob`, OWN, 'Not public', thread()),
-    ] })
+  it('shows only groupchat from the queried room and keeps the exact thread token', async () => {
+    const groupchat = (id: string, room: string) => xml('message', {
+      xmlns: 'jabber:client', type: 'groupchat', id, from: `${room}/Bob`,
+    }, xml('body', {}, 'A threaded room message'), thread())
+    const { mam, sendIQ } = harness(
+      { messages: [received], complete: false },
+      { messages: [groupchat('other-room', EXTERNAL_ROOM), groupchat('shared', ROOM)] },
+    )
     const { messages } = await mam.queryRoomArchive({ roomJid: ROOM })
-    expect(messages).toEqual([
-      expect.objectContaining({ id: 'public', threadId: ' A&B ' }),
-      expect.objectContaining({ id: 'private' }),
-    ])
-    expect(messages[1]).not.toHaveProperty('threadId')
+    expect(messages).toEqual([expect.objectContaining({ id: 'shared', threadId: ' A&B ' })])
+    expect(sendIQ.mock.calls[1]?.[0].getChild('query', NS_MAM)?.getChild('set', NS_RSM)?.getChildText('before')).toBe('archive-private-in')
+  })
+
+  it('keeps a non-groupchat room archive entry as a position without returning a room row', async () => {
+    const shared = xml('message', { type: 'groupchat', id: 'shared', from: `${ROOM}/Bob` }, xml('body', {}, 'A room note'))
+    const { mam, sendIQ } = harness({ messages: [received] }, { messages: [shared] }, { messages: [received] })
+
+    expect(await mam.lookUpArchivedMessage(ROOM, true, 'archive-shared')).toMatchObject({ kind: 'found', row: { id: 'shared' } })
+    expect(sendIQ.mock.calls[1]?.[0].getChild('query', NS_MAM)?.getChild('set', NS_RSM)?.getChildText('after')).toBe('archive-private-in')
+    expect(await mam.lookUpArchivedMessage(ROOM, true, 'archive-private-in')).toEqual({ kind: 'found', timestamp: new Date(STAMP) })
   })
 })
 
