@@ -1166,6 +1166,8 @@ type CanonicalRow = Pick<
   | 'receivedAt' | 'isDelayed' | 'isOutgoing'
 >
 
+type ChatThreadMetadata = Pick<Message, 'threadId' | 'threadIsProtected' | 'threadMetadataDiscarded'>
+
 /**
  * The fallback tiebreak excludes fields merged independently of content, so
  * learning aliases, receipts, delivery evidence or reactions cannot change it.
@@ -1173,9 +1175,10 @@ type CanonicalRow = Pick<
  * date stays with its body and does not establish revision identity or
  * chronology.
  */
-function contentProjection(m: CanonicalRow & Pick<Message, 'threadIsProtected'>): unknown {
+function contentProjection(m: CanonicalRow & ChatThreadMetadata): unknown {
   const {
-    stanzaId: _s, localRowRef: _lr, originId: _o, threadId: _thread, threadIsProtected: _threadProtection, occupantId: _oi, timestamp: _t, reactions: _r, reactionTimestamps: _rts,
+    stanzaId: _s, localRowRef: _lr, originId: _o, threadId: _thread, threadIsProtected: _threadProtection,
+    threadMetadataDiscarded: _threadDiscarded, occupantId: _oi, timestamp: _t, reactions: _r, reactionTimestamps: _rts,
     receivedAt: _ra2, isDelayed: _d,
     identityKeys: _ik, ids: _ids, correctionStanzaIds: _cs, correctionRevision: _cr, correctionAlternatives: _ca,
     isRetracted: _rt, retractedAt: _ra, isModerated: _m, moderatedBy: _mb, moderationReason: _mr,
@@ -1281,7 +1284,11 @@ function roomMergeRows(a: StoredRoomMessage, b: StoredRoomMessage): StoredRoomMe
   return { ...row, cacheKey: canonicalKey(roomScope(row.roomJid), row), identityKeys: reconciledRoomIdentityKeys(row) }
 }
 
-function reconciledChatThread(owner: StoredMessage, other: StoredMessage): Pick<Message, 'threadId' | 'threadIsProtected'> {
+function reconciledChatThread(owner: StoredMessage, other: StoredMessage): ChatThreadMetadata {
+  const discarded: ChatThreadMetadata = { threadId: undefined, threadIsProtected: undefined, threadMetadataDiscarded: true }
+  // A merged row has lost its thread provenance; another copy must not turn
+  // that loss into either an explicit token or evidence of an unthreaded head.
+  if (owner.threadMetadataDiscarded || other.threadMetadataDiscarded) return discarded
   const { threadId, threadIsProtected } = owner
   if (threadId && threadId === other.threadId && threadIsProtected === other.threadIsProtected) {
     return { threadId, threadIsProtected }
@@ -1298,7 +1305,8 @@ function reconciledChatThread(owner: StoredMessage, other: StoredMessage): Pick<
       !unavailable(owner) && owner.contentAvailability?.state !== 'verification' && unavailable(other)) {
     return { threadId, threadIsProtected }
   }
-  return { threadId: undefined, threadIsProtected: undefined }
+  return threadId || other.threadId || threadIsProtected !== undefined || other.threadIsProtected !== undefined
+    ? discarded : { threadId: undefined, threadIsProtected: undefined }
 }
 
 /** {@link mergeCanonicalRows} bound to the chat store's conversation-scoped keys. */

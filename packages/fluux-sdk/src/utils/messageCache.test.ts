@@ -5,6 +5,7 @@ import { openDB } from 'idb'
 import type { Message, RoomMessage } from '../core/types'
 import { _resetStorageScopeForTesting, setStorageScopeJid } from './storageScope'
 import { selectCatchUpQuery } from './mamCatchUpUtils'
+import { directThreadHeadId } from './directThread'
 import { CHAT_SCOPE, canonicalKey, identityKeys, receiptQualifiedKey, roomScope, type RoomIdentityFields } from './messageIdentity'
 import {
   _clearRetractedIdentitiesForTesting,
@@ -125,16 +126,31 @@ describe('messageCache', () => {
       securityContext: { protocolId: 'openpgp', trust: 'verified' } })
     await messageCache.saveMessage('chat', held)
     const [reconciled] = await messageCache.reconcileHistoryMessages('chat', [page], () => [held])
-    expect(reconciled.body).toBe('Decrypted text')
-    expect(reconciled.threadId).toBeUndefined()
-    expect(reconciled.threadIsProtected).toBeUndefined()
+    const refused = { body: 'Decrypted text', securityContext: page.securityContext, threadId: undefined,
+      threadIsProtected: undefined, threadMetadataDiscarded: true }
+    expect(reconciled).toMatchObject(refused)
+    expect(directThreadHeadId(reconciled)).toBeUndefined()
 
     await messageCache.saveMessage('chat', page)
-    const reloaded = await messageCache.getMessages('chat', peer)
-    expect(reloaded).toHaveLength(1)
-    expect(reloaded[0].body).toBe('Decrypted text')
-    expect(reloaded[0].threadId).toBeUndefined()
-    expect(reloaded[0].threadIsProtected).toBeUndefined()
+    const [cached] = await messageCache.getMessages('chat', peer)
+    expect(cached).toMatchObject(refused)
+
+    // Another matching copy with no token cannot erase the refusal, including after reopening the cache.
+    const noToken = { ...page, threadId: undefined, threadIsProtected: undefined }
+    await messageCache.saveMessage('chat', noToken)
+    const control = { id: 'unthreaded', originId: 'unthreaded-origin', stanzaId: 'unthreaded-archive' }
+    await messageCache.saveMessage('chat', { ...held, ...control, threadId: undefined, threadIsProtected: undefined })
+    await messageCache.saveMessage('chat', { ...noToken, ...control })
+    messageCache._resetDBForTesting()
+    const rows = await messageCache.getMessages('chat', peer)
+    expect(rows).toHaveLength(2)
+    const reloaded = rows.find(row => row.id === page.id)!
+    expect(reloaded).toMatchObject(refused)
+    expect(directThreadHeadId(reloaded)).toBeUndefined()
+    const unthreaded = rows.find(row => row.id === control.id)!
+    expect(unthreaded.body).toBe('Decrypted text')
+    expect(unthreaded.threadMetadataDiscarded).toBeUndefined()
+    expect(directThreadHeadId(unthreaded)).toBeDefined()
   })
 
   it.each([false, true])('does not carry a room thread through delivery reconciliation (retractionsOnly=%s)', async retractionsOnly => {

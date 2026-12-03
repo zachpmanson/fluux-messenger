@@ -1,6 +1,7 @@
 import { rowRefOfPointer } from '../stores/shared/readPointer'
 import { getMessageIngressVersion } from '../stores/shared/messageIngress'
-import type { MessageRowRef } from '../utils/messageIdentity'
+import { isMessageRow, type MessageRowRef } from '../utils/messageIdentity'
+import { messageRowRef } from '../utils/roomStanzaId'
 import { useCallback, useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { chatStore } from '../stores/chatStore'
@@ -22,6 +23,9 @@ import { captureStorageScope } from '../utils/storageScope'
  */
 const EMPTY_MESSAGE_ARRAY: Message[] = []
 const EMPTY_TYPING_ARRAY: string[] = []
+
+// Shared across hook instances, and only kept while a resend is in flight.
+const pendingRetryRestores = new Set<(candidate: Message) => boolean>()
 
 /**
  * Lightweight hook for components that display the active conversation.
@@ -232,11 +236,20 @@ export function useChatActive() {
         throw new Error('Cannot safely resend this direct thread message')
       }
 
-      // Clear the error before resending
-      store.updateMessage(conversationId, message, { deliveryError: undefined })
-      const retryRow = chatStore.getState().getMessage(conversationId, message)
+      const ref = messageRowRef(message)
+      const isRetryOccurrence = (candidate: Message) => account.isCurrent() &&
+        candidate.conversationId === conversationId && candidate.from === message.from && candidate.isOutgoing === message.isOutgoing &&
+        isMessageRow(candidate, ref) && candidate.stanzaId === message.stanzaId &&
+        // A new archive ID settles delivery. Without one, do not rely on a reused client ID alone.
+        (!!ref.stanzaId || (+candidate.timestamp === +message.timestamp &&
+          (ref.originId ? candidate.originId === ref.originId : !candidate.originId && candidate.body === message.body)))
+      for (const pending of pendingRetryRestores) {
+        if (pending(message)) pendingRetryRestores.delete(pending)
+      }
+      pendingRetryRestores.add(isRetryOccurrence)
 
       try {
+        store.updateMessage(conversationId, message, { deliveryError: undefined })
         const wasEncrypted = message.threadId ? message.threadIsProtected === true : !!message.securityContext
         const args = [conversationId, message.body, messageId, message.attachment, message.references, message.forwarded, wasEncrypted] as const
         if (message.threadId) {
@@ -245,12 +258,16 @@ export function useChatActive() {
           await client.messages.resendMessage(...args)
         }
       } catch (err) {
-        // Only restore the row this attempt cleared, not a replacement or a newer delivery result.
+        // Cache handoff can copy the resident row. Restore only the same
+        // occurrence, not a replacement or a newer retry/delivery result.
         const current = chatStore.getState()
-        if (account.isCurrent() && retryRow && !retryRow.deliveryError && current.getMessage(conversationId, retryRow) === retryRow) {
-          current.updateMessage(conversationId, retryRow, { deliveryError: message.deliveryError })
+        const row = current.getMessage(conversationId, ref)
+        if (pendingRetryRestores.has(isRetryOccurrence) && row && isRetryOccurrence(row) && !row.deliveryError && !row.isRetracted) {
+          current.updateMessage(conversationId, row, { deliveryError: message.deliveryError })
         }
         throw err
+      } finally {
+        pendingRetryRestores.delete(isRetryOccurrence)
       }
     },
     [client]

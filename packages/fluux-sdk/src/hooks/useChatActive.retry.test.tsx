@@ -28,8 +28,8 @@ describe('useChatActive retryMessage', () => {
     expect(chatStore.getState().getMessage('bob@example.com', 'm1')?.deliveryError).toBeUndefined()
   })
 
-  it.each(['account generation', 'row identity'] as const)('does not restore a failed retry after a change in %s', async change => {
-    const peer = change === 'row identity' ? 'identity-retry@example.com' : 'account-retry@example.com'
+  it.each(['same row copy', 'account generation', 'row identity', 'newer retry'] as const)('scopes retry failure restoration across %s', async change => {
+    const peer = `${change.replaceAll(' ', '-')}-retry@example.com`
     const original = createMessage(peer, 'Original', { id: 'message-id', stanzaId: 'original-archive-id', isOutgoing: true })
     const previousScope = getStorageScopeJid()
     setStorageScopeJid('original@example.com')
@@ -45,21 +45,32 @@ describe('useChatActive retryMessage', () => {
       )
       const retry = result.current.active.retryMessage(peer, original.id)
       expect(resend).toHaveBeenCalled()
-      expect(chatStore.getState().getMessage(peer, original)?.deliveryError).toBeUndefined()
+      const cleared = chatStore.getState().getMessage(peer, original)!
+      expect(cleared.deliveryError).toBeUndefined()
       act(() => {
-        if (change === 'account generation') {
+        if (change === 'same row copy') {
+          // Simulate the resident copy-on-write from a cache handoff while resend is pending.
+          chatStore.setState(state => ({ messages: new Map(state.messages).set(peer, [{ ...cleared, timestamp: new Date(+cleared.timestamp) }]) }))
+          expect(chatStore.getState().getMessage(peer, original)).not.toBe(cleared)
+        } else if (change === 'account generation') {
           setStorageScopeJid('other@example.com')
           setStorageScopeJid('original@example.com')
-        } else {
+        } else if (change === 'row identity') {
           chatStore.getState().removeMessage(peer, original)
           chatStore.getState().addMessage({ ...original, stanzaId: 'different-archive-id', body: 'Different message' })
+        } else {
+          chatStore.getState().updateMessage(peer, original, { deliveryError: UNCONFIRMED_DELIVERY_ERROR })
         }
       })
+      if (change === 'newer retry') {
+        resend.mockResolvedValueOnce(undefined)
+        await result.current.active.retryMessage(peer, original.id)
+      }
       rejectSend(new Error('retry refused'))
       await expect(retry).rejects.toThrow('retry refused')
       const current = chatStore.getState().getMessage(peer, original.id)
       expect(current?.stanzaId).toBe(change === 'row identity' ? 'different-archive-id' : 'original-archive-id')
-      expect(current?.deliveryError).toBeUndefined()
+      expect(current?.deliveryError).toEqual(change === 'same row copy' ? UNCONFIRMED_DELIVERY_ERROR : undefined)
     } finally {
       setStorageScopeJid(previousScope)
     }

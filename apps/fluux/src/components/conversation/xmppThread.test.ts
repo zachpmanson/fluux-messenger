@@ -40,6 +40,15 @@ describe('direct XMPP head lookup', () => {
     expect(directThreadHead(row({ isEdited: true }), bob)).toBeUndefined()
   })
 
+  it('does not offer a head or a thread selection after the cache discards thread metadata', () => {
+    const unthreaded = row({ securityContext: { protocolId: 'openpgp', trust: 'verified' } })
+    const head = directThreadHead(unthreaded, bob)!
+    expect(head.protection).toBe('encrypted')
+    const discarded = row({ ...unthreaded, threadMetadataDiscarded: true })
+    expect(directThreadHead(discarded, bob)).toBeUndefined()
+    expect(explicitThreadSelection({ ...discarded, threadId: head.threadId, threadIsProtected: true })).toBeUndefined()
+  })
+
   it('does not attach a plaintext, outer encrypted, or reply-only row to a protected token', () => {
     const securityContext = { protocolId: 'openpgp', trust: 'verified' } as const
     const protectedHead = row({ securityContext })

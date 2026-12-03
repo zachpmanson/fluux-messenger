@@ -5,7 +5,7 @@ import type { Message } from '../core/types'
 
 /** A corroborated sender reference, not a receiver-local archive cursor or timestamp. */
 export function directThreadHeadId(message: Message): string | undefined {
-  if (message.threadId || message.isEdited || message.isRetracted || !message.body.trim() ||
+  if (message.threadId || message.threadMetadataDiscarded || message.isEdited || message.isRetracted || !message.body.trim() ||
       message.replyTo || message.attachment || message.forwarded) return undefined
   const author = getBareJid(message.from)
   // ID-less stanzas get synthetic row IDs that depend on local receive time.
