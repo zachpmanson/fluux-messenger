@@ -18,6 +18,13 @@ function Fixture({ room = false, docked = true }: { room?: boolean; docked?: boo
   </div>
 }
 
+function renderPanel(room = false) {
+  const view = render(<Fixture room={room} />)
+  // Deliver the resize notification after the fixture's parent ref is attached.
+  act(() => measure())
+  return view
+}
+
 function pointer(handle: HTMLElement, type: string, clientX = 0, pointerId = 1) {
   fireEvent(handle, Object.assign(new MouseEvent(type, { clientX, bubbles: true, cancelable: true }), {
     pointerId, isPrimary: pointerId === 1,
@@ -57,7 +64,7 @@ describe('docked right panel resize', () => {
 
   it('uses the existing default widths, clamps to the content row, and restores the preferred width when there is space', () => {
     localStorage.setItem(dmKey, 'invalid')
-    const { unmount } = render(<Fixture />)
+    const { unmount } = renderPanel()
     const handle = screen.getByRole('separator', { name: 'Threads' })
     expect(handle).toHaveAttribute('aria-orientation', 'vertical')
     expect(handle).toHaveAttribute('tabindex', '0')
@@ -72,12 +79,12 @@ describe('docked right panel resize', () => {
     }
 
     unmount()
-    render(<Fixture room />)
+    renderPanel(true)
     expectWidth(screen.getByRole('separator'), 256)
   })
 
   it('supports keyboard limits, logical RTL direction, and persistence across remount', () => {
-    const { unmount } = render(<Fixture />)
+    const { unmount } = renderPanel()
     const handle = screen.getByRole('separator')
     expect(fireEvent.keyDown(handle, { key: 'ArrowLeft' })).toBe(false)
     expectWidth(handle, 336)
@@ -92,12 +99,12 @@ describe('docked right panel resize', () => {
     expectWidth(handle, 448)
 
     unmount()
-    render(<Fixture />)
+    renderPanel()
     expectWidth(screen.getByRole('separator'), 448)
   })
 
   it('uses pointer capture through release, cancel and capture loss, and ignores other pointers', () => {
-    render(<Fixture room />)
+    renderPanel(true)
     const handle = mockCapture(screen.getByRole('separator'))
     pointer(handle, 'pointerdown', 460, 2)
     expect(handle.setPointerCapture).not.toHaveBeenCalled()
