@@ -274,7 +274,7 @@ export class MUC extends BaseModule {
   // stream resume do not prove membership. Config notices invalidate the
   // thread proof without ending the membership.
   private readonly threadRoomVersions = new Map<string, { membership: symbol; proof: symbol }>()
-  private readonly affirmativePublicDisco = new WeakSet<RoomFeatures>()
+  private readonly affirmativeMucDisco = new WeakSet<RoomFeatures>()
 
   private startThreadMembership(roomJid: string): void {
     this.threadRoomVersions.set(roomJid, { membership: Symbol(), proof: Symbol() })
@@ -284,7 +284,7 @@ export class MUC extends BaseModule {
   resetThreadDiscovery(): void {
     this.threadRoomVersions.clear()
     for (const room of this.deps.stores?.room.joinedRooms?.() ?? []) {
-      if (room.threadPublicConfirmed) this.deps.emitSDK('room:updated', { roomJid: room.jid, updates: { threadPublicConfirmed: undefined } })
+      if (room.threadMucConfirmed) this.deps.emitSDK('room:updated', { roomJid: room.jid, updates: { threadMucConfirmed: undefined } })
     }
   }
 
@@ -292,8 +292,8 @@ export class MUC extends BaseModule {
     const version = this.threadRoomVersions.get(roomJid)
     if (membershipEnded) this.threadRoomVersions.delete(roomJid)
     else if (version) this.threadRoomVersions.set(roomJid, { ...version, proof: Symbol() })
-    if (this.deps.stores?.room.getRoom(roomJid)?.threadPublicConfirmed) {
-      this.deps.emitSDK('room:updated', { roomJid, updates: { threadPublicConfirmed: undefined } })
+    if (this.deps.stores?.room.getRoom(roomJid)?.threadMucConfirmed) {
+      this.deps.emitSDK('room:updated', { roomJid, updates: { threadMucConfirmed: undefined } })
     }
   }
 
@@ -307,8 +307,8 @@ export class MUC extends BaseModule {
         !this.deps.stores?.room.getRoom(roomJid)?.joined) return
 
     const updates: Partial<Room> = {}
-    if (version.proof === current.proof && this.affirmativePublicDisco.has(features)) {
-      updates.threadPublicConfirmed = true
+    if (version.proof === current.proof && this.affirmativeMucDisco.has(features)) {
+      updates.threadMucConfirmed = true
     }
     // Ordinary post-join recovery retains its baseline rules and shares this
     // request, but is not discarded when a config notice invalidates thread proof.
@@ -1053,7 +1053,7 @@ export class MUC extends BaseModule {
     // FLM-269: discovery is part of joining, not an idle bookmarked-room state.
     // Publish the intent before its first await, including for a newly opened room.
     if (existingRoom) {
-      this.deps.emitSDK('room:updated', { roomJid, updates: { isJoining: true, threadPublicConfirmed: undefined } })
+      this.deps.emitSDK('room:updated', { roomJid, updates: { isJoining: true, threadMucConfirmed: undefined } })
     } else {
       this.deps.emitSDK('room:added', { room: {
         jid: roomJid, name: getLocalPart(roomJid), nickname,
@@ -1571,11 +1571,15 @@ export class MUC extends BaseModule {
       logInfo(`Room features: ${roomJid} MAM=${supportsMAM} reactions=${supportsReactions} hats=${supportsHats} nonAnon=${isNonAnonymous} private=${isPrivate} moderation=${supportsModeration} irc=${isIrcGateway}`)
 
       const result = { supportsMAM, supportsReactions, supportsHats, isNonAnonymous, isPrivate, isIrcGateway, supportsModeration, name }
-      // Do not alter the meaning of isPrivate for media or exposure checks. Thread
-      // sends require affirmative, bare-room disco evidence (not merely "not private").
-      if (response.attrs.type === 'result' && response.attrs.from === roomJid && identity &&
-          features.includes('muc_public') && !isPrivate && !isIrcGateway && !features.includes('muc_passwordprotected')) {
-        this.affirmativePublicDisco.add(result)
+      // Access and visibility flags are independent of thread eligibility. Require
+      // room-level XEP-0030/XEP-0045 evidence, not service or occupant disco.
+      const discoIdentities = query.getChildren('identity', NS_DISCO_INFO)
+      if (response.is('iq') && response.attrs.type === 'result' && response.attrs.from === roomJid &&
+          roomJid === getBareJid(roomJid) && getLocalPart(roomJid) && getDomain(roomJid) && query.attrs.node === undefined &&
+          discoIdentities.some(i => i.attrs.category === 'conference' && i.attrs.type === 'text') &&
+          !discoIdentities.some(i => i.attrs.type === 'irc') &&
+          query.getChildren('feature', NS_DISCO_INFO).some(f => f.attrs.var === NS_MUC)) {
+        this.affirmativeMucDisco.add(result)
       }
       return result
     } catch (err) {

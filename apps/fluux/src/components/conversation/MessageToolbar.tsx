@@ -24,7 +24,7 @@ export interface MessageToolbarProps {
   showAvatar?: boolean
   /** Handler for reply button click */
   onReply: () => void
-  /** Opens a thread on a confirmed public room message. */
+  /** Opens a thread on a confirmed groupchat message or an eligible DM. */
   onStartThread?: (opener: HTMLButtonElement) => void
   /** Handler for edit button click */
   onEdit: () => void

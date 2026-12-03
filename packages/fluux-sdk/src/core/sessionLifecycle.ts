@@ -281,7 +281,7 @@ export class SessionLifecycleEngine {
     // reload) is authoritative; any diff the server accumulated during the
     // disconnect — occupant leaves/joins, messages, presence changes — is
     // delivered via the SM replay queue and patched onto that state. Retained
-    // rows are not self-join evidence for public thread writes.
+    // rows are not self-join evidence for room thread writes.
     //
     // Bookmarks are PEP items, not SM-queued stanzas, so they may have
     // changed on another client while disconnected. For long/unknown-duration

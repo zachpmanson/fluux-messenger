@@ -25,10 +25,10 @@ describe('room message window', () => {
     expect(roomStore.getState().messages.get('a@x')!.map((m) => m.id)).toEqual(['m1'])
   })
 
-  it('retains public encryption evidence even when a parked window never displays the message', async () => {
+  it('retains groupchat encryption evidence in a private room even when its parked window never displays the message', async () => {
     const jid = 'a@x'
     const encrypted = { unsupportedEncryption: { namespace: 'urn:xmpp:omemo:2', name: 'OMEMO' } }
-    roomStore.getState().addRoom(createRoom(jid, { joined: true }))
+    roomStore.getState().addRoom({ ...createRoom(jid, { joined: true }), isPrivate: true })
     await roomStore.getState().addMessage(jid, createRoomMessage(jid, 'nick', 'head', { id: 'head' }))
     roomStore.setState({ windowAtLiveEdge: new Map([[jid, false]]) })
     await roomStore.getState().addMessage(jid, { ...createRoomMessage(jid, 'nick', 'whisper'), ...encrypted, isPrivate: true })

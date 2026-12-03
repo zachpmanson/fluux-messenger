@@ -565,11 +565,11 @@ export class DemoClient extends XMPPClient {
     // Rooms: add, mark joined, populate occupants and messages
     const roomCoverage = new Map<string, CoverageRecord>()
     for (const { room, occupants, messages, requiredPassword } of data.rooms) {
-      this.emitSDK('room:added', { room: { ...room, threadPublicConfirmed: !requiredPassword && !room.isPrivate && !room.isIrcGateway } })
       // `joined: false` seeds a bookmarked room the user still has to enter
       // (its cached history shows, its occupant list does not) - the state a
       // password-protected room is in right after a restart.
       const startsJoined = room.joined !== false
+      this.emitSDK('room:added', { room: { ...room, threadMucConfirmed: startsJoined && !room.isIrcGateway } })
       if (requiredPassword) this.roomPasswords.set(room.jid, requiredPassword)
 
       if (startsJoined) {
@@ -881,12 +881,12 @@ export class DemoClient extends XMPPClient {
         }
       }
 
-      // In the simulated service, unknown rooms are created as public unless configured otherwise.
-      const room = roomStore.getState().getRoom(roomJid)
-      this.emitSDK('room:updated', { roomJid, updates: { threadPublicConfirmed: required === undefined && !room?.isPrivate && !room?.isIrcGateway } })
       // Emit SDK events in the same order as the real MUC.handlePresence
       this.emitSDK('room:joined', { roomJid, joined: true })
       this.emitSDK('room:self-occupant', { roomJid, occupant: selfOccupant })
+      // Simulated text MUCs advertise the MUC feature regardless of visibility.
+      const room = roomStore.getState().getRoom(roomJid)
+      this.emitSDK('room:updated', { roomJid, updates: { threadMucConfirmed: !room?.isIrcGateway } })
 
       // Settle the joinResult() deferred created by the real MUC.joinRoom():
       // we emit join events directly rather than routing a status-110

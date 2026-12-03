@@ -15,7 +15,7 @@ import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, within } from '@testing-library/react'
 import { useFocusZones } from '@/hooks/useFocusZones'
-import { DirectThreadWriteUncertainError, RoomThreadSendUnconfirmedError, directThreadHeadId, type ContactIdentity, type Message, type RoomMessage, type Room } from '@fluux/sdk'
+import { DirectThreadWriteUncertainError, E2EEManager, InMemoryStorageBackend, RoomThreadSendUnconfirmedError, directThreadHeadId, type ContactIdentity, type Message, type RoomMessage, type Room } from '@fluux/sdk'
 import { createRoomThreadDrafts } from './conversation/roomThreadDrafts'
 import type { ConversationEncryptionState } from '@/hooks/useConversationEncryptionState'
 import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
@@ -49,6 +49,7 @@ const h = vi.hoisted(() => ({
   blocked: new Set<string>(),
   contacts: new Map<string, ContactIdentity>(),
   encryption: { kind: 'disabled' } as ConversationEncryptionState,
+  e2ee: null as E2EEManager | null,
   ignored: {} as Record<string, never>,
 }))
 
@@ -63,7 +64,7 @@ vi.mock('@fluux/sdk', async (importOriginal) => {
     useContactIdentities: () => h.contacts,
     useReferencedMessage: () => undefined,
     useRoomMessageSnapshots: (_jid: string, messages: unknown) => messages,
-    useXMPPContext: () => ({ client: { e2ee: null, messages: h.archiveMessages } }),
+    useXMPPContext: () => ({ client: { e2ee: h.e2ee, messages: h.archiveMessages } }),
     findFirstMessageOfDay: h.findFirstMessageOfDay,
     useXMPP: () => ({ client: { profile: { fetchProfileDetails: vi.fn().mockResolvedValue(null) } }, sendRawXml: vi.fn(), onStanza: vi.fn(() => vi.fn()), on: vi.fn(() => vi.fn()), setPresence: vi.fn(), xml: vi.fn(), isConnected: () => false, getJid: () => null }),
     useRosterActions: () => ({ addContact: vi.fn(), removeContact: vi.fn(), renameContact: vi.fn() }),
@@ -215,7 +216,7 @@ function makeRoom(jid: string): Room {
   return {
     jid, name: 'Room', joined: true, nickname: 'Me', occupants: new Map(), typingUsers: new Set(),
     unreadCount: 0, mentionsCount: 0, isBookmarked: false, supportsMAM: true,
-    threadPublicConfirmed: true, selfOccupant: { nick: 'Me', role: 'participant', affiliation: 'member' },
+    threadMucConfirmed: true, selfOccupant: { nick: 'Me', role: 'participant', affiliation: 'member' },
   } as unknown as Room
 }
 
@@ -326,6 +327,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     h.contacts.clear()
     h.blocked.clear()
     h.encryption = { kind: 'disabled' }
+    h.e2ee = null
     h.focus = vi.fn()
     h.reportViewport = vi.fn()
     kind.activate(firstId, kind.messages())
@@ -738,7 +740,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(baseActive.sendMessage).not.toHaveBeenCalled()
     })
 
-    if (kind.name === 'room') it('discovers a loaded head before out-of-order replies without nesting or accepting aliases', async () => {
+    if (kind.name === 'room') it.each([false, true])('threads groupchat, not whispers, with room isPrivate=%s', async isPrivate => {
       const token = 'Room&Token'
       const common = { threadId: token }
       const head = Object.freeze(roomMessage('head', { stanzaId: token, timestamp: new Date('2024-01-16T10:00:00Z') }))
@@ -750,6 +752,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const wrongCase = roomMessage('wrong-case', { threadId: token.toLowerCase() })
       const second = roomMessage('second', common)
       kind.activate(firstId, [explicit, alias, invalid, head, second, nested, wrongCase, whisper])
+      ;(h.roomObject as Room).isPrivate = isPrivate
       baseActive.sendMessage.mockResolvedValueOnce('sent')
       kind.mount()
       expect(within(rowOf(explicit)).queryByRole('button', { name: 'chat.xmppThread.start' })).toBeNull()
@@ -821,7 +824,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       view.rerender(<Layout />)
       expect(draftOpener()).not.toBeInTheDocument()
       kind.activate(firstId, [roomMessage('whisper', { isPrivate: true, stanzaId: 'same-token', whisperWith: 'Alice' })])
-      Object.assign(h.roomObject as Room, { joined: false, isPrivate: true, threadPublicConfirmed: undefined })
+      Object.assign(h.roomObject as Room, { joined: false, isPrivate: true, threadMucConfirmed: undefined })
       view.rerender(<Layout />)
       const timeline = document.querySelector<HTMLElement>('[data-date-focus-target]')!
       timeline.focus()
@@ -844,10 +847,45 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(draftOpener()).not.toBeInTheDocument()
     })
 
-    if (kind.name === 'room') it('never offers a plaintext thread send after off-window encrypted public traffic', () => {
+    if (kind.name === 'room') it('keeps a private room draft read-only under strict policy or a MUC pin', () => {
+      const e2ee = new E2EEManager({
+        storage: new InMemoryStorageBackend(), account: { jid: h.account },
+        xmpp: { sendStanza: vi.fn(), queryDisco: vi.fn(), publishPEP: vi.fn(), retractPEP: vi.fn(), deletePEP: vi.fn(), queryPEP: vi.fn(), subscribePEP: vi.fn() },
+      })
+      h.e2ee = e2ee
       const head = roomMessage('head', { stanzaId: 'room-token' })
       kind.activate(firstId, [head])
-      ;(h.roomObject as Room).hasEncryptedRoomTraffic = true
+      ;(h.roomObject as Room).isPrivate = true
+      kind.mount()
+      fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      const panel = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))
+      const editor = () => panel.getByRole('combobox', { name: 'chat.xmppThread.write' })
+      const submit = () => panel.getByRole('button', { name: 'Send' })
+      fireEvent.change(editor(), { target: { value: 'Keep this draft' } })
+      expect(submit()).toBeEnabled()
+
+      const target = { kind: 'muc' as const, room: firstId, participants: [] }
+      const expectReadOnly = () => {
+        expect(editor()).toHaveValue('Keep this draft')
+        expect(editor()).toHaveAttribute('readonly')
+        expect(submit()).toBeDisabled()
+        fireEvent.submit(submit().closest('form')!)
+        expect(baseActive.sendMessage).not.toHaveBeenCalled()
+      }
+      act(() => e2ee.setSendPolicy('strict'))
+      expectReadOnly()
+      act(() => e2ee.setSendPolicy('opportunistic'))
+      expect(submit()).toBeEnabled()
+      act(() => e2ee.setPinnedStrategy(target, 'not-registered'))
+      expectReadOnly()
+      act(() => e2ee.setPinnedStrategy(target, null))
+      expect(submit()).toBeEnabled()
+    })
+
+    if (kind.name === 'room') it('never offers a plaintext thread send after off-window encrypted groupchat traffic', () => {
+      const head = roomMessage('head', { stanzaId: 'room-token' })
+      kind.activate(firstId, [head])
+      Object.assign(h.roomObject as Room, { isPrivate: true, hasEncryptedRoomTraffic: true })
       kind.mount()
       fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })

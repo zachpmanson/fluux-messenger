@@ -3,7 +3,7 @@ import { editableForward } from '../utils/forwardMessage'
 import { isSpamModerated } from '@/utils/spamModeration'
 import { SpamModerationOption } from './SpamModerationOption'
 import { RoomReadBadge } from './RoomReadMarkers'
-import type { GapInterval, MessageRowRef, PresenceShow, RoomReadMarkers } from '@fluux/sdk'
+import { useXMPPContext, type GapInterval, type MessageRowRef, type PresenceShow, type RoomReadMarkers } from '@fluux/sdk'
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useId, useMemo, useSyncExternalStore, memo, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { shallow } from 'zustand/shallow'
@@ -139,6 +139,12 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   // management actions come from the focused hooks below (they subscribe to no
   // store, so they add no re-render triggers).
   const { activeRoom, activeMessages, activeMessageIngressVersion, activeTypingUsers, sendMessage, sendWhisper, sendReaction, sendCorrection, retractMessage, sendChatState, sendWhisperChatState, activeAnimation, sendEasterEgg, clearAnimation, clearFirstNewMessageId, advanceReadPointer, fetchOlderHistory, loadMessagesAround, loadNewer, recenterToLatest, windowAtLiveEdge, continueRoomCatchUp, activeHistoryState, targetMessageId, clearTargetMessageId, firstNewMessageRow, firstNewMessageIsProvisional, firstNewMessageCount, readPointerRow, peerReadMarkers } = useRoomActive()
+  const { client } = useXMPPContext()
+  const e2ee = client.e2ee
+  const subscribeThreadPolicy = useCallback((notify: () => void) =>
+    e2ee?.onConversationSecurityChanged(changed => { if (changed === null) notify() }) ?? (() => {}), [e2ee])
+  const readThreadPolicy = useCallback(() => canSendRoomThread(activeRoom ?? undefined, e2ee), [activeRoom, e2ee])
+  const threadPolicyAllowsSend = useSyncExternalStore(subscribeThreadPolicy, readThreadPolicy)
   detectRenderLoop('RoomView', activeMessageIngressVersion)
   const interiorPlacementVersion = useRoomStore((state) => {
     const jid = state.activeRoomJid
@@ -370,7 +376,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
 
   const membershipPhase = selectRoomMembershipPhase(activeRoom)
   const account = getStorageScopeJid() ?? (connectionJid ? getBareJid(connectionJid) : null)
-  const canSendThread = !!account && thread.isConnected && membershipPhase === 'joined' && canSendRoomThread(activeRoom)
+  const canSendThread = !!account && thread.isConnected && membershipPhase === 'joined' && threadPolicyAllowsSend
 
   // Room media trust: open rooms are public; members-only/hidden are private.
   // A room whose disco hasn't resolved has isPrivate falsy → treated as public
@@ -397,7 +403,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
           />
         )}
         xmppRoom={{
-          allowHeads: !activeRoom.isPrivate && !activeRoom.isIrcGateway,
+          allowHeads: !activeRoom.isIrcGateway,
           jid: activeRoom.jid,
           account,
           drafts: roomThreadDrafts ?? localThreadDrafts,

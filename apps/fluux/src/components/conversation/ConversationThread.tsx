@@ -49,7 +49,7 @@ interface ConversationThreadProps {
   xmppMessages?: readonly (Message | RoomMessage)[]
   /** Render the filtered window with the view’s own message renderer. */
   renderXmppList?: (messages: (Message | RoomMessage)[], listId: string) => ReactNode
-  /** Only provided for rooms that support public thread heads. */
+  /** Room thread index and composer; room access privacy is separate from whispers. */
   xmppRoom?: { jid: string; allowHeads: boolean; account: string | null; drafts: RoomThreadDrafts; send?: (body: string, threadId: string) => Promise<string> }
   xmppDirect?: { jid: string; account: string | null; drafts: RoomThreadDrafts; sendProtection?: ThreadProtection; send: (body: string, threadId: string, protection: ThreadProtection) => Promise<string> }
   composer: ReactNode

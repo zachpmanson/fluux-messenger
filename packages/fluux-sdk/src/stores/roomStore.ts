@@ -1,4 +1,4 @@
-import { isEncryptedPublicRoomRow } from '../core/roomThreadPolicy'
+import { isEncryptedGroupchatRow } from '../core/roomThreadPolicy'
 import { saveDateLookupPage } from './shared/dateLookupCache'
 import { badgeMessageKey } from '../diagnostics/badgeIdentity'
 import { handoffMessageUpdate, messageUpdateFields } from './shared/messageUpdateHandoff'
@@ -723,7 +723,7 @@ const ROOM_ENTITY_FIELDS = Object.keys({
   isBookmarked: true, autojoin: true, password: true, bookmarkNick: true, bookmarkExtensions: true, isQuickChat: true,
   supportsMAM: true, supportsReactions: true, supportsHats: true,
   supportsModeration: true, isIrcGateway: true, isNonAnonymous: true,
-  isPrivate: true, threadPublicConfirmed: true, hasEncryptedRoomTraffic: true, muted: true,
+  isPrivate: true, threadMucConfirmed: true, hasEncryptedRoomTraffic: true, muted: true,
 } satisfies Record<keyof RoomEntity, true>) as readonly (keyof RoomEntity)[]
 
 const ROOM_META_FIELDS = Object.keys({
@@ -775,7 +775,7 @@ function commitRoomUpdate(
   const existing = state.rooms.get(roomJid)
   if (!existing) return null
 
-  if (update.joined === false) update = { ...update, threadPublicConfirmed: undefined }
+  if (update.joined === false) update = { ...update, threadMucConfirmed: undefined }
   const newRooms = new Map(state.rooms)
   newRooms.set(roomJid, { ...existing, ...update })
   const result: Partial<RoomState> = { rooms: newRooms }
@@ -1005,7 +1005,7 @@ function commitCachedRoomMessages(state: RoomState, roomJid: string, rawMerged: 
 function observeRoomEncryption(roomJid: string, rows: readonly RoomMessage[]): void {
   const state = roomStore.getState()
   const room = state.rooms.get(roomJid)
-  if (room && !room.hasEncryptedRoomTraffic && rows.some(row => row.roomJid === roomJid && isEncryptedPublicRoomRow(row))) {
+  if (room && !room.hasEncryptedRoomTraffic && rows.some(row => row.roomJid === roomJid && isEncryptedGroupchatRow(row))) {
     state.updateRoom(roomJid, { hasEncryptedRoomTraffic: true })
   }
 }
@@ -1538,8 +1538,8 @@ export const roomStore = createStore<RoomState>()(
         isIrcGateway: room.isIrcGateway,
         isNonAnonymous: room.isNonAnonymous,
         isPrivate: room.isPrivate,
-        threadPublicConfirmed: room.threadPublicConfirmed,
-        hasEncryptedRoomTraffic: room.hasEncryptedRoomTraffic || state.rooms.get(room.jid)?.hasEncryptedRoomTraffic || (resident.some(isEncryptedPublicRoomRow) || undefined),
+        threadMucConfirmed: room.threadMucConfirmed,
+        hasEncryptedRoomTraffic: room.hasEncryptedRoomTraffic || state.rooms.get(room.jid)?.hasEncryptedRoomTraffic || (resident.some(isEncryptedGroupchatRow) || undefined),
         muted: room.muted,
       }
       const existingMeta = state.roomMeta.get(room.jid)
@@ -1709,7 +1709,7 @@ export const roomStore = createStore<RoomState>()(
         joined,
         // Clear isJoining flag when join completes (success or failure)
         isJoining: false,
-        ...(!joined && { threadPublicConfirmed: undefined }),
+        ...(!joined && { threadMucConfirmed: undefined }),
         // Reset counts and session-only notifyAll when leaving (joined = false)
         unreadCount: joined ? existing.unreadCount : 0,
         mentionsCount: joined ? existing.mentionsCount : 0,
@@ -1722,7 +1722,7 @@ export const roomStore = createStore<RoomState>()(
       const newEntities = new Map(state.roomEntities)
       const existingEntity = newEntities.get(roomJid)
       if (existingEntity) {
-        newEntities.set(roomJid, { ...existingEntity, joined, isJoining: false, ...(!joined && { threadPublicConfirmed: undefined }) })
+        newEntities.set(roomJid, { ...existingEntity, joined, isJoining: false, ...(!joined && { threadMucConfirmed: undefined }) })
       }
 
       // Update metadata (unreadCount, mentionsCount, notifyAll)
@@ -1750,12 +1750,12 @@ export const roomStore = createStore<RoomState>()(
 
       for (const [jid, room] of newRooms) {
         if (room.joined || room.isJoining) {
-          newRooms.set(jid, { ...room, joined: false, isJoining: false, threadPublicConfirmed: undefined })
+          newRooms.set(jid, { ...room, joined: false, isJoining: false, threadMucConfirmed: undefined })
         }
       }
       for (const [jid, entity] of newEntities) {
         if (entity.joined || entity.isJoining) {
-          newEntities.set(jid, { ...entity, joined: false, isJoining: false, threadPublicConfirmed: undefined })
+          newEntities.set(jid, { ...entity, joined: false, isJoining: false, threadMucConfirmed: undefined })
         }
       }
 
