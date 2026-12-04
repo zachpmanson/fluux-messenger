@@ -151,6 +151,9 @@ export type { ComposerChangeEvent, ComposerInputElement, ComposerSelectEvent }
 
 export type { PendingAttachment }
 
+// The textarea uses React events; the room editor handles native keys before Lexical.
+export type ComposerKeyEvent = KeyboardEvent | React.KeyboardEvent<ComposerInputElement>
+
 interface MessageComposerProps {
   onExplicitTextEdit?: (text: string) => void
   /** Ref for the textarea element (for focus zones) */
@@ -202,7 +205,7 @@ interface MessageComposerProps {
     mergedRef: (node: ComposerInputElement | null) => void
     value: string
     onChange: (e: ComposerChangeEvent) => void
-    onKeyDown: (e: React.KeyboardEvent<ComposerInputElement>) => void
+    onKeyDown: (e: ComposerKeyEvent) => void
     onSelect?: (e: ComposerSelectEvent) => void
     onPaste?: (e: React.ClipboardEvent<HTMLElement>) => void
     placeholder: string
@@ -726,7 +729,7 @@ export function MessageComposer({
     }, PAUSED_TIMEOUT_MS)
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: Pick<Event, 'preventDefault'>) => {
     e.preventDefault()
     if (disabled || sendDisabled) return
 
@@ -832,8 +835,9 @@ export function MessageComposer({
     selectEmoji(emojiAutocomplete.state.selectedIndex)
   }
 
-  const handleKeyDown = (e: React.KeyboardEvent<ComposerInputElement>) => {
-    if (e.nativeEvent.isComposing) return
+  const handleKeyDown = (e: ComposerKeyEvent) => {
+    const nativeEvent = 'nativeEvent' in e ? e.nativeEvent : e
+    if (nativeEvent.isComposing || nativeEvent.keyCode === 229) return
     // The capture handler above already accepted the suggestion for this key.
     if (e.key === 'Tab' && e.defaultPrevented) return
     const enterSends = e.key === 'Enter' && !e.shiftKey && !usesMobileEnterKey()
