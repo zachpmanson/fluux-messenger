@@ -23,7 +23,7 @@ import type { CopyMessageMeta } from '@/utils/buildCopyText'
 import { deriveCopyBody } from '@/utils/copyMessageBody'
 import { Shield, Crown, Loader2, LogIn, AlertCircle, MessageCircle, EyeOff, User, Settings, Ear, X, Hash } from 'lucide-react'
 import { TextInput } from './ui/TextInput'
-import { MessageComposer, type ReplyInfo, type EditInfo, type MessageComposerHandle, type PendingAttachment, type ComposerAutocompleteAriaProps, type ComposerInputElement, type ComposerChangeEvent, type ComposerSelectEvent } from './MessageComposer'
+import { MessageComposer, type ReplyInfo, type EditInfo, type MessageComposerHandle, type PendingAttachment, type ComposerAutocompleteAriaProps, type ComposerInputElement, type ComposerChangeEvent, type ComposerKeyEvent, type ComposerSelectEvent } from './MessageComposer'
 import { MentionAutocompleteMenu } from './composer/MentionAutocompleteMenu'
 import { RoomComposerEditor } from './composer/RoomComposerEditor'
 import { useMentionReferences } from './composer/useMentionReferences'
@@ -2238,7 +2238,7 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
     mergedRef: (node: ComposerInputElement | null) => void
     value: string
     onChange: (e: ComposerChangeEvent) => void
-    onKeyDown: (e: React.KeyboardEvent<ComposerInputElement>) => void
+    onKeyDown: (e: ComposerKeyEvent) => void
     onSelect?: (e: ComposerSelectEvent) => void
     onPaste?: (e: React.ClipboardEvent<HTMLElement>) => void
     placeholder: string
@@ -2259,7 +2259,7 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
     // Keyboard handling for the completion menus. Backspace/Delete need nothing
     // here: a mention is one unit of the editor, so it goes in one keystroke.
     const handleKeyDown = (e: KeyboardEvent) => {
-      const enterSelectsSuggestion = e.key === 'Enter' && !usesMobileEnterKey()
+      const enterSelectsSuggestion = e.key === 'Enter' && !e.shiftKey && !usesMobileEnterKey()
 
       // Handle command-menu keyboard navigation. Takes precedence over the mention
       // menu -- in practice they are mutually exclusive (command menu only triggers
@@ -2315,7 +2315,7 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
       }
 
       // Pass to base handler for enter to send
-      baseKeyDown(e as unknown as React.KeyboardEvent<ComposerInputElement>)
+      baseKeyDown(e)
     }
 
     return (
