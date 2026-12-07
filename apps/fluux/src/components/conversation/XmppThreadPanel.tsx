@@ -118,7 +118,7 @@ export function XmppThreadPanel({ selection, children, onClose, onOpenMembers, c
       onDragLeave={event => event.stopPropagation()}
       onDrop={event => { event.preventDefault(); event.stopPropagation() }}
       className={isRoom
-        ? 'flex w-full min-h-0 min-w-0 flex-col bg-fluux-chat md:w-64 lg:w-full md:border-s md:border-fluux-bg'
+        ? 'flex w-full min-h-0 min-w-0 flex-col bg-fluux-chat md:border-s md:border-fluux-bg'
         : 'flex w-full min-h-0 min-w-0 flex-col bg-fluux-chat xl:border-s xl:border-fluux-border'}
     >
       <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-fluux-bg ps-4 pe-2">

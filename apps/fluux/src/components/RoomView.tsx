@@ -567,7 +567,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
                 onClick={panel ? closeThread : handleCloseOccupants}
                 className="fixed-below-titlebar z-[32] bg-black/50 max-md:hidden lg:hidden"
               />
-              <ResizableRightPanel room docked={docked} label={t(panel ? 'chat.xmppThread.title' : 'rooms.members')}
+              <ResizableRightPanel kind={panel ? 'room-thread' : 'room-members'} docked={docked} label={t(panel ? 'chat.xmppThread.title' : 'rooms.members')}
                 onClose={panel ? closeThread : handleCloseOccupants}>
                 {panel || <RegionErrorBoundary region="occupants" variant="panel" resetKey={activeRoom.jid}>
                   <OccupantPanel

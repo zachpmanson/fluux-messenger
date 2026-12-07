@@ -429,7 +429,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(resize).toHaveFocus()
       expect(fireEvent.keyDown(resize, { key: 'ArrowLeft' })).toBe(false)
       expect(resize).toHaveFocus()
-      localStorage.removeItem(`fluux:right-panel-width:${kind.name === 'room' ? 'room' : 'dm'}`)
+      localStorage.removeItem(`fluux:right-panel-width:${kind.name === 'room' ? 'room-thread' : 'dm'}`)
       tab()
       expect(close).toHaveFocus()
       tab()
@@ -670,12 +670,13 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(head).not.toHaveProperty('threadId')
     })
 
-    if (kind.name === 'room') it('switches between Members and Threads in the same room accessory', () => {
+    if (kind.name === 'room') it('restores Members after switching threads and remembers separate sidebar widths', () => {
       const width = window.innerWidth
       window.innerWidth = 1100
       try {
         const head = roomMessage('head', { stanzaId: 'room-token' })
-        kind.activate(firstId, [head])
+        const other = roomMessage('other', { stanzaId: 'other-token' })
+        kind.activate(firstId, [head, other])
         function Layout() {
           const [members, setMembers] = React.useState(false)
           return <><RoomView showOccupants={members} onShowOccupantsChange={setMembers} />
@@ -683,31 +684,42 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         }
         render(<Layout />)
         Object.defineProperty(root(), 'clientWidth', { value: 800 })
+        const openThread = (row: RoomMessage) => fireEvent.click(within(rowOf(row)).getByRole('button', { name: 'chat.xmppThread.start' }))
+        const threadPanel = () => screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+        const resize = (name: string) => screen.getByRole('separator', { name })
+        const members = () => screen.queryByTestId('occupant-panel')
+        const closeMembers = () => screen.getByRole('button', { name: 'Close members' })
+
         fireEvent.click(screen.getByRole('button', { name: 'Show members' }))
-        const slot = screen.getByTestId('occupant-panel').closest('[data-room-accessory]')
-        const resize = within(slot as HTMLElement).getByRole('separator', { name: 'rooms.members' })
-        expect(resize).toHaveAttribute('aria-valuenow', '256')
-        fireEvent.keyDown(resize, { key: 'ArrowLeft' })
-        expect(resize).toHaveAttribute('aria-valuenow', '272')
-        fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
-        const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
-        expect(screen.queryByTestId('occupant-panel')).toBeNull()
-        expect(panel.closest('[data-room-accessory]')).toBe(slot)
-        expect(screen.getByRole('separator', { name: 'chat.xmppThread.title' })).toBe(resize)
-        expect(resize).toHaveAttribute('aria-valuenow', '272')
-        fireEvent.keyDown(resize, { key: 'ArrowLeft' })
-        fireEvent.click(within(panel).getByRole('button', { name: 'rooms.members' }))
-        expect(panel).not.toBeInTheDocument()
-        expect(screen.getByTestId('occupant-panel').closest('[data-room-accessory]')).toBe(slot)
-        expect(screen.getByRole('button', { name: 'Close members' })).toHaveFocus()
-        expect(resize).toHaveAttribute('aria-valuenow', '288')
-        fireEvent.click(screen.getByRole('button', { name: 'Close members' }))
-        expect(resize).not.toBeInTheDocument()
-        fireEvent.click(screen.getByRole('button', { name: 'Show members' }))
-        expect(screen.getByRole('separator', { name: 'rooms.members' })).toHaveAttribute('aria-valuenow', '288')
+        const slot = members()?.closest('[data-room-accessory]')
+        expect(resize('rooms.members')).toHaveAttribute('aria-valuenow', '256')
+        fireEvent.keyDown(resize('rooms.members'), { key: 'ArrowLeft' })
+
+        openThread(head)
+        expect(members()).toBeNull()
+        expect(threadPanel().closest('[data-room-accessory]')).toBe(slot)
+        expect(resize('chat.xmppThread.title')).toHaveAttribute('aria-valuenow', '416')
+        fireEvent.keyDown(resize('chat.xmppThread.title'), { key: 'ArrowLeft' })
+        openThread(other)
+        fireEvent.keyDown(resize('chat.xmppThread.title'), { key: 'Escape' })
+        expect(members()?.closest('[data-room-accessory]')).toBe(slot)
+        expect(closeMembers()).toHaveFocus()
+        expect(resize('rooms.members')).toHaveAttribute('aria-valuenow', '272')
+
+        fireEvent.click(closeMembers())
+        openThread(head)
+        expect(resize('chat.xmppThread.title')).toHaveAttribute('aria-valuenow', '432')
+        fireEvent.click(within(threadPanel()).getByRole('button', { name: 'common.close' }))
+        expect(members()).toBeNull()
+
+        openThread(head)
+        fireEvent.click(within(threadPanel()).getByRole('button', { name: 'rooms.members' }))
+        expect(closeMembers()).toHaveFocus()
+        expect(resize('rooms.members')).toHaveAttribute('aria-valuenow', '272')
       } finally {
         window.innerWidth = width
-        localStorage.removeItem('fluux:right-panel-width:room')
+        localStorage.removeItem('fluux:right-panel-width:room-members')
+        localStorage.removeItem('fluux:right-panel-width:room-thread')
       }
     })
 

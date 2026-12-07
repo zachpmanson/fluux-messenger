@@ -3,6 +3,12 @@ import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type Keyb
 const MIN_PANEL_WIDTH = 208
 const MIN_TIMELINE_WIDTH = 256
 const KEY_STEP = 16
+const DEFAULT_WIDTH = { dm: 320, 'room-members': 256, 'room-thread': 416 } as const
+type RightPanelKind = keyof typeof DEFAULT_WIDTH
+
+function widthKey(kind: RightPanelKind) {
+  return `fluux:right-panel-width:${kind}`
+}
 
 function readWidth(key: string, fallback: number) {
   try {
@@ -20,10 +26,10 @@ function inwardDirection(element: HTMLElement) {
   return getComputedStyle(element).direction === 'rtl' ? 1 : -1
 }
 
-/** A horizontally docked accessory at inline-end. Overlay geometry stays entirely in CSS. */
-export function ResizableRightPanel({ docked, room = false, label, onClose, children }: {
+/** A horizontally docked accessory at inline-end. Each pane remembers its own docked width. */
+export function ResizableRightPanel({ docked, kind = 'dm', label, onClose, children }: {
   docked: boolean
-  room?: boolean
+  kind?: RightPanelKind
   label: string
   onClose: () => void
   children: ReactNode
@@ -31,9 +37,20 @@ export function ResizableRightPanel({ docked, room = false, label, onClose, chil
   const id = useId()
   const panel = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: number; x: number; width: number; preferred: number; direction: number; latest: number } | null>(null)
-  const storageKey = `fluux:right-panel-width:${room ? 'room' : 'dm'}`
-  const [preferred, setPreferred] = useState(() => readWidth(storageKey, room ? 256 : 320))
+  const room = kind !== 'dm'
+  const [widths, setWidths] = useState(() => ({
+    dm: readWidth(widthKey('dm'), DEFAULT_WIDTH.dm),
+    'room-members': readWidth(widthKey('room-members'), DEFAULT_WIDTH['room-members']),
+    'room-thread': readWidth(widthKey('room-thread'), DEFAULT_WIDTH['room-thread']),
+  }))
+  const preferred = widths[kind]
+  const setPreferred = (width: number) => setWidths(previous => ({ ...previous, [kind]: width }))
   const [contentWidth, setContentWidth] = useState(0)
+
+  useLayoutEffect(() => {
+    // Changing panes replaces the separator, so an in-progress drag must not transfer.
+    return () => { drag.current = null }
+  }, [kind])
 
   useLayoutEffect(() => {
     const content = panel.current?.parentElement
@@ -81,7 +98,7 @@ export function ResizableRightPanel({ docked, room = false, label, onClose, chil
     delete event.currentTarget.dataset.resizing
     if (event.currentTarget.hasPointerCapture(active.id)) event.currentTarget.releasePointerCapture(active.id)
     // On cancel/lost capture, keep the last position that was actually applied.
-    if (active.latest !== active.width) saveWidth(storageKey, active.latest)
+    if (active.latest !== active.width) saveWidth(widthKey(kind), active.latest)
   }
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
@@ -103,7 +120,7 @@ export function ResizableRightPanel({ docked, room = false, label, onClose, chil
     event.stopPropagation()
     if (next === width || drag.current) return
     setPreferred(Math.max(MIN_PANEL_WIDTH, next))
-    saveWidth(storageKey, next)
+    saveWidth(widthKey(kind), next)
   }
 
   return (
@@ -112,11 +129,12 @@ export function ResizableRightPanel({ docked, room = false, label, onClose, chil
       ref={panel}
       data-room-accessory={room ? '' : undefined}
       className={room
-        ? 'absolute inset-0 z-20 flex min-h-0 min-w-0 md:fixed md:inset-auto md:bottom-0 md:top-[var(--fluux-window-titlebar-height)] md:end-0 md:z-40 md:shadow-xl md:animate-drawer-in lg:relative lg:inset-auto lg:z-auto lg:shadow-none lg:shrink-0 lg:@container/members lg:w-[var(--right-panel-width)]'
+        ? 'absolute inset-0 z-20 flex min-h-0 min-w-0 md:fixed md:inset-auto md:bottom-0 md:top-[var(--fluux-window-titlebar-height)] md:end-0 md:z-40 md:shadow-xl md:animate-drawer-in md:w-[var(--right-panel-drawer-width)] lg:relative lg:inset-auto lg:z-auto lg:shadow-none lg:shrink-0 lg:@container/members lg:w-[var(--right-panel-width)]'
         : 'absolute inset-0 z-20 flex min-h-0 min-w-0 xl:relative xl:inset-auto xl:shrink-0 xl:w-[var(--right-panel-width)]'}
-      style={{ '--right-panel-width': `${width}px` } as CSSProperties}
+      style={{ '--right-panel-width': `${width}px`, '--right-panel-drawer-width': `${DEFAULT_WIDTH[kind]}px` } as CSSProperties}
     >
       {docked && contentWidth > 0 && <div
+        key={kind}
         role="separator"
         tabIndex={0}
         aria-label={label}

@@ -76,15 +76,20 @@ export function ConversationThread({
   const rootRef = useRef<HTMLDivElement>(null)
   const draftScope = xmppRoom ?? xmppDirect
   const account = draftScope?.account
-  const [opened, setOpened] = useState<{ id: typeof id; account: typeof account; selection: ThreadSelection; opener: HTMLElement | null } | null>(null)
-  // Reset before rendering on an account/conversation switch or when a foreground pane covers the view.
+  const [opened, setOpened] = useState<{
+    id: typeof id; account: typeof account; selection: ThreadSelection; opener: HTMLElement | null; returnToMembers: boolean
+  } | null>(null)
+  // An explicit switch to Members, or a change of view, discards the temporary thread.
   const selected = opened?.id === id && opened?.account === account && !covered && !roomAccessory?.membersOpen ? opened : null
   if (opened && !selected) setOpened(null)
   const restoreThreadFocus = useRef<{ opener: HTMLElement | null } | null>(null)
   const closeMembers = roomAccessory?.membersOpen ? roomAccessory.closeMembers : undefined
   const openXmppThread = useCallback((selection: ThreadSelection, opener: HTMLElement | null) => {
     closeMembers?.()
-    setOpened({ id, account, selection, opener })
+    setOpened(previous => ({
+      id, account, selection, opener,
+      returnToMembers: !!closeMembers || (!!previous && previous.id === id && previous.account === account && previous.returnToMembers),
+    }))
   }, [id, account, closeMembers])
   const xmppRoomJid = xmppRoom?.jid
   const allowHeads = xmppRoom?.allowHeads
@@ -105,8 +110,10 @@ export function ConversationThread({
   const sendRoom = isRoomThread && allowHeads && messages.length ? xmppRoom?.send : undefined
   const sendDirect = messages.length && directSelection && directSelection.protection === sendProtection ? xmppDirect?.send : undefined
   const closeXmppThread = () => {
-    restoreThreadFocus.current = selected
+    const reopenMembers = selected?.returnToMembers ? roomAccessory?.openMembers : undefined
+    restoreThreadFocus.current = reopenMembers ? null : selected
     setOpened(null)
+    reopenMembers?.()
   }
   useLayoutEffect(() => {
     const restore = restoreThreadFocus.current

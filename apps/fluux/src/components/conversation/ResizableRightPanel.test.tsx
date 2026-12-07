@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ResizableRightPanel } from './ResizableRightPanel'
 
-const roomKey = 'fluux:right-panel-width:room'
+const roomKey = 'fluux:right-panel-width:room-members'
 const dmKey = 'fluux:right-panel-width:dm'
 let contentWidth: number
 let measure: () => void
@@ -12,7 +12,7 @@ function Fixture({ room = false, docked = true }: { room?: boolean; docked?: boo
   return <div ref={element => {
     if (element) Object.defineProperty(element, 'clientWidth', { configurable: true, get: () => contentWidth })
   }}>
-    <ResizableRightPanel room={room} docked={docked} label="Threads" onClose={() => {}}>
+    <ResizableRightPanel kind={room ? 'room-members' : 'dm'} docked={docked} label="Threads" onClose={() => {}}>
       <p>Thread history</p>
     </ResizableRightPanel>
   </div>
