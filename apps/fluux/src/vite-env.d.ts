@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 // Build-time injected constants
+declare const __DEPLOY_REVISION__: string
 declare const __APP_VERSION__: string
 declare const __GIT_COMMIT__: string
 /** Anomaly instrumentation gate — see src/anomaly/gate.ts for the build matrix. */
