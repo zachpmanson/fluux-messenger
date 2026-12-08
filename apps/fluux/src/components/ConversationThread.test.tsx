@@ -184,7 +184,8 @@ vi.mock('./MessageComposer', async (importOriginal) => {
         setText: () => {},
         placeCaret: () => {},
       }))
-      return <div data-testid="composer" />
+      return <div data-testid="composer"><textarea aria-label="Main composer" ref={props.textareaRef as React.Ref<HTMLTextAreaElement>}
+        value={props.value ?? ''} onChange={event => props.onValueChange?.(event.target.value)} /></div>
   }
 })
 
@@ -197,7 +198,7 @@ vi.mock('./RoomHeader', () => ({
     h.headerProps = { ...props }
     return <div data-testid="header">
       <button type="button" data-header-overflow-trigger>Conversation actions</button>
-      <button type="button" onClick={props.onToggleOccupants}>{props.showOccupants ? 'rooms.hideMembers' : 'rooms.showMembers'}</button>
+      <button type="button" data-room-members-toggle onClick={props.onToggleOccupants}>{props.showOccupants ? 'rooms.hideMembers' : 'rooms.showMembers'}</button>
     </div>
   },
 }))
@@ -767,8 +768,8 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     })
 
     if (kind.name === 'room') it('keeps Members navigation in the room header and remembers separate sidebar widths', () => {
-      const width = window.innerWidth
-      window.innerWidth = 1100
+      const matchMedia = window.matchMedia
+      window.matchMedia = query => Object.assign(matchMedia(query), { matches: query === '(width < 80rem)' })
       try {
         const head = roomMessage('head', { stanzaId: 'room-token' })
         const other = roomMessage('other', { stanzaId: 'other-token' })
@@ -790,20 +791,17 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         })
 
         fireEvent.click(membersToggle())
-        const slot = members()?.closest('[data-room-accessory]')
         expect(resize('rooms.members')).toHaveAttribute('aria-valuenow', '256')
         fireEvent.keyDown(resize('rooms.members'), { key: 'ArrowLeft' })
 
         fireEvent.click(threadOpener(head))
         expect(members()).toBeNull()
-        expect(threadPanel().closest('[data-room-accessory]')).toBe(slot)
         expect(within(closeThread().closest('header')!).getAllByRole('button')).toEqual([closeThread()])
         expect(closeThread()).toHaveFocus()
         expect(resize('chat.xmppThread.title')).toHaveAttribute('aria-valuenow', '416')
         fireEvent.keyDown(resize('chat.xmppThread.title'), { key: 'ArrowLeft' })
         fireEvent.click(threadOpener(other))
         fireEvent.keyDown(resize('chat.xmppThread.title'), { key: 'Escape' })
-        expect(members()?.closest('[data-room-accessory]')).toBe(slot)
         expect(closeMembers()).toHaveFocus()
         expect(resize('rooms.members')).toHaveAttribute('aria-valuenow', '272')
 
@@ -824,7 +822,177 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         fireEvent.click(membersToggle(true))
         expect(members()).toBeNull()
       } finally {
-        window.innerWidth = width
+        window.matchMedia = matchMedia
+        localStorage.removeItem('fluux:right-panel-width:room-members')
+        localStorage.removeItem('fluux:right-panel-width:room-thread')
+      }
+    })
+
+    if (kind.name === 'room') it('docks both accessories within the measured room row and keeps the thread when the row narrows', () => {
+      const head = roomMessage('head', { stanzaId: 'room-token' })
+      kind.activate(firstId, [head])
+      const originalMatchMedia = window.matchMedia
+      const responsive = ['(width < 80rem)', '(width < 64rem)'].map(query => Object.assign(new EventTarget(), {
+        media: query, matches: false, onchange: null, addListener: vi.fn(), removeListener: vi.fn(),
+      }) as MediaQueryList)
+      window.matchMedia = query => responsive.find(media => media.media === query) ?? originalMatchMedia(query)
+      const changeBreakpoint = (media: MediaQueryList, matches = true) => act(() => {
+        Object.assign(media, { matches })
+        media.dispatchEvent(new Event('change'))
+      })
+      let rowWidth = 1000
+      let notifyRow: (() => void) | undefined
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(private notify: () => void) {}
+        observe(target: HTMLElement) {
+          if (target.matches('[data-conversation-thread]')) notifyRow = this.notify
+        }
+        unobserve() {}
+        disconnect() {}
+      })
+      function Layout({ mobile = false }: { mobile?: boolean }) {
+        const [members, setMembers] = React.useState(false)
+        const sidebarList = React.useRef<HTMLDivElement>(null)
+        const mainContent = React.useRef<HTMLElement>(null)
+        const composer = React.useRef<HTMLElement>(null)
+        useFocusZones({ sidebarList, mainContent, composer })
+        return <RoomView mainContentRef={mainContent} composerRef={composer} showOccupants={members} onShowOccupantsChange={setMembers}
+          covered={mobile && members} renderMobileOccupants={mobile && members ? panel => <div data-testid="mobile-members">{panel}</div> : undefined} />
+      }
+      const changeRow = (width: number) => act(() => { rowWidth = width; notifyRow?.() })
+      const toggle = () => within(screen.getByTestId('header')).getByRole('button', { name: /^rooms\.(show|hide)Members$/ })
+      const members = () => screen.queryByTestId('occupant-panel')
+      const closeMembers = () => screen.getByRole('button', { name: 'Close members' })
+      const panel = () => screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      const closeThread = () => within(panel()).getByRole('button', { name: 'common.close' })
+      const editor = () => within(panel()).getByRole('combobox', { name: 'chat.xmppThread.write' })
+      const memberHandle = () => screen.getByRole('separator', { name: 'rooms.members' })
+      const threadHandle = () => screen.getByRole('separator', { name: 'chat.xmppThread.title' })
+      const value = (handle: HTMLElement, width: number) => expect(handle).toHaveAttribute('aria-valuenow', String(width))
+      const key = (handle: HTMLElement, key: string) => fireEvent.keyDown(handle, { key })
+      const viewportWidth = window.innerWidth
+      try {
+        const view = render(<Layout />)
+        Object.defineProperty(root(), 'clientWidth', { configurable: true, get: () => rowWidth })
+        const opener = within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' })
+        const main = screen.getByRole('textbox', { name: 'Main composer' })
+        fireEvent.change(main, { target: { value: 'main draft' } })
+        const roomActions = within(screen.getByTestId('header')).getByRole('button', { name: 'Conversation actions' })
+        roomActions.focus()
+        fireEvent.keyDown(roomActions, { key: 'Tab' })
+        expect(toggle()).toHaveFocus()
+        // Global previous/next-room shortcuts must still receive modified arrows.
+        for (const key of ['ArrowUp', 'ArrowDown']) {
+          expect(fireEvent.keyDown(toggle(), { key, altKey: true })).toBe(true)
+          expect(toggle()).toHaveFocus()
+        }
+        fireEvent.click(toggle())
+        const membersBefore = members()
+        fireEvent.click(opener)
+        expect(members()).toBe(membersBefore)
+        expect(closeThread()).toHaveFocus()
+        expect(within(closeThread().closest('header')!).getAllByRole('button')).toEqual([closeThread()])
+        expect(main.closest('[inert]')).toBeNull()
+        const tabBack = () => fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true })
+        tabBack()
+        expect(threadHandle()).toHaveFocus()
+        tabBack()
+        expect(closeMembers()).toHaveFocus()
+        tabBack()
+        expect(memberHandle()).toHaveFocus()
+
+        key(memberHandle(), 'End')
+        value(memberHandle(), 328) // 1000 - 256 timeline - 416 thread
+        key(memberHandle(), 'Home')
+        value(memberHandle(), 208)
+        key(threadHandle(), 'End')
+        value(threadHandle(), 536) // 1000 - 256 timeline - 208 Members
+        key(threadHandle(), 'Home')
+        value(threadHandle(), 208)
+        for (const handle of [threadHandle(), memberHandle()]) {
+          handle.style.direction = 'rtl'
+          key(handle, 'ArrowRight')
+          value(handle, 224)
+        }
+
+        fireEvent.click(closeThread())
+        expect(opener).toHaveFocus()
+        expect(members()).toBe(membersBefore)
+        value(memberHandle(), 224)
+        fireEvent.click(opener)
+        value(threadHandle(), 224)
+        const activeEditor = editor()
+        fireEvent.change(activeEditor, { target: { value: 'thread draft' } })
+        closeMembers().focus()
+        fireEvent.click(closeMembers())
+        expect(toggle()).toHaveFocus()
+        expect(editor()).toBe(activeEditor)
+        expect(members()).toBeNull()
+        fireEvent.click(toggle()) // open Members with the thread already active
+        expect(editor()).toBe(activeEditor)
+        expect(members()).toBeInTheDocument()
+
+        activeEditor.focus()
+        changeRow(672)
+        value(memberHandle(), 208)
+        value(threadHandle(), 208)
+        changeRow(671)
+        expect(members()).toBeNull()
+        expect(activeEditor).toHaveFocus()
+        expect(editor()).toBe(activeEditor)
+        expect(editor()).toHaveValue('thread draft')
+        fireEvent.change(activeEditor, { target: { value: 'thread draft kept editing' } })
+        expect(activeEditor).toHaveValue('thread draft kept editing')
+        expect(main).toHaveValue('main draft')
+        expect(localStorage.getItem('fluux:right-panel-width:room-members')).toBe('224')
+        expect(localStorage.getItem('fluux:right-panel-width:room-thread')).toBe('224')
+        value(threadHandle(), 224)
+        fireEvent.click(closeThread())
+        expect(closeMembers()).toHaveFocus()
+        value(memberHandle(), 224)
+
+        changeRow(1000)
+        fireEvent.click(opener)
+        memberHandle().focus()
+        changeRow(671)
+        expect(closeThread()).toHaveFocus()
+        expect(members()).toBeNull()
+        expect(editor()).toHaveValue('thread draft kept editing')
+
+        changeRow(1000)
+        fireEvent.click(toggle())
+        expect(members()).toBeInTheDocument()
+        main.focus()
+        changeBreakpoint(responsive[0]) // Below xl, despite the row still fitting both panes.
+        expect(members()).toBeNull()
+        expect(main).toHaveFocus()
+        expect(main.closest('[inert]')).toBeNull()
+        changeBreakpoint(responsive[1]) // The existing tablet overlay now covers the main composer.
+        expect(main.closest('[inert]')).not.toBeNull()
+        expect(closeThread()).toHaveFocus()
+        expect(screen.queryByRole('separator')).not.toBeInTheDocument()
+        expect(editor()).toHaveValue('thread draft kept editing')
+
+        changeBreakpoint(responsive[0], false)
+        changeBreakpoint(responsive[1], false)
+        fireEvent.click(toggle())
+        expect(members()).toBeInTheDocument()
+        const mobileEditor = editor()
+        mobileEditor.focus()
+        // Layout can observe mobile coverage before the row or breakpoint callback fires.
+        window.innerWidth = 600
+        view.rerender(<Layout mobile />)
+        changeBreakpoint(responsive[0])
+        changeBreakpoint(responsive[1])
+        expect(editor()).toBe(mobileEditor)
+        expect(mobileEditor).toHaveFocus()
+        fireEvent.click(closeThread())
+        expect(screen.getByTestId('mobile-members')).toContainElement(closeMembers())
+        expect(closeMembers()).toHaveFocus()
+      } finally {
+        window.innerWidth = viewportWidth
+        window.matchMedia = originalMatchMedia
+        vi.unstubAllGlobals()
         localStorage.removeItem('fluux:right-panel-width:room-members')
         localStorage.removeItem('fluux:right-panel-width:room-thread')
       }

@@ -15,13 +15,11 @@ import { threadDraftKey, type RoomThreadDrafts } from './roomThreadDrafts'
 import { OpenXmppThreadContext, ThreadDraftOpeners, XmppThreadPanel } from './XmppThreadPanel'
 import { directThreadKey, indexDirectThreads, indexRoomThreads, loadedThreadMessages, type ThreadProtection, type ThreadSelection } from './xmppThread'
 import { ThreadUnderlayCoveredContext } from './threadUnderlayContext'
-import { ResizableRightPanel } from './ResizableRightPanel'
+import { MIN_DUAL_ROOM_ROW_WIDTH, observeRowWidth, ResizableRightPanel } from './ResizableRightPanel'
 
-function useThreadOverlay(open: boolean, room: boolean): boolean {
-  const media = useMemo(() => open && typeof window !== 'undefined' && window.matchMedia
-    // RoomView's accessory is a drawer below lg (including the dimmed md underlay).
-    // The direct-message panel is an overlay below xl.
-    ? window.matchMedia(room ? '(width < 64rem)' : '(width < 80rem)') : null, [open, room])
+function useBelowBreakpoint(enabled: boolean, breakpoint: 'lg' | 'xl'): boolean {
+  const media = useMemo(() => enabled && typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia(breakpoint === 'lg' ? '(width < 64rem)' : '(width < 80rem)') : null, [enabled, breakpoint])
   const subscribe = useCallback((notify: () => void) => {
     media?.addEventListener('change', notify)
     return () => media?.removeEventListener('change', notify)
@@ -59,12 +57,11 @@ interface ConversationThreadProps {
   composer: ReactNode
   /** Beside the column: dialogs the column opens. */
   columnEnd?: ReactNode
-  /** Rooms place Threads and Members in the same accessory slot. */
   roomAccessory?: {
     membersOpen: boolean
     openMembers?: () => void
     closeMembers: () => void
-    render: (thread: ReactNode, closeThread: () => void, docked: boolean) => ReactNode
+    render: (options: { panel: ReactNode; closeThread: () => void; showMembers: boolean; docked: boolean; rowWidth: number }) => ReactNode
   }
   /** Over the view: menus and modals. */
   overlays?: ReactNode
@@ -83,11 +80,28 @@ export function ConversationThread({
   const [opened, setOpened] = useState<{
     id: typeof id; account: typeof account; selection: ThreadSelection; opener: HTMLElement | null; returnToMembers: boolean
   } | null>(null)
-  // An explicit switch to Members, or a change of view, discards the temporary thread.
-  const selected = opened?.id === id && opened?.account === account && !covered && !roomAccessory?.membersOpen ? opened : null
+  const scopedThread = opened?.id === id && opened?.account === account ? opened : null
+  const membersOpen = !!roomAccessory?.membersOpen
+  const measureRoom = !!roomAccessory && (membersOpen || !!scopedThread)
+  const [rowWidth, setRowWidth] = useState(0)
+  useLayoutEffect(() => {
+    if (measureRoom && rootRef.current) return observeRowWidth(rootRef.current, setRowWidth)
+    setRowWidth(0)
+  }, [measureRoom])
+  // The deployed coexistence breakpoint was xl; a wide viewport can still host a narrow row.
+  const belowWide = useBelowBreakpoint(!!roomAccessory, 'xl')
+  const canCoexist = !!roomAccessory && !belowWide && rowWidth >= MIN_DUAL_ROOM_ROW_WIDTH && !covered
+  const dual = !!scopedThread && membersOpen && canCoexist
+  const [hadPair, setHadPair] = useState(false)
+  const collapsing = hadPair && !!scopedThread && membersOpen && !canCoexist
+  if (hadPair !== dual && !collapsing) setHadPair(dual)
+  // Explicitly opening Members in a single-pane layout still replaces the thread. A
+  // responsive collapse of an existing pair instead retains the thread and its editor.
+  const selected = collapsing || (!covered && (canCoexist || !membersOpen)) ? scopedThread : null
   if (opened && !selected) setOpened(null)
+  else if (dual && selected?.returnToMembers) setOpened({ ...selected, returnToMembers: false })
   const restoreThreadFocus = useRef<{ opener: HTMLElement | null } | null>(null)
-  const closeMembers = roomAccessory?.membersOpen ? roomAccessory.closeMembers : undefined
+  const closeMembers = membersOpen && !canCoexist ? roomAccessory?.closeMembers : undefined
   const openXmppThread = useCallback((selection: ThreadSelection, opener: HTMLElement | null) => {
     closeMembers?.()
     setOpened(previous => ({
@@ -118,7 +132,7 @@ export function ConversationThread({
   const sendRoom = isRoomThread && allowHeads && roomSendBlockReason === null ? xmppRoom?.send : undefined
   const sendDirect = messages.length && directSelection && directSelection.protection === sendProtection ? xmppDirect?.send : undefined
   const closeXmppThread = () => {
-    const reopenMembers = selected?.returnToMembers ? roomAccessory?.openMembers : undefined
+    const reopenMembers = selected?.returnToMembers && !membersOpen ? roomAccessory?.openMembers : undefined
     restoreThreadFocus.current = reopenMembers ? null : selected
     setOpened(null)
     reopenMembers?.()
@@ -164,8 +178,25 @@ export function ConversationThread({
       <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId)}</MediaAutoloadProvider>
     </XmppThreadPanel>
   ) : null
-  const accessoryOverlay = useThreadOverlay(!!panel || !!roomAccessory?.membersOpen, !!roomAccessory)
+  // Rooms use their existing drawer below lg; DMs remain an overlay below xl.
+  const accessoryOverlay = useBelowBreakpoint(!!panel || membersOpen, roomAccessory ? 'lg' : 'xl')
   const underlayCovered = !!panel && accessoryOverlay
+  const lastRoomFocus = useRef<{ target: Element; location: 'members' | 'covered-by-drawer' } | null>(null)
+  useLayoutEffect(() => {
+    if (!roomAccessory || !selected) return
+    if (collapsing) {
+      setHadPair(false)
+      setOpened({ ...selected, returnToMembers: true })
+      roomAccessory.closeMembers()
+    }
+    // The focused control may already have disappeared. Don't move focus from a
+    // surviving control (notably either active editor), or from a foreground modal.
+    const focus = lastRoomFocus.current
+    if (focus && (document.activeElement === focus.target || document.activeElement === document.body) &&
+        ((collapsing && focus.location === 'members') || (underlayCovered && focus.location !== 'members'))) {
+      tryFocusVisible(rootRef.current?.querySelector<HTMLElement>('[data-xmpp-thread-panel-stop]'), { preventScroll: true })
+    }
+  }, [collapsing, roomAccessory, selected, underlayCovered])
 
   const column = (
     <ConversationColumn>
@@ -217,9 +248,19 @@ export function ConversationThread({
     <div
       ref={rootRef}
       data-conversation-thread={id}
+      data-room-wide={canCoexist ? '' : undefined}
       className={rootClassName}
-      inert={covered || undefined}
-      aria-hidden={covered || undefined}
+      inert={(covered && !collapsing) || undefined}
+      aria-hidden={(covered && !collapsing) || undefined}
+      onFocusCapture={roomAccessory ? event => {
+        const target = event.target as Element
+        const location = target.closest('[data-room-accessory="room-members"]') ? 'members'
+          : target.closest('[data-xmpp-thread-underlay], [data-right-panel-resize]') ? 'covered-by-drawer' : null
+        lastRoomFocus.current = location && { target, location }
+      } : undefined}
+      onBlurCapture={roomAccessory ? event => {
+        if (event.relatedTarget) lastRoomFocus.current = null
+      } : undefined}
       {...thread.dragHandlers}
     >
       {/* Drop zone overlay */}
@@ -239,7 +280,9 @@ export function ConversationThread({
           {columnEnd}
         </div>
       ) : <>{column}{columnEnd}</>}
-      {roomAccessory ? roomAccessory.render(panel, closeXmppThread, !accessoryOverlay) : panel && (
+      {roomAccessory ? roomAccessory.render({
+        panel, closeThread: closeXmppThread, showMembers: membersOpen && (!panel || dual), docked: !accessoryOverlay, rowWidth,
+      }) : panel && (
         <ResizableRightPanel docked={!accessoryOverlay} label={t('chat.xmppThread.title')} onClose={closeXmppThread}>
           {panel}
         </ResizableRightPanel>

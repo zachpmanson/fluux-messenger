@@ -4,7 +4,7 @@ import { isSpamModerated } from '@/utils/spamModeration'
 import { SpamModerationOption } from './SpamModerationOption'
 import { RoomReadBadge } from './RoomReadMarkers'
 import { useXMPPContext, type GapInterval, type MessageRowRef, type PresenceShow, type RoomReadMarkers } from '@fluux/sdk'
-import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useId, useMemo, useSyncExternalStore, memo, type RefObject } from 'react'
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useId, useMemo, useSyncExternalStore, memo, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { shallow } from 'zustand/shallow'
 import { useTranslation } from 'react-i18next'
@@ -31,7 +31,7 @@ import { composerAutocompleteAriaProps } from './composer/autocompleteAria'
 import { usesMobileEnterKey } from './composer/mobileEnter'
 import { createRoomThreadDrafts, type RoomThreadDrafts } from './conversation/roomThreadDrafts'
 import { ConversationThread } from './conversation/ConversationThread'
-import { ResizableRightPanel } from './conversation/ResizableRightPanel'
+import { ResizableRightPanel, useRoomPanelWidths } from './conversation/ResizableRightPanel'
 import { useConversationThread } from '@/hooks/useConversationThread'
 import { useDraftResumeTarget, type RegisterDraftResume } from '@/hooks/useDraftResumeTarget'
 import { RoomHeader } from './RoomHeader'
@@ -130,6 +130,35 @@ const EMPTY_OCCUPANTS: Map<string, RoomOccupant> = new Map()
 const readActiveRoomMessages = () => roomStore.getState().activeMessages()
 const setRoomTargetMessageId = (target: string | MessageRowRef) => roomStore.getState().setTargetMessageId(target)
 const triggerRoomAnimation = (id: string, animation: string, senderName: string) => roomStore.getState().triggerAnimation(id, animation, senderName)
+
+function RoomAccessories({ panel, members, closeThread, closeMembers, docked, rowWidth }: {
+  panel: ReactNode
+  members: ReactNode
+  closeThread: () => void
+  closeMembers: () => void
+  docked: boolean
+  rowWidth: number
+}) {
+  const { t } = useTranslation()
+  const dual = !!panel && !!members
+  const widths = useRoomPanelWidths(rowWidth, dual)
+  if (!panel && !members) return null
+  return <>
+    {/* Tablet drawers retain the backdrop; mobile Members still use layout navigation. */}
+    <button type="button" aria-hidden="true" tabIndex={-1}
+      onClick={panel ? closeThread : closeMembers}
+      className="fixed-below-titlebar z-[32] bg-black/50 max-md:hidden lg:hidden"
+    />
+    {members && <ResizableRightPanel kind="room-members" docked={docked} label={t('rooms.members')}
+      onClose={closeMembers} sharedWidth={widths.members}>
+      {members}
+    </ResizableRightPanel>}
+    {panel && <ResizableRightPanel kind="room-thread" docked={docked} label={t('chat.xmppThread.title')}
+      onClose={closeThread} sharedWidth={widths.thread}>
+      {panel}
+    </ResizableRightPanel>}
+  </>
+}
 
 export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = false, onShowOccupantsChange, onStartChat, onShowProfile, findOnPageRef, onSearchInConversation, onShowSavedInConversation, covered = false, renderMobileOccupants, onCloseMobileOccupants, onRegisterDraftResume, roomThreadDrafts }: RoomViewProps) {
   const [localThreadDrafts] = useState(createRoomThreadDrafts)
@@ -254,6 +283,13 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   }
 
   const handleCloseOccupants = () => setShowOccupants(false)
+  const handleCloseDockedMembers = () => {
+    const focused = document.activeElement
+    if (focused?.closest('[data-room-accessory="room-members"]')) {
+      focused.closest('[data-room-wide]')?.querySelector<HTMLElement>('[data-room-members-toggle]')?.focus({ preventScroll: true })
+    }
+    handleCloseOccupants()
+  }
   const handleMemberCloseMount = useCallback((button: HTMLButtonElement | null) => {
     if (!button || !focusMembersOnOpen.current) return
     focusMembersOnOpen.current = false
@@ -423,7 +459,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
             covered={covered}
             onBack={onBack}
             showOccupants={showOccupants}
-            onToggleOccupants={() => setShowOccupants(!showOccupants)}
+            onToggleOccupants={showOccupants ? handleCloseDockedMembers : () => setShowOccupants(true)}
             setRoomNotifyLevel={setRoomNotifyLevel}
             setRoomAvatar={setRoomAvatar}
             clearRoomAvatar={clearRoomAvatar}
@@ -563,35 +599,22 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
             focusMembersOnOpen.current = true
             setShowOccupants(true)
           } : undefined,
-          render: (panel, closeThread, docked) => {
-            if (!panel && (!showOccupants || isSmallScreen())) return null
-            return <>
-              {/* Under lg the shared accessory is a drawer; mobile Threads cover the view.
-                  Mobile Members still use the layout's existing navigable pane. */}
-              <button
-                type="button"
-                aria-hidden="true"
-                tabIndex={-1}
-                onClick={panel ? closeThread : handleCloseOccupants}
-                className="fixed-below-titlebar z-[32] bg-black/50 max-md:hidden lg:hidden"
-              />
-              <ResizableRightPanel kind={panel ? 'room-thread' : 'room-members'} docked={docked} label={t(panel ? 'chat.xmppThread.title' : 'rooms.members')}
-                onClose={panel ? closeThread : handleCloseOccupants}>
-                {panel || <RegionErrorBoundary region="occupants" variant="panel" resetKey={activeRoom.jid}>
-                  <OccupantPanel
-                    room={activeRoom}
-                    contactsByJid={contactsByJid}
-                    ownAvatar={ownAvatar}
-                    onClose={handleCloseOccupants}
-                    onFocusClose={handleMemberCloseMount}
-                    onStartChat={onStartChat}
-                    onWhisper={enterWhisperMode}
-                    onShowProfile={onShowProfile}
-                  />
-                </RegionErrorBoundary>}
-              </ResizableRightPanel>
-            </>
-          },
+          render: ({ panel, closeThread, showMembers, docked, rowWidth }) => (
+            <RoomAccessories panel={panel} closeThread={closeThread} closeMembers={handleCloseDockedMembers} docked={docked} rowWidth={rowWidth}
+              members={showMembers && !isSmallScreen() && <RegionErrorBoundary region="occupants" variant="panel" resetKey={activeRoom.jid}>
+                <OccupantPanel
+                  room={activeRoom}
+                  contactsByJid={contactsByJid}
+                  ownAvatar={ownAvatar}
+                  onClose={handleCloseDockedMembers}
+                  onFocusClose={handleMemberCloseMount}
+                  onStartChat={onStartChat}
+                  onWhisper={enterWhisperMode}
+                  onShowProfile={onShowProfile}
+                />
+              </RegionErrorBoundary>}
+            />
+          ),
         }}
         overlays={
           <>

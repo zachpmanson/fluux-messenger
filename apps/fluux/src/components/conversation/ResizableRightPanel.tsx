@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type Keyb
 
 const MIN_PANEL_WIDTH = 208
 const MIN_TIMELINE_WIDTH = 256
+export const MIN_DUAL_ROOM_ROW_WIDTH = MIN_TIMELINE_WIDTH + 2 * MIN_PANEL_WIDTH
 const KEY_STEP = 16
 const DEFAULT_WIDTH = { dm: 320, 'room-members': 256, 'room-thread': 416 } as const
 type RightPanelKind = keyof typeof DEFAULT_WIDTH
@@ -26,13 +27,47 @@ function inwardDirection(element: HTMLElement) {
   return getComputedStyle(element).direction === 'rtl' ? 1 : -1
 }
 
+interface SharedRoomWidth {
+  rowWidth: number
+  peerWidth: number
+  preferred: number
+  setPreferred: (width: number) => void
+}
+
+export function useRoomPanelWidths(rowWidth: number, dual: boolean) {
+  const [members, setMembers] = useState(() => readWidth(widthKey('room-members'), DEFAULT_WIDTH['room-members']))
+  const [thread, setThread] = useState(() => readWidth(widthKey('room-thread'), DEFAULT_WIDTH['room-thread']))
+  const budget = rowWidth - MIN_TIMELINE_WIDTH
+  // On passive narrowing, give the thread/editor its preferred width first, but reserve
+  // the Members minimum. Neither passive clamp is written back to the preferences.
+  const threadWidth = dual ? Math.min(thread, budget - MIN_PANEL_WIDTH) : 0
+  const membersWidth = dual ? Math.min(members, budget - threadWidth) : 0
+  return {
+    members: { rowWidth, peerWidth: threadWidth, preferred: members, setPreferred: setMembers },
+    thread: { rowWidth, peerWidth: membersWidth, preferred: thread, setPreferred: setThread },
+  }
+}
+
+export function observeRowWidth(row: HTMLElement, onWidth: (width: number) => void) {
+  const measure = () => onWidth(row.clientWidth)
+  measure()
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(measure)
+    observer.observe(row)
+    return () => observer.disconnect()
+  }
+  window.addEventListener('resize', measure)
+  return () => window.removeEventListener('resize', measure)
+}
+
 /** A horizontally docked accessory at inline-end. Each pane remembers its own docked width. */
-export function ResizableRightPanel({ docked, kind = 'dm', label, onClose, children }: {
+export function ResizableRightPanel({ docked, kind = 'dm', label, onClose, children, sharedWidth }: {
   docked: boolean
   kind?: RightPanelKind
   label: string
   onClose: () => void
   children: ReactNode
+  sharedWidth?: SharedRoomWidth
 }) {
   const id = useId()
   const panel = useRef<HTMLDivElement>(null)
@@ -43,9 +78,11 @@ export function ResizableRightPanel({ docked, kind = 'dm', label, onClose, child
     'room-members': readWidth(widthKey('room-members'), DEFAULT_WIDTH['room-members']),
     'room-thread': readWidth(widthKey('room-thread'), DEFAULT_WIDTH['room-thread']),
   }))
-  const preferred = widths[kind]
-  const setPreferred = (width: number) => setWidths(previous => ({ ...previous, [kind]: width }))
-  const [contentWidth, setContentWidth] = useState(0)
+  const preferred = sharedWidth?.preferred ?? widths[kind]
+  const setPreferred = sharedWidth?.setPreferred ?? ((width: number) => setWidths(previous => ({ ...previous, [kind]: width })))
+  const [measuredWidth, setMeasuredWidth] = useState(0)
+  const contentWidth = sharedWidth?.rowWidth ?? measuredWidth
+  const measuresParent = !sharedWidth
 
   useLayoutEffect(() => {
     // Changing panes replaces the separator, so an in-progress drag must not transfer.
@@ -55,22 +92,17 @@ export function ResizableRightPanel({ docked, kind = 'dm', label, onClose, child
   useLayoutEffect(() => {
     const content = panel.current?.parentElement
     if (!docked || !content) return
-    const measure = () => setContentWidth(content.clientWidth)
-    measure()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-    observer?.observe(content)
-    if (!observer) window.addEventListener('resize', measure)
+    const stopMeasuring = measuresParent ? observeRowWidth(content, setMeasuredWidth) : undefined
     return () => {
-      observer?.disconnect()
-      if (!observer) window.removeEventListener('resize', measure)
+      stopMeasuring?.()
       // Undocking or closing removes the separator, which releases its pointer capture.
       drag.current = null
     }
-  }, [docked])
+  }, [docked, measuresParent])
 
   // Reserve room for the timeline, even if other panes shrink this flex row. In a very
   // narrow row give the accessory at most half the space rather than hiding it entirely.
-  const max = Math.max(contentWidth - MIN_TIMELINE_WIDTH, Math.min(MIN_PANEL_WIDTH, Math.floor(contentWidth / 2)))
+  const max = Math.max(contentWidth - MIN_TIMELINE_WIDTH - (sharedWidth?.peerWidth ?? 0), Math.min(MIN_PANEL_WIDTH, Math.floor(contentWidth / 2)))
   const min = Math.min(MIN_PANEL_WIDTH, max)
   const clamp = (value: number) => Math.min(max, Math.max(min, Math.round(value)))
   const width = contentWidth ? clamp(preferred) : preferred
@@ -127,7 +159,7 @@ export function ResizableRightPanel({ docked, kind = 'dm', label, onClose, child
     <div
       id={id}
       ref={panel}
-      data-room-accessory={room ? '' : undefined}
+      data-room-accessory={room ? kind : undefined}
       className={room
         ? 'absolute inset-0 z-20 flex min-h-0 min-w-0 md:fixed md:inset-auto md:bottom-0 md:top-[var(--fluux-window-titlebar-height)] md:end-0 md:z-40 md:shadow-xl md:animate-drawer-in md:w-[var(--right-panel-drawer-width)] lg:relative lg:inset-auto lg:z-auto lg:shadow-none lg:shrink-0 lg:@container/members lg:w-[var(--right-panel-width)]'
         : 'absolute inset-0 z-20 flex min-h-0 min-w-0 xl:relative xl:inset-auto xl:shrink-0 xl:w-[var(--right-panel-width)]'}
