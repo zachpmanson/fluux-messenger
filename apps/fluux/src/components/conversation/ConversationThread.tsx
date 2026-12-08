@@ -153,7 +153,6 @@ export function ConversationThread({
   ])
   const panel = selection && listId && renderXmppList ? (
     <XmppThreadPanel key={listId} selection={selection} onClose={closeXmppThread}
-      onOpenMembers={roomAccessory?.openMembers}
       composer={draftScope && account && (isRoomThread || directSelection) ? {
         draftKey: threadDraftKey(account, selection),
         drafts: draftScope.drafts,

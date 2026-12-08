@@ -191,7 +191,13 @@ vi.mock('./ChatHeader', () => ({
   ChatHeader: (props: Record<string, unknown>) => { h.headerProps = props; return <div data-testid="header"><button type="button" data-header-overflow-trigger>Conversation actions</button></div> },
 }))
 vi.mock('./RoomHeader', () => ({
-  RoomHeader: (props: Record<string, unknown>) => { h.headerProps = props; return <div data-testid="header"><button type="button" data-header-overflow-trigger>Conversation actions</button></div> },
+  RoomHeader: (props: import('./RoomHeader').RoomHeaderProps) => {
+    h.headerProps = { ...props }
+    return <div data-testid="header">
+      <button type="button" data-header-overflow-trigger>Conversation actions</button>
+      <button type="button" onClick={props.onToggleOccupants}>{props.showOccupants ? 'rooms.hideMembers' : 'rooms.showMembers'}</button>
+    </div>
+  },
 }))
 
 const ME = 'me@example.com'
@@ -688,7 +694,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(head).not.toHaveProperty('threadId')
     })
 
-    if (kind.name === 'room') it('restores Members after switching threads and remembers separate sidebar widths', () => {
+    if (kind.name === 'room') it('keeps Members navigation in the room header and remembers separate sidebar widths', () => {
       const width = window.innerWidth
       window.innerWidth = 1100
       try {
@@ -697,43 +703,54 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         kind.activate(firstId, [head, other])
         function Layout() {
           const [members, setMembers] = React.useState(false)
-          return <><RoomView showOccupants={members} onShowOccupantsChange={setMembers} />
-            <button onClick={() => setMembers(true)}>Show members</button></>
+          return <RoomView showOccupants={members} onShowOccupantsChange={setMembers} />
         }
         render(<Layout />)
         Object.defineProperty(root(), 'clientWidth', { value: 800 })
-        const openThread = (row: RoomMessage) => fireEvent.click(within(rowOf(row)).getByRole('button', { name: 'chat.xmppThread.start' }))
+        const threadOpener = (row: RoomMessage) => within(rowOf(row)).getByRole('button', { name: 'chat.xmppThread.start' })
         const threadPanel = () => screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+        const closeThread = () => within(threadPanel()).getByRole('button', { name: 'common.close' })
         const resize = (name: string) => screen.getByRole('separator', { name })
         const members = () => screen.queryByTestId('occupant-panel')
         const closeMembers = () => screen.getByRole('button', { name: 'Close members' })
+        const membersToggle = (showing = false) => within(screen.getByTestId('header')).getByRole('button', {
+          name: showing ? 'rooms.hideMembers' : 'rooms.showMembers',
+        })
 
-        fireEvent.click(screen.getByRole('button', { name: 'Show members' }))
+        fireEvent.click(membersToggle())
         const slot = members()?.closest('[data-room-accessory]')
         expect(resize('rooms.members')).toHaveAttribute('aria-valuenow', '256')
         fireEvent.keyDown(resize('rooms.members'), { key: 'ArrowLeft' })
 
-        openThread(head)
+        fireEvent.click(threadOpener(head))
         expect(members()).toBeNull()
         expect(threadPanel().closest('[data-room-accessory]')).toBe(slot)
+        expect(within(closeThread().closest('header')!).getAllByRole('button')).toEqual([closeThread()])
+        expect(closeThread()).toHaveFocus()
         expect(resize('chat.xmppThread.title')).toHaveAttribute('aria-valuenow', '416')
         fireEvent.keyDown(resize('chat.xmppThread.title'), { key: 'ArrowLeft' })
-        openThread(other)
+        fireEvent.click(threadOpener(other))
         fireEvent.keyDown(resize('chat.xmppThread.title'), { key: 'Escape' })
         expect(members()?.closest('[data-room-accessory]')).toBe(slot)
         expect(closeMembers()).toHaveFocus()
         expect(resize('rooms.members')).toHaveAttribute('aria-valuenow', '272')
 
         fireEvent.click(closeMembers())
-        openThread(head)
+        fireEvent.click(threadOpener(head))
         expect(resize('chat.xmppThread.title')).toHaveAttribute('aria-valuenow', '432')
-        fireEvent.click(within(threadPanel()).getByRole('button', { name: 'common.close' }))
+        fireEvent.click(closeThread())
         expect(members()).toBeNull()
+        expect(threadOpener(head)).toHaveFocus()
 
-        openThread(head)
-        fireEvent.click(within(threadPanel()).getByRole('button', { name: 'rooms.members' }))
-        expect(closeMembers()).toHaveFocus()
+        fireEvent.click(threadOpener(head))
+        const panel = threadPanel()
+        membersToggle().focus()
+        fireEvent.click(membersToggle())
+        expect(panel).not.toBeInTheDocument()
+        expect(membersToggle(true)).toHaveFocus()
         expect(resize('rooms.members')).toHaveAttribute('aria-valuenow', '272')
+        fireEvent.click(membersToggle(true))
+        expect(members()).toBeNull()
       } finally {
         window.innerWidth = width
         localStorage.removeItem('fluux:right-panel-width:room-members')

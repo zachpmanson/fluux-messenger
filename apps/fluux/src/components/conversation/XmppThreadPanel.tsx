@@ -100,11 +100,10 @@ interface ComposerProps {
   send?: (body: string) => Promise<string>
 }
 
-export function XmppThreadPanel({ selection, children, onClose, onOpenMembers, composer }: {
+export function XmppThreadPanel({ selection, children, onClose, composer }: {
   selection: ThreadSelection
   children: ReactNode
   onClose: () => void
-  onOpenMembers?: () => void
   composer?: ComposerProps
 }) {
   const { t } = useTranslation()
@@ -141,22 +140,16 @@ export function XmppThreadPanel({ selection, children, onClose, onOpenMembers, c
     >
       <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-fluux-bg ps-4 pe-2">
         <h2 className="type-view-title min-w-0 truncate text-fluux-text">{title}</h2>
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            ref={closeRef}
-            data-xmpp-thread-panel-stop
-            type="button"
-            aria-label={t('common.close')}
-            onClick={onClose}
-            className="grid size-9 place-items-center rounded text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text cursor-pointer"
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-          {onOpenMembers && <button type="button" data-xmpp-thread-panel-stop onClick={onOpenMembers}
-            className="min-h-9 rounded px-2 text-xs text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text">
-            {t('rooms.members')}
-          </button>}
-        </div>
+        <button
+          ref={closeRef}
+          data-xmpp-thread-panel-stop
+          type="button"
+          aria-label={t('common.close')}
+          onClick={onClose}
+          className="grid size-9 shrink-0 place-items-center rounded text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text cursor-pointer"
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
       </header>
       <p className="px-4 pt-2 text-xs text-fluux-muted">{t('chat.xmppThread.loadedOnly')}</p>
       <ConversationBody
