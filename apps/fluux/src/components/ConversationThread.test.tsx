@@ -6,15 +6,17 @@
  * cannot drift in one of them. Source of intent: FLM-571 (move the shared thread code into
  * one component without changing behaviour) under FLM-559's guardrail-first rule.
  *
- * What is faked: the SDK's active-conversation hooks, and three boundaries the thread talks
- * to through props — the message list, the composer and the header. They are stubs that record
- * their props and expose the callbacks the thread hands them. Everything the thread owns runs
- * for real: message selection, find on page, drag and drop, attachment staging, type to focus.
+ * What is faked: the SDK's active-conversation hooks and the live list, composer and header
+ * boundaries. The XMPP thread panel's static list and composer run for real, as do message
+ * selection, find on page, drag and drop, attachment staging and type to focus.
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, within } from '@testing-library/react'
+import { createInstance } from 'i18next'
+import { I18nextProvider } from 'react-i18next'
 import { useFocusZones } from '@/hooks/useFocusZones'
+import { formatLocalizedDate } from '@/utils/dateFormat'
 import { DirectThreadWriteUncertainError, E2EEManager, InMemoryStorageBackend, RoomThreadSendUnconfirmedError, directThreadHeadId, type ContactIdentity, type Message, type RoomMessage, type Room } from '@fluux/sdk'
 import { createRoomThreadDrafts } from './conversation/roomThreadDrafts'
 import type { ConversationEncryptionState } from '@/hooks/useConversationEncryptionState'
@@ -418,6 +420,71 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })).not.toBeInTheDocument()
     })
 
+    it('shows author and full timestamp on every thread row and leaves native selection and copy available', () => {
+      const [first] = kind.messages()
+      const rows = [
+        { ...first, threadId: 'shared' },
+        { ...first, id: 'continuation', threadId: 'shared', body: 'Text to copy', timestamp: new Date(+first.timestamp + 60_000) },
+        { ...first, id: 'action', threadId: 'shared', body: '/me waves' },
+      ]
+      kind.activate(firstId, rows)
+      kind.mount()
+      const listen = vi.spyOn(HTMLElement.prototype, 'addEventListener')
+      try {
+        fireEvent.click(within(rowOf(rows[0])).getByRole('button', { name: 'chat.xmppThread.open' }))
+        const scroller = screen.getByRole('region', { name: 'chat.xmppThread.messages' })
+        expect(listen.mock.calls.some(([event], index) => event === 'copy' && listen.mock.contexts[index] === scroller)).toBe(false)
+      } finally {
+        listen.mockRestore()
+      }
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      const [head, continuation, action] = panelRows(panel)
+      for (const [index, row] of [head, continuation, action].entries()) {
+        const liveBubble = rowOf(rows[index]).querySelector('[data-message-time]')!
+        const sender = row.querySelector('[data-msg-sender]')!
+        expect(sender).toHaveTextContent(kind.name === 'room' ? 'Alice' : 'alice')
+        const time = sender.querySelector('time')
+        expect(time).toHaveAttribute('datetime', rows[index].timestamp.toISOString())
+        expect(time).toHaveTextContent(`${formatLocalizedDate(rows[index].timestamp, 'en')} ${liveBubble.getAttribute('data-message-time')}`)
+      }
+      const author = kind.name === 'room' ? 'Alice' : 'alice'
+      expect(action.querySelector('[data-msg-text]')).toHaveTextContent(/^\*\s*waves$/)
+      const liveAction = rowOf(rows[2])
+      expect(liveAction.querySelector('[data-msg-sender]')).toBeNull()
+      expect(liveAction.querySelector('[data-msg-text]')).toHaveTextContent(`${author} waves`)
+      const liveContent = rowOf(rows[1]).querySelector('[data-msg-chrome]')
+      expect(liveContent).toHaveAttribute('data-msg-chrome', 'cont')
+      expect(liveContent).toHaveClass('touch:select-none', 'touch:[-webkit-touch-callout:none]')
+      expect(rowOf(rows[1]).querySelector('[data-msg-sender]')).toBeNull()
+      const content = continuation.querySelector('[data-msg-chrome]')!
+      expect(content).toHaveClass('select-text', '[-webkit-touch-callout:default]')
+      expect(content).not.toHaveClass('touch:select-none')
+      const body = within(continuation).getByText(rows[1].body)
+      vi.useFakeTimers()
+      fireEvent.touchStart(body, { touches: [{}] })
+      act(() => vi.advanceTimersByTime(550))
+      expect(body).toBeVisible()
+      expect(fireEvent.touchEnd(body)).toBe(true)
+      expect(fireEvent.contextMenu(body)).toBe(true)
+      const range = document.createRange()
+      const selection = window.getSelection()!
+      range.setStart(within(head).getByText(first.body).firstChild!, 2)
+      range.setEnd(body.firstChild!, 'Text to'.length)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      try {
+        const selectedText = selection.toString()
+        expect(selectedText.startsWith(first.body.slice(2))).toBe(true)
+        expect(selectedText.endsWith('Text to')).toBe(true)
+        const setData = vi.fn()
+        expect(fireEvent.copy(body, { clipboardData: { setData } })).toBe(true)
+        expect(setData).not.toHaveBeenCalled()
+        expect(selection.toString()).toBe(selectedText)
+      } finally {
+        selection.removeAllRanges()
+      }
+    })
+
     it('opens the keyboard-selected thread and operates the panel with production focus zones', () => {
       const tab = (shiftKey = false) => expect(fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey })).toBe(false)
       const [first, second, third] = kind.messages().map(message => ({ ...message, threadId: 'shared' }))
@@ -656,7 +723,12 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       fireEvent.submit(form)
       expect(baseActive.sendMessage).not.toHaveBeenCalled()
       expect(panel.querySelector('input[type="file"]')).toBeNull()
-      fireEvent.drop(input, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'attachment.png')] } })
+      const dataTransfer = { types: ['Files'], files: [new File(['x'], 'attachment.png')] }
+      const threadRow = panelRows(panel)[0]
+      fireEvent.dragEnter(threadRow, { dataTransfer })
+      expect(screen.queryByText(/drop.*upload/i)).toBeNull()
+      fireEvent.drop(threadRow, { dataTransfer })
+      fireEvent.drop(input, { dataTransfer })
       expect(h.composerProps?.pendingAttachment).toBeFalsy()
       fireEvent.change(input, { target: { value: '  Thread text!  ' } })
       fireEvent.submit(form)
@@ -859,6 +931,36 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       fireEvent.submit(submit.closest('form')!)
       expect(baseActive.sendMessage).not.toHaveBeenCalled()
       expect(drafts.store.getState()).toBe(before)
+    })
+
+    if (kind.name === 'room') it('uses a localized generic send block unless the reason is translated', async () => {
+      const reasonKey = 'chat.xmppThread.roomSendBlocked.mucUnconfirmed'
+      const unavailableKey = 'chat.xmppThread.unavailable'
+      const localizedUnavailable = 'L’envoi de messages dans ce fil est indisponible.'
+      const i18n = createInstance()
+      await i18n.init({
+        lng: 'en-GB', fallbackLng: 'en',
+        resources: {
+          en: { translation: {} },
+          fr: { translation: { [unavailableKey]: localizedUnavailable } },
+        },
+      })
+      const head = roomMessage('head', { stanzaId: 'room-token' })
+      kind.activate(firstId, [head])
+      Object.assign(h.roomObject as Room, { threadMucConfirmed: undefined })
+      render(<I18nextProvider i18n={i18n}><RoomView roomThreadDrafts={createRoomThreadDrafts()} /></I18nextProvider>)
+      fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      const status = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' })).getByRole('status')
+      expect(status).toHaveTextContent(roomSendReasons.mucUnconfirmed)
+
+      i18n.addResource('en', 'translation', reasonKey, 'English catalog reason')
+      await act(async () => { await i18n.changeLanguage('fr') })
+      expect(status).toHaveTextContent(localizedUnavailable)
+
+      const translatedReason = 'La découverte du salon est nécessaire.'
+      i18n.addResource('fr', 'translation', reasonKey, translatedReason)
+      await act(async () => { await i18n.changeLanguage('fr') })
+      expect(status).toHaveTextContent(translatedReason)
     })
 
     if (kind.name === 'room') it('reopens a retained draft without its head or room access, only for its owner', () => {

@@ -163,7 +163,7 @@ export function XmppThreadPanel({ selection, children, onClose, composer }: {
 }
 
 function ThreadComposer({ draftKey, drafts, restoreOnly, roomSendBlockReason, send, direct }: ComposerProps & { direct: boolean }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { text, status } = useStore(drafts.store, state => state.get(draftKey) ?? emptyRoomThreadDraft)
   const input = useRef<ComposerInputElement>(null)
   const sending = status === 'pending'
@@ -171,15 +171,24 @@ function ThreadComposer({ draftKey, drafts, restoreOnly, roomSendBlockReason, se
   if (direct && !send && !text) {
     return <p className="px-4 py-2 text-xs text-fluux-muted" role="status">{t('chat.xmppThread.unavailable')}</p>
   }
+  const sendBlockLabel = () => {
+    if (roomSendBlockReason) {
+      const key = `chat.xmppThread.roomSendBlocked.${roomSendBlockReason}`
+      if (i18n.language?.split('-')[0] === 'en') {
+        return t(key, { defaultValue: roomSendReasonText[roomSendBlockReason] })
+      }
+      // The normal English i18next fallback does not count as a translation of the reason.
+      if (i18n.exists(key, { fallbackLng: false })) return t(key, { fallbackLng: false })
+    }
+    return t('chat.xmppThread.unavailable')
+  }
   return (
     <div data-xmpp-thread-composer>
       <div className="px-4 py-1 text-xs">
         {status === 'uncertain' && <p className="text-fluux-error" role="alert">{direct ? t('chat.xmppThread.directUncertain', { defaultValue: 'Could not confirm the write. Check the conversation before sending again.' }) : t('chat.xmppThread.uncertain')}</p>}
         {status === 'failed' && <p className="text-fluux-error" role="alert">{t('chat.xmppThread.failed')}</p>}
         {sending && <p className="text-fluux-muted" role="status">{t('chat.xmppThread.sending')}</p>}
-        {!send && !sending && <p className="text-fluux-muted" role="status">{roomSendBlockReason
-          ? t(`chat.xmppThread.roomSendBlocked.${roomSendBlockReason}`, { defaultValue: roomSendReasonText[roomSendBlockReason] })
-          : t('chat.xmppThread.unavailable')}</p>}
+        {!send && !sending && <p className="text-fluux-muted" role="status">{sendBlockLabel()}</p>}
       </div>
       <MessageComposer
         textareaRef={input}

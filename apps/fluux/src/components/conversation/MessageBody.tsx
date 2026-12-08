@@ -37,6 +37,8 @@ export interface MessageBodyProps {
   senderName: string
   /** Sender color (for /me actions) */
   senderColor: string
+  /** The row header already identifies the author of a /me action. */
+  senderShownInHeader?: boolean
   /** Mention references for highlighting (room messages) */
   mentions?: MentionReference[]
   /** User's nickname in the room (for IRC-style mention detection fallback) */
@@ -78,6 +80,7 @@ export const MessageBody = memo(function MessageBody({
   noStyling,
   senderName,
   senderColor,
+  senderShownInHeader,
   mentions,
   nickname,
   knownNicks,
@@ -121,10 +124,14 @@ export const MessageBody = memo(function MessageBody({
     return (
       <div dir="auto" data-msg-text className="text-fluux-text/85 italic break-words whitespace-pre-wrap leading-[1.375]">
         <span className="text-fluux-muted me-1">*</span>
-        <span className="font-medium" style={{ color: senderColor }}>
-          {senderName}
-        </span>
-        {' '}
+        {!senderShownInHeader && (
+          <>
+            <span className="font-medium" style={{ color: senderColor }}>
+              {senderName}
+            </span>
+            {' '}
+          </>
+        )}
         {wrap(noStyling ? getActionText(body) : renderStyledMessage(getActionText(body), mentions, nickname, knownNicks, isDarkMode, mentionColor, wrapIdentity, markdownEnabled))}
         {isEdited && (
           <EditedIndicator
