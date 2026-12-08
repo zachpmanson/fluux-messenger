@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode, type RefObject } from 'react'
-import type { Message, RoomMessage } from '@fluux/sdk'
+import type { Message, RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
 import { useTranslation } from 'react-i18next'
 import { Upload } from 'lucide-react'
 import { MediaAutoloadProvider } from '@/contexts'
@@ -50,7 +50,11 @@ interface ConversationThreadProps {
   /** Render the filtered window with the view’s own message renderer. */
   renderXmppList?: (messages: (Message | RoomMessage)[], listId: string) => ReactNode
   /** Room thread index and composer; room access privacy is separate from whispers. */
-  xmppRoom?: { jid: string; allowHeads: boolean; suppressDelayedHeads: boolean; account: string | null; drafts: RoomThreadDrafts; send?: (body: string, threadId: string) => Promise<string> }
+  xmppRoom?: {
+    jid: string; allowHeads: boolean; suppressDelayedHeads: boolean; account: string | null; drafts: RoomThreadDrafts
+    sendBlockReason: RoomThreadSendBlockReason | 'offline' | null
+    send?: (body: string, threadId: string) => Promise<string>
+  }
   xmppDirect?: { jid: string; account: string | null; drafts: RoomThreadDrafts; sendProtection?: ThreadProtection; send: (body: string, threadId: string, protection: ThreadProtection) => Promise<string> }
   composer: ReactNode
   /** Beside the column: dialogs the column opens. */
@@ -109,7 +113,9 @@ export function ConversationThread({
     : directSelection ? directThreads?.heads.get(directThreadKey(directSelection)) : undefined
   const messages = useMemo(() => selection && xmppMessages
     ? loadedThreadMessages(xmppMessages, selection, head) : [], [selection, xmppMessages, head])
-  const sendRoom = isRoomThread && allowHeads && messages.length ? xmppRoom?.send : undefined
+  const roomSendBlockReason = isRoomThread
+    ? xmppRoom?.sendBlockReason ?? (messages.length === 0 ? 'noLoadedMessages' : null) : null
+  const sendRoom = isRoomThread && allowHeads && roomSendBlockReason === null ? xmppRoom?.send : undefined
   const sendDirect = messages.length && directSelection && directSelection.protection === sendProtection ? xmppDirect?.send : undefined
   const closeXmppThread = () => {
     const reopenMembers = selected?.returnToMembers ? roomAccessory?.openMembers : undefined
@@ -152,6 +158,7 @@ export function ConversationThread({
         draftKey: threadDraftKey(account, selection),
         drafts: draftScope.drafts,
         restoreOnly: isRoomThread && !allowHeads,
+        roomSendBlockReason: roomSendBlockReason ?? undefined,
         send: sendRoom ? body => sendRoom(body, selection.threadId)
           : sendDirect && directSelection ? body => sendDirect(body, directSelection.threadId, directSelection.protection) : undefined,
       } : undefined}>
