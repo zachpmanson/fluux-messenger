@@ -93,7 +93,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeElement = document.activeElement as HTMLElement
-      const focusedPanel = activeElement?.closest('[data-xmpp-thread-panel], [data-right-panel-resize], [data-room-wide] [data-room-accessory="room-members"]')
+      const focusedPanel = activeElement?.closest('[data-xmpp-thread-panel], [data-right-panel-resize]')
 
       // Don't handle if focus is in a modal
       const isInModal = activeElement?.closest('[data-modal="true"], .fixed.z-50')
@@ -101,7 +101,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
 
       // Handle arrow keys when outside focus zones - focus sidebar
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        if (focusedPanel || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+        if (focusedPanel || e.defaultPrevented) return
         const currentZone = getCurrentZone()
         if (!currentZone) {
           // Don't steal arrow keys from text editing contexts outside zones
@@ -147,21 +147,18 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
       const threadStop = trigger ?? focusedTrigger
       const draftStops = [...(conversation?.querySelectorAll<HTMLElement>('[data-xmpp-thread-draft-stop]') ?? [])]
       const panel = conversation?.querySelector('[data-xmpp-thread-panel]')
-      const membersToggle = conversation?.querySelector<HTMLElement>('[data-room-members-toggle]')
-      const panelStops = [...(conversation?.querySelectorAll<HTMLElement>(
-        '[data-right-panel-resize], [data-room-wide] [data-room-accessory="room-members"] button',
-      ) ?? []), ...(panel?.querySelectorAll<HTMLElement>('button, textarea, input, a[href], [tabindex]') ?? [])]
+      const resizeStop = conversation?.querySelector<HTMLElement>('[data-right-panel-resize]')
+      const panelStops = [...(resizeStop ? [resizeStop] : []), ...(panel?.querySelectorAll<HTMLElement>('button, textarea, input, a[href], [tabindex]') ?? [])]
         .filter(stop => stop.tabIndex >= 0 && !stop.matches(':disabled, input[type="hidden"]'))
       const underlay = conversation?.querySelector('[data-xmpp-thread-underlay]')
       const panelCoversConversation = !!underlay && (underlay.hasAttribute('inert') || getComputedStyle(underlay).visibility === 'hidden')
-      if (dateStops.length || membersToggle || threadStop || draftStops.length || panelStops.length) {
+      if (dateStops.length || threadStop || draftStops.length || panelStops.length) {
         const stops = panelCoversConversation ? panelStops : ZONE_ORDER.flatMap(zone => {
           const element = refsRef.current[zone]?.current
           if (!element) return []
           if (zone !== 'mainContent') return [element]
           return [
             ...dateStops.filter(stop => stop.hasAttribute('data-header-overflow-trigger')),
-            ...(membersToggle ? [membersToggle] : []),
             element,
             ...(threadStop ? [threadStop] : []),
             ...dateStops.filter(stop => stop.hasAttribute('data-date-pill')),

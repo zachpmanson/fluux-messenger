@@ -233,7 +233,6 @@ export function RoomHeader({
           <button
             type="button"
             onClick={onToggleOccupants}
-            data-room-members-toggle
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors tap-target
                        ${showOccupants ? 'lg:px-1.5 lg:@[16rem]:px-3' : ''}
                        ${showOccupants
