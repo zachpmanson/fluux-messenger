@@ -578,7 +578,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         tab()
       }
       expect(composerZone).toHaveFocus()
-      expect(panel).toContainElement(lastPanelStop)
+      expect(panel.contains(lastPanelStop)).toBe(true)
       tab(true)
       expect(lastPanelStop).toHaveFocus()
 
