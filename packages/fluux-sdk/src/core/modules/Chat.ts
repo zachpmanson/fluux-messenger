@@ -425,7 +425,7 @@ export class Chat extends BaseModule {
     if (isWhisper) {
       const whisperReactions = parseReactionsSignal(stanza)
       if (whisperReactions) {
-        this.handleIncomingReaction(stanza, whisperReactions.el, from!, bareFrom, bareTo, 'groupchat', isSentCarbon)
+        this.handleIncomingReaction(stanza, whisperReactions.el, from!, bareFrom, bareTo, 'groupchat', isSentCarbon, true)
         return { handled: true }
       }
 
@@ -1635,7 +1635,7 @@ export class Chat extends BaseModule {
     // Use the original messageId for local store updates (store matches by both id and stanzaId)
     if (type === 'groupchat') {
       const room = this.deps.stores?.room.getRoom(to)
-      if (room) this.deps.emitSDK('room:reactions', { roomJid: to, messageId, reactorNick: room.nickname, emojis, isLive: true })
+      if (room) this.deps.emitSDK('room:reactions', { roomJid: to, messageId, ...(isWhisper && { whisper: true as const }), reactorNick: room.nickname, emojis, isLive: true })
     } else {
       const myBareJid = getBareJid(this.deps.getCurrentJid() ?? '')
       if (myBareJid) this.deps.emitSDK('chat:reactions', { conversationId: to, messageId, ...(typeof target !== 'string' && { target }), reactorJid: myBareJid, emojis, isLive: true })
@@ -2487,7 +2487,7 @@ export class Chat extends BaseModule {
     return messageId
   }
 
-  private handleIncomingReaction(stanza: Element, reactionsEl: Element, from: string, bareFrom: string, bareTo: string | undefined, type: string, isSentCarbon: boolean): void {
+  private handleIncomingReaction(stanza: Element, reactionsEl: Element, from: string, bareFrom: string, bareTo: string | undefined, type: string, isSentCarbon: boolean, isWhisper = false): void {
     const messageId = reactionsEl.attrs.id
     if (!messageId) return
 
@@ -2514,7 +2514,7 @@ export class Chat extends BaseModule {
     if (type === 'groupchat') {
       const roomNick = getResource(from)
       if (roomNick) {
-        this.deps.emitSDK('room:reactions', { roomJid: conversationId, messageId, reactorNick: roomNick, emojis, isLive, ...(timestamp && { timestamp }) })
+        this.deps.emitSDK('room:reactions', { roomJid: conversationId, messageId, ...(isWhisper && { whisper: true as const }), reactorNick: roomNick, emojis, isLive, ...(timestamp && { timestamp }) })
       }
     } else {
       this.deps.emitSDK('chat:reactions', { conversationId, messageId, reactorJid: bareFrom, emojis, isLive, ...(timestamp && { timestamp }) })

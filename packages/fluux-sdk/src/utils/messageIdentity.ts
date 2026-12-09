@@ -923,6 +923,21 @@ export function findMessageIndexById<T extends ProbeFields>(
   return resolveMessageReference(messages, messageId, 'client-id-first')?.candidates[0]?.index ?? -1
 }
 
+/** Resolve a public room reaction by archive ID before considering legacy aliases.
+ * An ambiguous archive match is not permission to apply a lower-tier alias.
+ * This determines precedence within the supplied rows, not across unloaded pages. */
+export function findPublicRoomReactionIndex<T extends ProbeFields & {
+  type: string
+  isPrivate?: boolean
+}>(messages: readonly T[], reference: string): number {
+  const candidates = messages.map((message, index) => ({ message, index }))
+    .filter(({ message }) => message.type === 'groupchat' && !message.isPrivate)
+  const archive = candidates.filter(({ message }) => message.stanzaId === reference)
+  if (archive.length) return archive.length === 1 ? archive[0].index : -1
+  const legacy = resolveMessageReference(candidates.map(({ message }) => message), reference, 'client-id-first')
+  return legacy?.candidates.length === 1 ? candidates[legacy.candidates[0].index].index : -1
+}
+
 /**
  * Find a message by any reference tier. See {@link findMessageIndexById} for the
  * ordering.
