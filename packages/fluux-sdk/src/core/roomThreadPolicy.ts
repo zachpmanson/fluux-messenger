@@ -1,25 +1,25 @@
 import type { Element } from '@xmpp/client'
 import type { E2EEManager } from './e2ee/E2EEManager'
-import type { Room, RoomMessage, RoomRole } from './types'
+import type { Room, RoomMessage } from './types'
 
 export type RoomThreadSendBlockReason =
   | 'joining'
   | 'notJoined'
   | 'encryptedTraffic'
-  | 'roleUnconfirmed'
   | 'roleCannotSend'
   | 'strictEncryption'
   | 'roomEncryptionPinned'
 
 type SendPolicyReader = Pick<E2EEManager, 'getSendPolicy' | 'getPinnedStrategy'> | null | undefined
 
-/** First blocker for a plaintext room thread send. Pass a confirmed self role, not the room's cached role. */
-export function getRoomThreadSendBlockReason(room: Room | undefined, manager: SendPolicyReader, role?: RoomRole): RoomThreadSendBlockReason | null {
+/** First blocker for a plaintext room thread send, using the ordinary room voice state. */
+export function getRoomThreadSendBlockReason(room: Room | undefined, manager: SendPolicyReader): RoomThreadSendBlockReason | null {
   if (room?.isJoining) return 'joining'
   if (!room?.joined) return 'notJoined'
   if (room.hasEncryptedRoomTraffic) return 'encryptedTraffic'
-  if (!role) return 'roleUnconfirmed'
-  if (role !== 'participant' && role !== 'moderator') return 'roleCannotSend'
+  const role = room.selfOccupant?.role ?? room.occupants.get(room.nickname)?.role
+  // Like the ordinary room composer, block known visitors; otherwise the room service decides.
+  if (role === 'visitor') return 'roleCannotSend'
   if (manager) {
     if (manager.getSendPolicy() === 'strict') return 'strictEncryption'
     if (manager.getPinnedStrategy({ kind: 'muc', room: room.jid, participants: [] }) !== null) return 'roomEncryptionPinned'
@@ -28,8 +28,8 @@ export function getRoomThreadSendBlockReason(room: Room | undefined, manager: Se
 }
 
 /** Whether the joined room permits the SDK's plaintext-only thread composer. */
-export function canSendRoomThread(room: Room | undefined, manager: SendPolicyReader, role?: RoomRole): boolean {
-  return getRoomThreadSendBlockReason(room, manager, role) === null
+export function canSendRoomThread(room: Room | undefined, manager: SendPolicyReader): boolean {
+  return getRoomThreadSendBlockReason(room, manager) === null
 }
 
 export function isEncryptedGroupchatRow(row: RoomMessage): boolean {

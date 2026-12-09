@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { jid, xml, type Element } from '@xmpp/client'
 import { XMPPClient } from './XMPPClient'
+import { RoomThreadSendUnconfirmedError } from './roomThreadPolicy'
 import { createMockRoom, createMockXmppClient } from './test-utils'
 import { NS_DISCO_INFO, NS_MUC, NS_MUC_USER, NS_PING } from './namespaces'
 import { connectionStore } from '../stores/connectionStore'
@@ -59,6 +60,7 @@ afterEach(async () => {
   } finally {
     client.destroy()
     transport.current = null
+    localStorage.removeItem(`fluux:cache-marker:${account}`)
     vi.useRealTimers()
     roomStore.getState().reset()
   }
@@ -66,7 +68,7 @@ afterEach(async () => {
 
 const blocker = () => client.getRoomThreadSendBlockReason(roomStore.getState().getRoom(roomJid))
 const threadWrites = (socket: ReturnType<typeof newSocket>) => socket.send.mock.calls.map(([stanza]) => stanza)
-  .filter(stanza => stanza.is('message') && stanza.attrs.to === roomJid)
+  .filter(stanza => stanza.is('message') && !!stanza.getChild('thread'))
 
 async function connectAndJoin(loginAccount = account) {
   const original = newSocket(boundJid)
@@ -90,71 +92,82 @@ async function connectAndJoin(loginAccount = account) {
 
 const sendThread = () => client.messages.sendMessage(roomJid, 'Thread reply', { threadId: 'example-thread' })
 
-function gatedPing(shouldAnswer: boolean) {
-  let answer: (() => void) | undefined
-  return {
-    beforeIQ: (iq: Element) => iq.getChild('ping', NS_PING) ? new Promise<Element>(resolve => {
-      if (shouldAnswer) answer = () => resolve(xml('iq', { type: 'result', id: iq.attrs.id }))
-    }) : undefined,
-    answer: () => answer?.(),
-  }
-}
-
-it.each([true, false])('blocks a retained role before resume replay and after its outcome (positive: %s)', async positive => {
-  const original = await connectAndJoin()
-  original._emit('disconnect', { clean: false })
-  expect(connectionStore.getState().status).toBe('reconnecting')
-
-  const ping = gatedPing(positive)
-  const resumed = newSocket(account, ping.beforeIQ)
-  await vi.advanceTimersByTimeAsync(1_000)
-  expect(resumed.streamManagement.id).toBe(smId)
-  resumed.streamManagement.enabled = true
-  resumed._emit('nonza', xml('resumed', { xmlns: smNS, previd: smId, h: '0' }))
-  await vi.advanceTimersByTimeAsync(100)
-  expect(connectionStore.getState().status).toBe('online')
-  expect(resumed.iqCaller.request.mock.calls.some(([iq]) => iq.getChild('ping', NS_PING))).toBe(true)
-  expect(roomStore.getState().getRoom(roomJid)).toMatchObject({ joined: true, selfOccupant: { role: 'moderator' } })
-  expect(blocker()).toBe('roleUnconfirmed')
-  await expect(sendThread()).rejects.toThrow('joined MUC')
-
-  resumed._emit('stanza', selfPresence('away'))
-  expect(roomStore.getState().getRoom(roomJid)?.selfOccupant?.show).toBe('away')
-  ping.answer()
-  await vi.advanceTimersByTimeAsync(positive ? 0 : 10_000)
-  expect(blocker()).toBe('roleUnconfirmed')
-  await expect(sendThread()).rejects.toThrow('joined MUC')
-  expect(resumed.iqCaller.request.mock.calls.filter(([iq]) => isRoomDisco(iq))).toHaveLength(0)
-  expect(threadWrites(resumed)).toHaveLength(0)
-
-  // Only a subsequent confirmed join, not another self status, can restore thread writes.
-  resumed._emit('stanza', selfPresence('unavailable'))
-  await client.rooms.joinRoom(roomJid, 'Alice')
-  resumed._emit('stanza', selfPresence('online'))
-  expect(blocker()).toBe(positive ? null : 'roleUnconfirmed')
-  if (positive) {
-    const accepted = sendThread()
-    const [sent] = threadWrites(resumed)
-    resumed._emit('stanza', xml('message', { type: 'groupchat', from: occupantJid, id: sent.attrs.id }, ...sent.children))
-    await expect(accepted).resolves.toBe(sent.attrs.id)
-  } else {
-    await expect(sendThread()).rejects.toThrow('joined MUC')
-    expect(threadWrites(resumed)).toHaveLength(0)
-  }
-})
-
-it('ignores a cached self role on a cold resume', async () => {
-  const resumed = newSocket(account)
+async function coldResume(joined: boolean, configure?: (client: XMPPClient) => void) {
+  const self = { nick: 'Alice', role: 'moderator', affiliation: 'owner', occupantId: 'alice-in-team' }
+  const getRooms = vi.fn(async () => [{ ...createMockRoom(roomJid, { joined, nickname: 'Alice' }),
+    occupants: [['Alice', self]], selfOccupant: self, messages: [] }])
+  client.destroy()
+  client = new XMPPClient({ debug: false, storageAdapter: {
+    getRooms, getSessionState: async () => null, setSessionState: async () => {}, clearSessionState: async () => {},
+  } })
+  configure?.(client)
+  localStorage.setItem(`fluux:cache-marker:${account}`, '1')
+  const resumed = newSocket(account, iq => iq.getChild('ping', NS_PING) ? new Promise<Element>(() => {}) : undefined)
   const login = client.connect({ jid: account, password: 'fixture-only', server: 'wss://example.test/ws', skipDiscovery: true,
     smState: { id: smId, boundJid, inbound: 0, outbound: 0, timestamp: Date.now() } })
   await vi.advanceTimersByTimeAsync(0)
-  roomStore.getState().addRoom(createMockRoom(roomJid, { joined: true, nickname: 'Alice',
-    selfOccupant: { nick: 'Alice', role: 'moderator', affiliation: 'owner' } }))
+  expect(getRooms).toHaveBeenCalledExactlyOnceWith(account)
+  expect(roomStore.getState().getRoom(roomJid)).toMatchObject({ joined, nickname: 'Alice', selfOccupant: self })
+  expect(connectionStore.getState().status).not.toBe('online')
+  await expect(sendThread()).rejects.toThrow('joined MUC')
+  expect(threadWrites(resumed)).toHaveLength(0)
   resumed.streamManagement.enabled = true
   resumed._emit('nonza', xml('resumed', { xmlns: smNS, previd: smId, h: '0' }))
   await login
-  expect(roomStore.getState().getRoom(roomJid)).toMatchObject({ joined: true, selfOccupant: { role: 'moderator' } })
-  expect(blocker()).toBe('roleUnconfirmed')
+  await vi.advanceTimersByTimeAsync(100)
+  expect(connectionStore.getState().status).toBe('online')
+  expect(resumed.iqCaller.request.mock.calls.some(([iq]) => iq.getChild('ping', NS_PING))).toBe(true)
+  return resumed
+}
+
+it('writes a thread on a cold SM resume using restored room state while replay ping is unanswered', async () => {
+  const resumed = await coldResume(true)
+  expect(blocker()).toBeNull()
+  const iqCount = resumed.iqCaller.request.mock.calls.length
+  const onAccepted = vi.fn()
+  const accepted = sendThread().then(onAccepted)
+  const [wire] = threadWrites(resumed)
+  expect(threadWrites(resumed)).toHaveLength(1)
+  expect(wire.attrs).toMatchObject({ to: roomJid, type: 'groupchat' })
+  expect(wire.getChildText('thread')).toBe('example-thread')
+  expect(wire.getChildText('body')).toBe('Thread reply')
+  expect(resumed.iqCaller.request.mock.calls).toHaveLength(iqCount)
+  expect(resumed.iqCaller.request.mock.calls.some(([iq]) => isRoomDisco(iq))).toBe(false)
+  expect(resumed.send.mock.calls.some(([stanza]) => isRoomJoin(stanza))).toBe(false)
+  const echo = (from: string) => xml('message', { type: 'groupchat', from, id: wire.attrs.id }, ...wire.children)
+  resumed._emit('stanza', echo(`${roomJid}/Bob`))
+  await Promise.resolve()
+  expect(onAccepted).not.toHaveBeenCalled()
+  resumed._emit('stanza', echo(occupantJid))
+  await accepted
+  expect(onAccepted).toHaveBeenCalledExactlyOnceWith(wire.attrs.id)
+
+  const denied = expect(sendThread()).rejects.toThrow('Room rejected the thread message')
+  const [, second] = threadWrites(resumed)
+  resumed._emit('stanza', xml('message', { type: 'error', from: roomJid, id: second.attrs.id },
+    xml('error', { type: 'auth' }, xml('forbidden', { xmlns: 'urn:ietf:params:xml:ns:xmpp-stanzas' }))))
+  await denied
+  expect(threadWrites(resumed)).toHaveLength(2)
+})
+
+it('does not write from the first resumed online callback before strict policy is installed', async () => {
+  let early: Promise<unknown> | undefined
+  const resumed = await coldResume(true, current => {
+    current.subscribe('connection:status', ({ status }) => {
+      if (status === 'online' && !early) early = expect(sendThread()).rejects.toThrow('joined MUC')
+    })
+    current.subscribe('e2ee:manager-ready', () => { current.e2ee?.setSendPolicy('strict') })
+  })
+  expect(early).toBeDefined()
+  await early
+  expect(blocker()).toBe('strictEncryption')
+  await expect(sendThread()).rejects.toThrow('joined MUC')
+  expect(threadWrites(resumed)).toHaveLength(0)
+})
+
+it('does not send on resume when the restored room is not joined', async () => {
+  const resumed = await coldResume(false)
+  expect(blocker()).toBe('notJoined')
   await expect(sendThread()).rejects.toThrow('joined MUC')
   expect(threadWrites(resumed)).toHaveLength(0)
 })
@@ -164,21 +177,51 @@ it('blocks new thread writes immediately while an ordinary leave write is pendin
   let finishLeave!: () => void
   original.send.mockImplementation((stanza: Element) => stanza.is('presence') && stanza.attrs.type === 'unavailable'
     ? new Promise<void>(resolve => { finishLeave = resolve }) : Promise.resolve())
+  const inFlight = expect(sendThread()).rejects.toBeInstanceOf(RoomThreadSendUnconfirmedError)
+  const [oldWire] = threadWrites(original)
   const leaving = client.rooms.leaveRoom(roomJid)
   expect(original.send).toHaveBeenCalledWith(expect.objectContaining({ attrs: { to: occupantJid, type: 'unavailable' } }))
   expect(roomStore.getState().getRoom(roomJid)).toMatchObject({ joined: true, selfOccupant: { role: 'moderator' } })
   original._emit('stanza', selfPresence('away'))
-  expect(blocker()).toBe('roleUnconfirmed')
+  original._emit('stanza', xml('message', { type: 'groupchat', from: occupantJid, id: oldWire.attrs.id }, ...oldWire.children))
+  await inFlight
   await expect(sendThread()).rejects.toThrow('joined MUC')
-  expect(threadWrites(original)).toHaveLength(0)
+  expect(threadWrites(original)).toHaveLength(1)
   finishLeave()
   await leaving
   expect(blocker()).toBe('notJoined')
   expect(roomStore.getState().getRoom(roomJid)?.selfOccupant?.role).toBe('moderator')
 })
 
-it('confirms membership when the bound account canonicalizes login case', async () => {
-  await connectAndJoin('Alice@Example.Test')
+it('keeps normal membership and can send again after a definite leave-write refusal', async () => {
+  const socket = await connectAndJoin()
+  socket.send.mockImplementationOnce(() => Promise.reject(new Error('Leave not written')))
+  await expect(client.rooms.leaveRoom(roomJid)).rejects.toThrow('Leave not written')
+  expect(roomStore.getState().getRoom(roomJid)?.joined).toBe(true)
+  expect(blocker()).toBeNull()
+  const sent = sendThread()
+  const [wire] = threadWrites(socket)
+  socket._emit('stanza', xml('message', { type: 'groupchat', from: occupantJid, id: wire.attrs.id }, ...wire.children))
+  await expect(sent).resolves.toBe(wire.attrs.id)
+})
+
+it('sends when the bound account canonicalizes login case', async () => {
+  const socket = await connectAndJoin('Alice@Example.Test')
+  const sent = sendThread()
+  const [wire] = threadWrites(socket)
+  socket._emit('stanza', xml('message', { type: 'groupchat', from: occupantJid, id: wire.attrs.id }, ...wire.children))
+  await expect(sent).resolves.toBe(wire.attrs.id)
+})
+
+it('interrupts an in-flight send and makes no new write after transport loss', async () => {
+  const socket = await connectAndJoin()
+  const pending = expect(sendThread()).rejects.toBeInstanceOf(RoomThreadSendUnconfirmedError)
+  socket._emit('disconnect', { clean: false })
+  await pending
+  expect(connectionStore.getState().status).toBe('reconnecting')
+  expect(roomStore.getState().getRoom(roomJid)?.joined).toBe(true)
+  await expect(sendThread()).rejects.toThrow('joined MUC')
+  expect(threadWrites(socket)).toHaveLength(1)
 })
 
 it('keeps the new join pending when the previous leave echo arrives after the new join write', async () => {
@@ -188,7 +231,7 @@ it('keeps the new join pending when the previous leave echo arrives after the ne
   expect(socket.send.mock.calls.filter(([stanza]) => isRoomJoin(stanza))).toHaveLength(2)
 
   socket._emit('stanza', selfPresence('unavailable'))
-  expect(blocker()).not.toBeNull()
+  expect(blocker()).toBe('joining')
   await expect(sendThread()).rejects.toThrow('joined MUC')
   expect(threadWrites(socket)).toHaveLength(0)
 
@@ -200,24 +243,9 @@ it('keeps the new join pending when the previous leave echo arrives after the ne
   await expect(sent).resolves.toBe(wire.attrs.id)
 })
 
-it('does not reuse the prior self role while a fresh stream retains joined rows for rejoin', async () => {
-  const original = await connectAndJoin()
-  original._emit('disconnect', { clean: false })
-  let finishRoster!: () => void
-  const roster = new Promise<Element>(resolve => {
-    finishRoster = () => resolve(xml('iq', { type: 'result' }, xml('query', { xmlns: 'jabber:iq:roster' })))
-  })
-  const fresh = newSocket(boundJid, iq => iq.getChild('query', 'jabber:iq:roster') ? roster : undefined)
-  await vi.advanceTimersByTimeAsync(1_000)
-  fresh._emit('online') // The attempted SM resume fell back to a new stream.
-  await vi.advanceTimersByTimeAsync(100)
-  expect(connectionStore.getState().status).toBe('online')
-  expect(roomStore.getState().getRoom(roomJid)?.joined).toBe(true)
-  expect(roomStore.getState().getRoom(roomJid)?.selfOccupant?.role).toBe('moderator')
-  expect(blocker()).toBe('roleUnconfirmed')
-  await expect(client.messages.sendMessage(roomJid, 'No stale membership write', { threadId: 'example-thread' }))
-    .rejects.toThrow('joined MUC')
-  expect(threadWrites(fresh)).toHaveLength(0)
-  finishRoster()
-  await vi.advanceTimersByTimeAsync(100)
+it('does not send when the authenticated transport belongs to another account', async () => {
+  const socket = await connectAndJoin()
+  socket.jid = jid('other@example.test/web')
+  await expect(sendThread()).rejects.toThrow('joined MUC')
+  expect(threadWrites(socket)).toHaveLength(0)
 })

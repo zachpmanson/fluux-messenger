@@ -154,11 +154,8 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   const { activeRoom, activeMessages, activeMessageIngressVersion, activeTypingUsers, sendMessage, sendWhisper, sendReaction, sendCorrection, retractMessage, sendChatState, sendWhisperChatState, activeAnimation, sendEasterEgg, clearAnimation, clearFirstNewMessageId, advanceReadPointer, fetchOlderHistory, loadMessagesAround, loadNewer, recenterToLatest, windowAtLiveEdge, continueRoomCatchUp, activeHistoryState, targetMessageId, clearTargetMessageId, firstNewMessageRow, firstNewMessageIsProvisional, firstNewMessageCount, readPointerRow, peerReadMarkers } = useRoomActive()
   const { client } = useXMPPContext()
   const e2ee = client.e2ee
-  const subscribeThreadPolicy = useCallback((notify: () => void) => {
-    const stopMembership = client.subscribeRoomThreadMembership(notify)
-    const stopSecurity = e2ee?.onConversationSecurityChanged(changed => { if (changed === null) notify() })
-    return () => { stopMembership(); stopSecurity?.() }
-  }, [client, e2ee])
+  const subscribeThreadPolicy = useCallback((notify: () => void) =>
+    e2ee?.onConversationSecurityChanged(changed => { if (changed === null) notify() }) ?? (() => {}), [e2ee])
   const readThreadPolicy = useCallback(() => client.getRoomThreadSendBlockReason(activeRoom ?? undefined), [client, activeRoom])
   const threadPolicyBlockReason = useSyncExternalStore(subscribeThreadPolicy, readThreadPolicy)
   detectRenderLoop('RoomView', activeMessageIngressVersion)

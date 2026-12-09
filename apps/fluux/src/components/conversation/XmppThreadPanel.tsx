@@ -51,7 +51,6 @@ const roomSendReasonText: Record<RoomSendBlockReason, string> = {
   joining: 'Joining the room…',
   notJoined: 'Join the room to send a thread reply.',
   encryptedTraffic: 'This room has encrypted messages. Room thread replies are unencrypted.',
-  roleUnconfirmed: 'Your role in the room isn’t confirmed.',
   roleCannotSend: 'Your role in the room doesn’t allow sending thread replies.',
   strictEncryption: 'Your encryption policy doesn’t allow unencrypted thread replies.',
   roomEncryptionPinned: 'An encryption method is set for this room. Room thread replies are unencrypted.',

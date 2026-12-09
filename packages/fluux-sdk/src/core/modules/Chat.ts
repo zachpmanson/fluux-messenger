@@ -70,6 +70,7 @@ import type {
   HistoryQueryOptions,
   HistoryResult,
   MessageSecurityContext,
+  Room,
   RoomMessage,
   RoomHistoryQueryOptions,
   RoomHistoryResult,
@@ -212,29 +213,39 @@ function forwardedCopyFor(copy: { from: string; text: string; timestamp?: number
 const ROOM_THREAD_ACCEPTANCE_TIMEOUT_MS = 20_000
 const ROOM_THREAD_UNAVAILABLE = 'Thread messages require a joined MUC that permits plaintext thread sends'
 
-export class Chat extends BaseModule {
-  private threadTransportGeneration = 0
-  private readonly pendingRoomThreads = new Map<string, {
-    roomJid: string; threadId: string; nick: string; occupantId?: string
-    finish: (result: 'accepted' | 'rejected' | 'uncertain' | 'not-written') => void
-  }>()
+function roomThreadSender(room: Room | undefined) {
+  const { nick, occupantId } = roomSelf(room)
+  const self = room?.selfOccupant
+  return { nick, occupantId: occupantId ?? (self?.nick === nick ? self.occupantId : undefined) }
+}
 
-  /** @internal Stop waiting on an interrupted transport. Never retry on behalf of the caller. */
+interface PendingRoomThread {
+  roomJid: string
+  threadId: string
+  sender?: ReturnType<typeof roomThreadSender>
+  isCurrent: () => boolean
+  finish: (result: 'accepted' | 'rejected' | 'uncertain' | 'not-written') => void
+}
+
+export class Chat extends BaseModule {
+  private readonly pendingRoomThreads = new Map<string, PendingRoomThread>()
+
+  /** @internal Stop pending sends on room leave or transport interruption. Never retry. */
   interruptRoomThreadSends(roomJid?: string): void {
-    if (!roomJid) this.threadTransportGeneration++
     for (const pending of this.pendingRoomThreads.values()) {
-      if (!roomJid || pending.roomJid === roomJid) pending.finish('uncertain')
+      if (!roomJid || pending.roomJid === roomJid) pending.finish(pending.sender ? 'uncertain' : 'not-written')
     }
   }
 
   private sendRoomThread(stanza: Element, roomJid: string, threadId: string, id: string, validateQuote?: () => boolean): Promise<string> {
     const scope = captureStorageScope()
     const jid = this.deps.getCurrentJid()
-    const generation = this.threadTransportGeneration
+    const transport = this.deps.getXmpp()
+    const isCurrent = () => !!jid && this.deps.getCurrentJid() === jid && scope.isCurrent() &&
+      this.deps.getXmpp() === transport && this.deps.hasRoomThreadTransport?.() === true
     return new Promise((resolve, reject) => {
-      let startedWrite = false
       let settled = false
-      const finish = (result: 'accepted' | 'rejected' | 'uncertain' | 'not-written') => {
+      const finish: PendingRoomThread['finish'] = result => {
         if (settled) return
         settled = true
         clearTimeout(timer)
@@ -243,24 +254,26 @@ export class Chat extends BaseModule {
         else if (result === 'uncertain') reject(new RoomThreadSendUnconfirmedError())
         else reject(new Error(result === 'rejected' ? 'Room rejected the thread message' : ROOM_THREAD_UNAVAILABLE))
       }
-      const timer = setTimeout(() => finish(startedWrite ? 'uncertain' : 'not-written'), ROOM_THREAD_ACCEPTANCE_TIMEOUT_MS)
-      // Install acceptance before writing, without a gap in which a room echo can be lost.
-      // A successful socket write alone does not settle the promise.
+      const pending: PendingRoomThread = { roomJid, threadId, isCurrent, finish }
+      const interrupted = () => finish(pending.sender ? 'uncertain' : 'not-written')
+      const timer = setTimeout(interrupted, ROOM_THREAD_ACCEPTANCE_TIMEOUT_MS)
+      this.pendingRoomThreads.set(id, pending)
       const beforeWrite = () => {
         const room = this.deps.stores?.room.getRoom(roomJid)
-        const self = this.deps.getRoomThreadOccupant?.(roomJid)
-        if (settled || generation !== this.threadTransportGeneration || !scope.isCurrent() || !jid ||
-            this.deps.getCurrentJid() !== jid || !canSendRoomThread(room, this.deps.getE2EEManager?.(), self?.role) || !self ||
+        const sender = roomThreadSender(room)
+        if (settled || !isCurrent() || this.deps.isRoomLeaveWritePending?.(roomJid) ||
+            !canSendRoomThread(room, this.deps.getE2EEManager?.()) || !sender.nick ||
             (validateQuote && validateQuote() !== true)) {
           throw new Error(ROOM_THREAD_UNAVAILABLE)
         }
-        startedWrite = true
-        this.pendingRoomThreads.set(id, { roomJid, threadId, nick: self.nick, occupantId: self.occupantId, finish })
+        // A successful socket write alone does not settle the promise. Only
+        // accept a reflection after this exact sender reaches the write boundary.
+        pending.sender = sender
       }
       try {
-        void this.deps.sendStanza(stanza, beforeWrite).catch(() => finish(startedWrite ? 'uncertain' : 'not-written'))
+        void this.deps.sendStanza(stanza, beforeWrite).catch(interrupted)
       } catch {
-        finish(startedWrite ? 'uncertain' : 'not-written')
+        interrupted()
       }
     })
   }
@@ -1078,7 +1091,7 @@ export class Chat extends BaseModule {
     }
     if (threadId !== undefined && type === 'groupchat') {
       if (!threadId || !body.trim() || to !== getBareJid(to) ||
-          !canSendRoomThread(this.deps.stores?.room.getRoom(to), this.deps.getE2EEManager?.(), this.deps.getRoomThreadOccupant?.(to)?.role)) {
+          !canSendRoomThread(this.deps.stores?.room.getRoom(to), this.deps.getE2EEManager?.())) {
         throw new Error(ROOM_THREAD_UNAVAILABLE)
       }
     }
@@ -2219,8 +2232,8 @@ export class Chat extends BaseModule {
     // Errors from the bare room are authoritative; an occupant cannot reject a send.
     if (!isCarbonCopy && from === bareFrom) {
       for (const id of [stanza.attrs.id, parseOriginId(stanza)]) {
-        const pending = id && this.pendingRoomThreads.get(id)
-        if (pending && pending.roomJid === bareFrom) {
+        const pending = id ? this.pendingRoomThreads.get(id) : undefined
+        if (pending?.sender && pending.roomJid === bareFrom && pending.isCurrent()) {
           pending.finish('rejected')
           return
         }
@@ -2928,15 +2941,17 @@ export class Chat extends BaseModule {
       if (mentions.length > 0) message.mentions = mentions.filter((ref): ref is MentionReference => ref.type === 'mention')
     }
 
-    if (!isCarbonCopy && stanza.attrs.type === 'groupchat' && !message.isDelayed && !isCorrection && message.threadId && room.joined) {
-      const self = room.selfOccupant
+    if (!isCarbonCopy && stanza.attrs.type === 'groupchat' && !message.isDelayed && !isCorrection && message.threadId && room.joined && !room.isJoining) {
+      const self = roomThreadSender(room)
       for (const id of [stanza.attrs.id, message.originId, message.stanzaId]) {
-        const pending = id && this.pendingRoomThreads.get(id)
+        const pending = id ? this.pendingRoomThreads.get(id) : undefined
+        const sender = pending?.sender
         // The raw route is a groupchat reflection, not a sent carbon or another
         // occupant's lookup hit. A contradictory occupant-id is never our echo.
-        if (pending && pending.roomJid === roomJid && pending.threadId === message.threadId &&
-            nick && self?.nick === nick && pending.nick === nick &&
-            (!pending.occupantId || !occupantId || pending.occupantId === occupantId) &&
+        if (pending && sender && pending.roomJid === roomJid && pending.threadId === message.threadId && pending.isCurrent() &&
+            nick && self.nick === nick && sender.nick === nick &&
+            (!sender.occupantId || !self.occupantId || sender.occupantId === self.occupantId) &&
+            (!sender.occupantId || !occupantId || sender.occupantId === occupantId) &&
             (!self.occupantId || !occupantId || self.occupantId === occupantId)) {
           pending.finish('accepted')
           break

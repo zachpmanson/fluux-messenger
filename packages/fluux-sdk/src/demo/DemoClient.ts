@@ -341,8 +341,8 @@ export class DemoClient extends XMPPClient {
   // For MUC join presence we simulate the server's self-presence response
   // so that joinRoom() completes successfully.
   // Demo writes and their echoes are local fixtures, not an authenticated transport.
-  protected override getRoomThreadOccupant(roomJid: string): RoomOccupant | undefined {
-    return roomStore.getState().getRoom(roomJid)?.selfOccupant
+  protected override hasRoomThreadTransport(): boolean {
+    return !!this.currentJid && connectionStore.getState().status === 'online'
   }
 
   protected override async beginStanzaSend(stanza: any, beforeWrite?: () => void): Promise<void> {

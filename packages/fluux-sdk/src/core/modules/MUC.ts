@@ -116,8 +116,6 @@ const MAX_JOIN_RETRIES = 1
 /** Timeout for disco#info queries to rooms (in milliseconds) */
 const DISCO_QUERY_TIMEOUT_MS = 10000
 
-type ThreadSelf = Pick<RoomOccupant, 'nick' | 'role' | 'occupantId'>
-
 /** Pending join info for timeout tracking */
 interface PendingJoin {
   timeoutId: ReturnType<typeof setTimeout>
@@ -276,60 +274,6 @@ export class MUC extends BaseModule {
   /** @internal Do not apply capability recovery from a previous transport. */
   resetRoomCapabilityRecovery(): void {
     this.recoveryMemberships.clear()
-  }
-
-  private threadSession?: { transport: Client; jid: string; canConfirmJoins: boolean }
-  private readonly threadJoins = new Map<string, { nickname: string; written: boolean }>()
-  private readonly threadOccupants = new Map<string, ThreadSelf>()
-  private readonly threadMembershipListeners = new Set<() => void>()
-
-  /** @internal A resumed stream cannot confirm new joins until replay is positively bounded. */
-  startThreadSession(transport: Client | null, resumed: boolean): void {
-    this.resetThreadSession()
-    const jid = this.deps.getCurrentJid()
-    if (transport && jid) this.threadSession = { transport, jid, canConfirmJoins: !resumed }
-  }
-
-  /** @internal Never restore membership from a room row or a prior stream. */
-  resetThreadSession(): void {
-    this.threadSession = undefined
-    this.threadJoins.clear()
-    if (!this.threadOccupants.size) return
-    this.threadOccupants.clear()
-    this.notifyThreadMembership()
-  }
-
-  private currentThreadSession() {
-    const session = this.threadSession
-    if (session && session.transport === this.deps.getXmpp() && session.jid === this.deps.getCurrentJid()) return session
-  }
-
-  /** @internal Admit subsequent self-joins only if this exact stream completes replay. */
-  captureThreadReplayBoundary(): () => void {
-    const session = this.currentThreadSession()
-    return () => {
-      if (session && session === this.currentThreadSession()) session.canConfirmJoins = true
-    }
-  }
-
-  /** @internal */
-  getThreadOccupant(roomJid: string): Readonly<ThreadSelf> | undefined {
-    if (this.currentThreadSession()?.canConfirmJoins) return this.threadOccupants.get(roomJid)
-  }
-
-  /** @internal */
-  subscribeThreadMembership(notify: () => void): () => void {
-    this.threadMembershipListeners.add(notify)
-    return () => { this.threadMembershipListeners.delete(notify) }
-  }
-
-  private notifyThreadMembership(): void {
-    for (const notify of this.threadMembershipListeners) notify()
-  }
-
-  private forgetThreadMembership(roomJid: string): void {
-    this.threadJoins.delete(roomJid)
-    if (this.threadOccupants.delete(roomJid)) this.notifyThreadMembership()
   }
 
   private async recoverRoomCapabilities(roomJid: string, room: Room): Promise<void> {
@@ -512,27 +456,6 @@ export class MUC extends BaseModule {
     const statuses = mucUser.getChildren('status').map(s => s.attrs.code)
     const isSelf = statuses.includes('110')
     const occupantId = stanza.getChild('occupant-id', NS_OCCUPANT_ID)?.attrs.id
-    if (isSelf && (!type || type === 'available') && this.currentThreadSession()?.canConfirmJoins) {
-      const join = this.threadJoins.get(roomJid)
-      const self = this.getThreadOccupant(roomJid)
-      if (self || (join?.written && (join.nickname === nick || statuses.includes('210')))) {
-        this.threadJoins.delete(roomJid)
-        this.threadOccupants.set(roomJid, { nick, role: role || 'none', occupantId })
-        if (self?.role !== role) this.notifyThreadMembership()
-      }
-    } else if (isSelf && type === 'unavailable') {
-      if (!statuses.includes('303')) {
-        // A leave echo may arrive after a newer join write. Revoke the old
-        // occupant, not the pending join, which still needs self-available.
-        if (this.threadOccupants.delete(roomJid)) this.notifyThreadMembership()
-      } else {
-        const self = this.getThreadOccupant(roomJid)
-        if (self) {
-          this.threadOccupants.set(roomJid, { ...self, role: 'none' })
-          this.notifyThreadMembership()
-        }
-      }
-    }
     this.voice.handlePresence(roomJid, nick, role, isSelf, type === 'unavailable')
 
     if (type === 'unavailable') {
@@ -576,6 +499,9 @@ export class MUC extends BaseModule {
         return
       }
       if (isSelf) {
+        const room = this.deps.stores?.room.getRoom(roomJid)
+        // A leave echo for the old membership must not clear a newer join's intent.
+        if (room?.isJoining || (room?.nickname && room.nickname !== nick)) return
         this.recoveryMemberships.delete(roomJid)
         // SDK event only - binding calls store.setRoomJoined
         this.deps.emitSDK('room:joined', { roomJid, joined: false })
@@ -643,22 +569,24 @@ export class MUC extends BaseModule {
       // the server echoes it in every joined room. It is not a join, so skip the join
       // completion (room:joined toggle, avatar restore, MAM preview, bookmark and
       // capability checks) and only refresh our occupant.
-      if (!this.pendingJoins.has(roomJid)) {
-        const joinedRoom = this.deps.stores?.room.getRoom(roomJid)
-        if (joinedRoom?.joined && !joinedRoom.isJoining) {
-          this.deps.emitSDK('room:self-occupant', { roomJid, occupant })
-          this.deps.emitSDK('room:occupant-joined', { roomJid, occupant })
-          if (avatarHash) {
-            this.deps.emit('occupantAvatarUpdate', roomJid, nick, avatarHash, realJid, occupantId, invalidationJid)
-          }
-          return
+      const pendingJoin = this.pendingJoins.get(roomJid)
+      if (!pendingJoin) {
+        const room = this.deps.stores?.room.getRoom(roomJid)
+        // A status echo queued before leaving cannot rejoin a room.
+        if (!room?.joined || room.isJoining) return
+        this.deps.emitSDK('room:self-occupant', { roomJid, occupant })
+        this.deps.emitSDK('room:occupant-joined', { roomJid, occupant })
+        if (avatarHash) {
+          this.deps.emit('occupantAvatarUpdate', roomJid, nick, avatarHash, realJid, occupantId, invalidationJid)
         }
+        return
       }
+      if (pendingJoin.nickname !== nick && !statuses.includes('210')) return
 
       // The password this join actually got in with — read before clearPendingJoin
       // drops the pending entry. Only recorded on success, so a wrong password is
       // never persisted (and never re-sent on the next join).
-      const acceptedPassword = this.pendingJoins.get(roomJid)?.options?.password
+      const acceptedPassword = pendingJoin.options?.password
 
       // Clear the join timeout - we successfully joined
       this.clearPendingJoin(roomJid)
@@ -816,7 +744,6 @@ export class MUC extends BaseModule {
 
   /** Release the membership attempt on every terminal failure, including a failed send. */
   private clearFailedJoin(roomJid: string, error: RoomJoinError): void {
-    this.forgetThreadMembership(roomJid)
     this.clearPendingJoin(roomJid)
     this.pendingOccupants.delete(roomJid)
     this.deps.emitSDK('room:updated', { roomJid, updates: { joined: false, isJoining: false } })
@@ -908,7 +835,6 @@ export class MUC extends BaseModule {
    * call this cleanup.
    */
   cleanup(): void {
-    this.resetThreadSession()
     this.resetRoomCapabilityRecovery()
     this.voice.cleanup()
     // Clear all pending join timeouts
@@ -1071,11 +997,6 @@ export class MUC extends BaseModule {
       return
     }
 
-    this.forgetThreadMembership(roomJid)
-    const threadSession = this.currentThreadSession()
-    const threadJoin = threadSession?.canConfirmJoins ? { nickname, written: false } : undefined
-    if (threadJoin) this.threadJoins.set(roomJid, threadJoin)
-
     // Starting the actual join transfers ownership out of any scheduling queue.
     this.queuedJoins.delete(roomJid)
     // Register (or reuse, on retry) the awaitable outcome for joinResult().
@@ -1181,29 +1102,16 @@ export class MUC extends BaseModule {
     )
 
     logInfo(`Joining room: ${roomJid}`)
+    // Register the ordinary pending join before a self-presence or error can arrive.
+    this.startJoinTimeout(roomJid, nickname, { ...options, password })
     try {
-      if (threadJoin) {
-        await this.deps.sendStanza(presence, () => {
-          if (threadSession === this.currentThreadSession() && this.threadJoins.get(roomJid) === threadJoin) {
-            threadJoin.written = true
-          }
-        })
-      } else {
-        await this.deps.sendStanza(presence)
-      }
+      await this.deps.sendStanza(presence)
     } catch (error) {
-      // No timeout is armed when the transport rejects the initial send. The
-      // same cleanup also ends timeout retries and unattended reconnect joins.
       this.clearFailedJoin(roomJid, error instanceof RoomJoinError ? error : new RoomJoinError(
         roomJid, 'undefined-condition', undefined, error instanceof Error ? error.message : String(error),
       ))
       throw error
     }
-
-    // Start timeout - if no self-presence received within timeout, will retry or give up.
-    // Remember the RESOLVED password so a retry re-sends it and the success path
-    // knows which password actually got us in.
-    this.startJoinTimeout(roomJid, nickname, { ...options, password })
   }
 
   /**
@@ -1222,8 +1130,14 @@ export class MUC extends BaseModule {
    * - Updates the local room state to `joined: false`
    * - Does not remove the room from the store or bookmarks
    */
+  private readonly pendingLeaveWrites = new Map<string, number>()
+
+  /** @internal A leave in progress fences thread sends without changing room membership. */
+  isLeaveWritePending(roomJid: string): boolean {
+    return this.pendingLeaveWrites.has(roomJid)
+  }
+
   async leaveRoom(roomJid: string): Promise<void> {
-    this.forgetThreadMembership(roomJid)
     const room = this.deps.stores?.room.getRoom(roomJid)
     if (!room) return
 
@@ -1237,10 +1151,17 @@ export class MUC extends BaseModule {
       type: 'unavailable',
     })
 
-    await this.deps.sendStanza(presence)
-    logInfo(`Room left: ${roomJid}`)
-    // SDK event only - binding calls store.updateRoom
-    this.deps.emitSDK('room:updated', { roomJid, updates: { joined: false, isJoining: false } })
+    this.pendingLeaveWrites.set(roomJid, (this.pendingLeaveWrites.get(roomJid) ?? 0) + 1)
+    this.deps.onRoomLeaveWriteStarted?.(roomJid)
+    try {
+      await this.deps.sendStanza(presence)
+      logInfo(`Room left: ${roomJid}`)
+      this.deps.emitSDK('room:updated', { roomJid, updates: { joined: false, isJoining: false } })
+    } finally {
+      const remaining = this.pendingLeaveWrites.get(roomJid)! - 1
+      if (remaining) this.pendingLeaveWrites.set(roomJid, remaining)
+      else this.pendingLeaveWrites.delete(roomJid)
+    }
   }
 
   /**

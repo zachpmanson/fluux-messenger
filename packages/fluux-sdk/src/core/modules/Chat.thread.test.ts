@@ -22,7 +22,7 @@ function harness(fields: Partial<Room> = {}) {
   const transport = {} as Client
   const deps: ModuleDependencies = {
     stores, presence: createMockPresenceReader(),
-    getCurrentJid: () => 'alice@example.org/web', getXmpp: () => transport,
+    getCurrentJid: () => 'alice@example.org/web', getXmpp: () => transport, hasRoomThreadTransport: () => true,
     sendStanza: vi.fn(async (_stanza, beforeWrite) => beforeWrite?.()), sendIQ: vi.fn(), emit: vi.fn(),
     emitSDK: vi.fn((event, payload) => {
       if (event === 'room:updated') Object.assign(room, (payload as { updates: Partial<Room> }).updates)
@@ -35,8 +35,6 @@ function harness(fields: Partial<Room> = {}) {
   }
   const mam = new MAM(deps)
   const muc = new MUC(deps, mam)
-  muc.startThreadSession(transport, false)
-  deps.getRoomThreadOccupant = room.joined ? () => room.selfOccupant : jid => muc.getThreadOccupant(jid)
   return { chat: new Chat(deps, mam), mam, muc, room, deps, send: vi.mocked(deps.sendStanza), emit: vi.mocked(deps.emitSDK) }
 }
 
@@ -62,7 +60,7 @@ describe('groupchat threads', () => {
     const iq = vi.mocked(h.deps.sendIQ).mockRejectedValue(new Error('no disco result'))
     if (preJoin) iq.mockResolvedValueOnce(preJoin)
     await h.muc.joinRoom(roomJid, 'Alice')
-    expect(getRoomThreadSendBlockReason(h.room, undefined, h.deps.getRoomThreadOccupant?.(roomJid)?.role)).toBe('joining')
+    expect(getRoomThreadSendBlockReason(h.room, undefined)).toBe('joining')
     h.muc.handle(selfPresence())
     await flushDiscovery()
     expect(h.room).toMatchObject({ joined: true, isPrivate, selfOccupant: { role: 'participant' } })
@@ -130,6 +128,23 @@ describe('groupchat threads', () => {
     expect(h.send).toHaveBeenCalledTimes(1)
   })
 
+  it('cancels a not-yet-written thread when the room is left during preflight', async () => {
+    const h = harness()
+    const wire = vi.fn()
+    h.send.mockImplementation(async (stanza, beforeWrite) => {
+      await Promise.resolve()
+      beforeWrite?.()
+      wire(stanza)
+    })
+    const rejected = expect(h.chat.sendMessage(roomJid, 'Keep the draft', { threadId: token })).rejects.toThrow('joined MUC')
+    h.room.joined = false
+    h.chat.interruptRoomThreadSends(roomJid)
+    // Rejoining before preflight finishes must not let the prior send through.
+    h.room.joined = true
+    await rejected
+    expect(wire).not.toHaveBeenCalled()
+  })
+
   it('rechecks policy at the write boundary after asynchronous transport preflight', async () => {
     const h = harness()
     const wire = vi.fn()
@@ -163,10 +178,10 @@ describe('groupchat threads', () => {
       wire(stanza)
     })
     const sendThread = () => h.chat.sendMessage(roomJid, 'Do not send', { threadId: token })
-    expect(getRoomThreadSendBlockReason(h.room, h.deps.getE2EEManager(), h.deps.getRoomThreadOccupant?.(roomJid)?.role)).toBeNull()
+    expect(getRoomThreadSendBlockReason(h.room, h.deps.getE2EEManager())).toBeNull()
     await expect(sendThread()).rejects.toThrow('joined MUC')
     expect(wire).not.toHaveBeenCalled()
-    expect(getRoomThreadSendBlockReason(h.room, h.deps.getE2EEManager(), h.deps.getRoomThreadOccupant?.(roomJid)?.role)).toBe(
+    expect(getRoomThreadSendBlockReason(h.room, h.deps.getE2EEManager())).toBe(
       requirement === 'strict' ? 'strictEncryption' : 'roomEncryptionPinned',
     )
     h.send.mockClear()
@@ -214,7 +229,7 @@ describe('groupchat threads', () => {
     await h.muc.submitRoomConfig(roomJid, {})
     expect(iq).toHaveBeenCalledTimes(2) // pre-join disco and the config set, nothing else
     expect(iq.mock.calls[1][0].attrs.type).toBe('set')
-    expect(getRoomThreadSendBlockReason(h.room, undefined, h.deps.getRoomThreadOccupant?.(roomJid)?.role)).toBeNull()
+    expect(getRoomThreadSendBlockReason(h.room, undefined)).toBeNull()
     h.muc.cleanup()
   })
 
@@ -320,12 +335,12 @@ describe('groupchat threads', () => {
     h.muc.cleanup()
   })
 
-  it('does not write a quoted thread reply if the current role is lost during transport preflight', async () => {
+  it('does not write a quoted thread reply if ordinary room voice is revoked during transport preflight', async () => {
     const h = harness()
     const wire = vi.fn()
     h.send.mockImplementation(async (stanza, beforeWrite) => {
       await Promise.resolve()
-      h.room.selfOccupant = undefined
+      h.room.selfOccupant = { nick: 'Alice', affiliation: 'member', role: 'visitor' }
       beforeWrite?.()
       wire(stanza)
     })
@@ -358,25 +373,24 @@ describe('groupchat threads', () => {
     ['joining', { joined: false, isJoining: true }],
     ['joining', { isJoining: true }],
     ['encryptedTraffic', { hasEncryptedRoomTraffic: true }],
-    ['roleUnconfirmed', { selfOccupant: undefined }],
     ['roleCannotSend', { selfOccupant: { nick: 'Alice', role: 'visitor', affiliation: 'member' } }],
-    ['roleCannotSend', { selfOccupant: { nick: 'Alice', role: 'none', affiliation: 'member' } }],
+    ['roleCannotSend', { selfOccupant: undefined, occupants: new Map([['Alice', { nick: 'Alice', role: 'visitor', affiliation: 'member' }]]) }],
   ] satisfies [RoomThreadSendBlockReason, Partial<Room>][])('reports %s and never writes (%j)', async (reason, fields) => {
     const h = harness(fields)
-    expect(getRoomThreadSendBlockReason(h.room, undefined, h.deps.getRoomThreadOccupant?.(roomJid)?.role)).toBe(reason)
-    expect(canSendRoomThread(h.room, undefined, h.deps.getRoomThreadOccupant?.(roomJid)?.role)).toBe(false)
+    expect(getRoomThreadSendBlockReason(h.room, undefined)).toBe(reason)
+    expect(canSendRoomThread(h.room, undefined)).toBe(false)
     await expect(h.chat.sendMessage(roomJid, 'New text', { threadId: token })).rejects.toThrow('joined MUC')
     expect(h.send).not.toHaveBeenCalled()
     expect(h.deps.sendIQ).not.toHaveBeenCalled()
   })
 
-  it('requires a room and allows participants and moderators in joined rooms', () => {
+  it('requires a room but delegates voice to the server unless the ordinary room state says visitor', () => {
     expect(getRoomThreadSendBlockReason(undefined, null)).toBe('notJoined')
     expect(canSendRoomThread(undefined, null)).toBe(false)
-    for (const role of ['participant', 'moderator'] as const) {
-      const { room } = harness({ selfOccupant: { nick: 'Alice', role, affiliation: 'member' } })
-      expect(getRoomThreadSendBlockReason(room, null, role)).toBeNull()
-      expect(canSendRoomThread(room, null, role)).toBe(true)
+    for (const role of ['participant', 'moderator', 'none', undefined] as const) {
+      const { room } = harness({ selfOccupant: role && { nick: 'Alice', role, affiliation: 'member' } })
+      expect(getRoomThreadSendBlockReason(room, null)).toBeNull()
+      expect(canSendRoomThread(room, null)).toBe(true)
     }
   })
 })

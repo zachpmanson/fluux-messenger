@@ -34,8 +34,6 @@ const h = vi.hoisted(() => ({
   chat: null as Record<string, unknown> | null,
   room: null as Record<string, unknown> | null,
   roomObject: null as unknown,
-  membershipListeners: new Set<() => void>(),
-  hasCurrentMembership: true,
   account: 'me@example.com',
   connectionStatus: 'online',
   listProps: null as unknown,
@@ -71,11 +69,7 @@ vi.mock('@fluux/sdk', async (importOriginal) => {
     useRoomMessageSnapshots: (_jid: string, messages: unknown) => messages,
     useXMPPContext: () => ({ client: {
       e2ee: h.e2ee, messages: h.archiveMessages,
-      getRoomThreadSendBlockReason: (room?: Room) => actual.getRoomThreadSendBlockReason(room, h.e2ee, h.hasCurrentMembership ? room?.selfOccupant?.role : undefined),
-      subscribeRoomThreadMembership: (notify: () => void) => {
-        h.membershipListeners.add(notify)
-        return () => { h.membershipListeners.delete(notify) }
-      },
+      getRoomThreadSendBlockReason: (room?: Room) => actual.getRoomThreadSendBlockReason(room, h.e2ee),
     } }),
     findFirstMessageOfDay: h.findFirstMessageOfDay,
     useXMPP: () => ({ client: { profile: { fetchProfileDetails: vi.fn().mockResolvedValue(null) } }, sendRawXml: vi.fn(), onStanza: vi.fn(() => vi.fn()), on: vi.fn(() => vi.fn()), setPresence: vi.fn(), xml: vi.fn(), isConnected: () => false, getJid: () => null }),
@@ -318,7 +312,6 @@ const roomSendReasons = {
   joining: /Joining the room/,
   notJoined: /Join the room/,
   encryptedTraffic: /This room has encrypted messages/,
-  roleUnconfirmed: /Your role in the room isn’t confirmed/,
   roleCannotSend: /Your role in the room doesn’t allow/,
   strictEncryption: /Your encryption policy/,
   roomEncryptionPinned: /An encryption method is set/,
@@ -778,7 +771,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       fireEvent.submit(reopenedInput.closest('form')!)
       expect(baseActive.sendMessage).toHaveBeenCalledTimes(1)
       close()
-      await act(async () => { reject(new Error('rejected')) })
+      await act(async () => { reject(new Error('Room rejected the thread message')) })
       fireEvent.click(start)
       const failedPanel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
       const failedInput = within(failedPanel).getByRole('combobox', { name: 'chat.xmppThread.write' })
@@ -1106,7 +1099,6 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       { reason: 'offline', fields: {} },
       { reason: 'joining', fields: { joined: false, isJoining: true } },
       { reason: 'notJoined', fields: { joined: false } },
-      { reason: 'roleUnconfirmed', fields: { selfOccupant: undefined } },
       { reason: 'roleCannotSend', fields: { selfOccupant: { nick: 'Me', role: 'visitor', affiliation: 'member' } } },
     ] satisfies { reason: keyof typeof roomSendReasons; fields: Partial<Room> }[])('explains $reason without sending or changing the draft', ({ reason, fields }) => {
       const drafts = createRoomThreadDrafts()
@@ -1127,29 +1119,27 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(drafts.store.getState()).toBe(before)
     })
 
-    if (kind.name === 'room') it('reacts to membership invalidation without clearing the cached occupant', () => {
+    if (kind.name === 'room') it('follows ordinary room voice state without requiring a self role', () => {
       const head = roomMessage('head', { stanzaId: 'room-token' })
       kind.activate(firstId, [head])
-      render(<RoomView />)
+      const room = h.roomObject as Room
+      room.selfOccupant = undefined
+      const view = render(<RoomView />)
       fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
       const panel = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))
       const editor = panel.getByRole('combobox', { name: 'chat.xmppThread.write' })
       expect(editor).not.toHaveAttribute('readonly')
-      try {
-        act(() => {
-          h.hasCurrentMembership = false
-          h.membershipListeners.forEach(notify => notify())
-        })
-        expect((h.roomObject as Room).selfOccupant?.role).toBe('participant')
-        expect(editor).toHaveAttribute('readonly')
-        expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons.roleUnconfirmed)
-      } finally {
-        h.hasCurrentMembership = true
-      }
+      room.selfOccupant = { nick: room.nickname, role: 'visitor', affiliation: 'member' }
+      view.rerender(<RoomView />)
+      expect(editor).toHaveAttribute('readonly')
+      expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons.roleCannotSend)
+      room.selfOccupant = { ...room.selfOccupant, role: 'participant' }
+      view.rerender(<RoomView />)
+      expect(editor).not.toHaveAttribute('readonly')
     })
 
     if (kind.name === 'room') it('uses a localized generic send block unless the reason is translated', async () => {
-      const reasonKey = 'chat.xmppThread.roomSendBlocked.roleUnconfirmed'
+      const reasonKey = 'chat.xmppThread.roomSendBlocked.roleCannotSend'
       const unavailableKey = 'chat.xmppThread.unavailable'
       const localizedUnavailable = 'L’envoi de messages dans ce fil est indisponible.'
       const i18n = createInstance()
@@ -1162,17 +1152,17 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       })
       const head = roomMessage('head', { stanzaId: 'room-token' })
       kind.activate(firstId, [head])
-      Object.assign(h.roomObject as Room, { selfOccupant: undefined })
+      Object.assign(h.roomObject as Room, { selfOccupant: { nick: 'Me', role: 'visitor', affiliation: 'member' } })
       render(<I18nextProvider i18n={i18n}><RoomView roomThreadDrafts={createRoomThreadDrafts()} /></I18nextProvider>)
       fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
       const status = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' })).getByRole('status')
-      expect(status).toHaveTextContent(roomSendReasons.roleUnconfirmed)
+      expect(status).toHaveTextContent(roomSendReasons.roleCannotSend)
 
       i18n.addResource('en', 'translation', reasonKey, 'English catalog reason')
       await act(async () => { await i18n.changeLanguage('fr') })
       expect(status).toHaveTextContent(localizedUnavailable)
 
-      const translatedReason = 'Votre rôle dans le salon n’est pas confirmé.'
+      const translatedReason = 'Votre rôle ne permet pas de répondre dans ce fil.'
       i18n.addResource('fr', 'translation', reasonKey, translatedReason)
       await act(async () => { await i18n.changeLanguage('fr') })
       expect(status).toHaveTextContent(translatedReason)
