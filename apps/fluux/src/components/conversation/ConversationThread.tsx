@@ -12,7 +12,7 @@ import { EasterEggAnimation } from '../easter-eggs/EasterEggAnimation'
 import { JumpToDateDialog } from './JumpToDateDialog'
 import { focusConversationActions, isDatePillVisible, observeDatePillsCoveredByFind } from './datePillFocus'
 import { threadDraftKey, type RoomThreadDrafts } from './roomThreadDrafts'
-import { OpenXmppThreadContext, ThreadDraftOpeners, XmppThreadPanel } from './XmppThreadPanel'
+import { OpenXmppThreadContext, XmppThreadPanel } from './XmppThreadPanel'
 import { directThreadKey, indexDirectThreads, indexRoomThreads, loadedThreadMessages, type ThreadProtection, type ThreadSelection } from './xmppThread'
 import { ThreadUnderlayCoveredContext } from './threadUnderlayContext'
 import { ResizableRightPanel } from './ResizableRightPanel'
@@ -202,9 +202,6 @@ export function ConversationThread({
       </div>}
         composer={<>
         {id && <EasterEggMentions conversationId={id} onReplay={thread.onReplayEasterEgg} />}
-        {draftScope && account && (
-          <ThreadDraftOpeners type={xmppRoom ? 'groupchat' : 'chat'} account={account} jid={draftScope.jid} drafts={draftScope.drafts} open={openXmppThread} />
-        )}
         {composer}
         </>}
       />

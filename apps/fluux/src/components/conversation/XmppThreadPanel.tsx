@@ -44,38 +44,6 @@ export function XmppThreadIndicator({ selection, keyboardSelected }: { selection
   )
 }
 
-/** Keep drafts reachable even when neither the head nor its replies are loaded. */
-export function ThreadDraftOpeners({ type, account, jid, drafts, open }: {
-  type: ThreadSelection['type']
-  account: string
-  jid: string
-  drafts: RoomThreadDrafts
-  open: (selection: ThreadSelection, opener: HTMLElement) => void
-}) {
-  const { t } = useTranslation()
-  const entries = useStore(drafts.store)
-  const selections: [string, ThreadSelection][] = []
-  for (const key of entries.keys()) {
-    const [owner, conversationId, threadId, protection] = JSON.parse(key) as [string, string, string, ThreadProtection?]
-    if (owner === account && conversationId === jid && (protection ? 'chat' : 'groupchat') === type) {
-      selections.push([key, protection ? { type: 'chat', conversationId, threadId, protection } : { type: 'groupchat', conversationId, threadId }])
-    }
-  }
-  if (!selections.length) return null
-  const label = `${t('chat.xmppThread.open')} — ${t('conversations.draft')}`
-  return (
-    <div className="flex shrink-0 gap-2 overflow-x-auto px-3 py-1">
-      {selections.map(([key, selection], index) => (
-        <button key={key} type="button" data-xmpp-thread-draft-stop
-          className="shrink-0 rounded border border-fluux-border px-2 py-1 text-xs text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text"
-          onClick={event => open(selection, event.currentTarget)}>
-          {selections.length === 1 ? label : `${label} (${index + 1})`}
-        </button>
-      ))}
-    </div>
-  )
-}
-
 type RoomSendBlockReason = RoomThreadSendBlockReason | 'offline' | 'noLoadedMessages'
 
 const roomSendReasonText: Record<RoomSendBlockReason, string> = {

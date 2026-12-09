@@ -648,6 +648,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(panel().getByRole('alert')).toBeInTheDocument()
       expect(composerProps().value).toBe('ordinary draft')
       close()
+      expect(screen.queryByRole('button', { name: /chat\.xmppThread\.open.*conversations\.draft/ })).not.toBeInTheDocument()
 
       fireEvent.click(within(rowOf(other)).getByRole('button', { name: 'chat.xmppThread.open' }))
       expect(input()).toHaveValue('')
@@ -658,12 +659,18 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(input()).toHaveValue('')
       close()
       h.account = 'someone-else@example.com'; refresh()
-      expect(document.querySelector('[data-xmpp-thread-draft-stop]')).toBeNull()
+      start()
+      expect(input()).toHaveValue('')
+      close()
       h.account = ME
-      kind.activate(secondId, []); refresh()
-      expect(document.querySelector('[data-xmpp-thread-draft-stop]')).toBeNull()
+      h.contacts.set(secondId, { jid: secondId, name: 'Bob' } as ContactIdentity)
+      const otherPeer = { ...head, conversationId: secondId, from: secondId, threadId: directThreadHeadId(head) }
+      kind.activate(secondId, [otherPeer]); refresh()
+      fireEvent.click(within(rowOf(otherPeer)).getByRole('button', { name: 'chat.xmppThread.open' }))
+      expect(input()).toHaveValue('')
+      close()
       kind.activate(firstId, [head, other]); refresh()
-      fireEvent.click(document.querySelector<HTMLButtonElement>('[data-xmpp-thread-draft-stop]')!)
+      start()
       expect(input()).toHaveValue(text)
     })
 
@@ -1006,61 +1013,30 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(status).toHaveTextContent(translatedReason)
     })
 
-    if (kind.name === 'room') it('reopens a retained draft without its head or room access, only for its owner', () => {
+    if (kind.name === 'room') it('keeps a room draft without a separate button when its head is unloaded', () => {
       const drafts = createRoomThreadDrafts()
       const head = roomMessage('head', { stanzaId: 'same-token' })
-      const draftOpener = () => screen.queryByRole('button', { name: 'chat.xmppThread.open — conversations.draft' })
       const threadPanel = () => screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })
-      function Layout() {
-        const sidebarList = React.useRef<HTMLDivElement>(null)
-        const mainContent = React.useRef<HTMLElement>(null)
-        const composer = React.useRef<HTMLDivElement>(null)
-        useFocusZones({ sidebarList, mainContent, composer })
-        return <RoomView mainContentRef={mainContent} roomThreadDrafts={drafts} />
-      }
+      const open = () => fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
       kind.activate(firstId, [head])
-      const view = render(<Layout />)
-      fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      const view = render(<RoomView roomThreadDrafts={drafts} />)
+      open()
       fireEvent.change(within(threadPanel()!).getByRole('combobox', { name: 'chat.xmppThread.write' }), { target: { value: 'Keep for copying' } })
       fireEvent.click(within(threadPanel()!).getByRole('button', { name: 'common.close' }))
 
-      kind.activate(secondId, [])
-      view.rerender(<Layout />)
-      expect(draftOpener()).not.toBeInTheDocument()
-      kind.activate(firstId, [roomMessage('whisper', { isPrivate: true, stanzaId: 'same-token', whisperWith: 'Alice' })])
-      Object.assign(h.roomObject as Room, { joined: false, isPrivate: true })
-      view.rerender(<Layout />)
-      const timeline = document.querySelector<HTMLElement>('[data-date-focus-target]')!
-      timeline.focus()
-      fireEvent.keyDown(timeline, { key: 'Tab' })
-      expect(draftOpener()).toHaveFocus()
-      fireEvent.click(draftOpener()!)
-      const panel = within(threadPanel()!)
-      expect(panelRows(threadPanel()!)).toHaveLength(0)
-      const editor = panel.getByRole('combobox', { name: 'chat.xmppThread.write' })
-      expect(editor).toHaveValue('Keep for copying')
-      expect(editor).toHaveAttribute('readonly')
-      const submit = panel.getByRole('button', { name: 'Send' })
-      expect(submit).toBeDisabled()
-      expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons.notJoined)
-      fireEvent.submit(submit.closest('form')!)
-      expect(baseActive.sendMessage).not.toHaveBeenCalled()
-
       const retainedDrafts = drafts.store.getState()
-      Object.assign(h.roomObject as Room, { joined: true })
-      view.rerender(<Layout />)
-      expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons.noLoadedMessages)
-      expect(editor).toHaveValue('Keep for copying')
-      expect(submit).toBeDisabled()
-      fireEvent.submit(submit.closest('form')!)
-
-      expect(baseActive.sendMessage).not.toHaveBeenCalled()
+      kind.activate(firstId, [])
+      view.rerender(<RoomView roomThreadDrafts={drafts} />)
+      expect(screen.queryByRole('button', { name: 'chat.xmppThread.open — conversations.draft' })).not.toBeInTheDocument()
+      expect(threadPanel()).not.toBeInTheDocument()
       expect(drafts.store.getState()).toBe(retainedDrafts)
 
-      h.account = 'other@example.com'
-      view.rerender(<Layout />)
-      expect(threadPanel()).not.toBeInTheDocument()
-      expect(draftOpener()).not.toBeInTheDocument()
+      kind.activate(firstId, [head])
+      view.rerender(<RoomView roomThreadDrafts={drafts} />)
+      open()
+      const panel = within(threadPanel()!)
+      expect(panel.getByRole('combobox', { name: 'chat.xmppThread.write' })).toHaveValue('Keep for copying')
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
     })
 
     if (kind.name === 'room') it('keeps a private room draft read-only under strict policy or a MUC pin', () => {
