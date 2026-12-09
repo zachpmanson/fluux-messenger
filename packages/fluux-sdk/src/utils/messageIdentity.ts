@@ -929,11 +929,11 @@ export function findMessageIndexById<T extends ProbeFields>(
 export function findPublicRoomReactionIndex<T extends ProbeFields & {
   type: string
   isPrivate?: boolean
-}>(messages: readonly T[], reference: string): number {
+}>(messages: readonly T[], reference: string, archiveOnly = false): number {
   const candidates = messages.map((message, index) => ({ message, index }))
     .filter(({ message }) => message.type === 'groupchat' && !message.isPrivate)
   const archive = candidates.filter(({ message }) => message.stanzaId === reference)
-  if (archive.length) return archive.length === 1 ? archive[0].index : -1
+  if (archive.length || archiveOnly) return archive.length === 1 ? archive[0].index : -1
   const legacy = resolveMessageReference(candidates.map(({ message }) => message), reference, 'client-id-first')
   return legacy?.candidates.length === 1 ? candidates[legacy.candidates[0].index].index : -1
 }

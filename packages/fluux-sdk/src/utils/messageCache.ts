@@ -3573,6 +3573,7 @@ async function roomUpdateMessageReactions(
   messageId: string,
   reactorNick: string,
   emojis: string[],
+  archiveOnly = false,
 ): Promise<boolean> {
   const scopeJid = getStorageScopeJid()
   try {
@@ -3589,9 +3590,11 @@ async function roomUpdateMessageReactions(
     // message when a client id collides; take every id match and keep the one in
     // this room. (Mirrors roomGetMessageByStanzaId's room-scoping.)
     const resolution = await findRoomRowsByReference(store, roomJid, messageId)
-    const existing = resolution && canMergeOccupantSet(resolution.candidates)
-      ? resolution.candidates[0]
-      : undefined
+    const existing = archiveOnly
+      ? resolution?.tier === 'stanzaId' && resolution.candidates.length === 1
+        ? resolution.candidates.find(row => !row.isPrivate && getRoomModerationId(row) === messageId)
+        : undefined
+      : resolution && canMergeOccupantSet(resolution.candidates) ? resolution.candidates[0] : undefined
     if (!existing) {
       await tx.done
       return false

@@ -2535,9 +2535,10 @@ export const roomStore = createStore<RoomState>()(
       if (!isCurrent()) return
     }
     const isCurrent = captureRoomCacheRead(roomJid)
+    const archiveOnly = !whisper && get().rooms.get(roomJid)?.supportsMAM === true
     const targetIndex = (rows: RoomMessage[]) => whisper
       ? findMessageIndexById(rows, messageId)
-      : findPublicRoomReactionIndex(rows, messageId)
+      : findPublicRoomReactionIndex(rows, messageId, archiveOnly)
     const currentTarget = () => {
       const rows = get().messages.get(roomJid) ?? []
       return rows[targetIndex(rows)]
@@ -2552,7 +2553,9 @@ export const roomStore = createStore<RoomState>()(
         applyResident: async (_result, isLatest) => {
           const target = currentTarget()
           const before = target?.reactions
-          const cached = residentUpdate ?? await messageCache.getMessageByReference('room', roomJid, messageId, target?.from)
+          const cached = residentUpdate ?? (archiveOnly
+            ? await messageCache.getMessageByStanzaId('room', roomJid, messageId)
+            : await messageCache.getMessageByReference('room', roomJid, messageId, target?.from))
           if (!cached || !isCurrent() || !isLatest(cached, 'reactions')) return
           set(state => {
             const rows = state.messages.get(roomJid) ?? []
@@ -2621,7 +2624,7 @@ export const roomStore = createStore<RoomState>()(
         // Message not in memory — update reactions directly in IndexedDB cache
         // so the correct state is restored when the message is loaded later
         logInfo(`Reaction for message ${messageId} not in memory — updating in cache`)
-        persistReactions(() => messageCache.updateMessageReactions('room', roomJid, messageId, reactorNick, emojis))
+        persistReactions(() => messageCache.updateMessageReactions('room', roomJid, messageId, reactorNick, emojis, archiveOnly || undefined))
       }
 
       const written = withRoomMessageWindow(state, roomJid, newMessages)

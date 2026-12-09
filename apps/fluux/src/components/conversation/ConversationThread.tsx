@@ -49,7 +49,7 @@ interface ConversationThreadProps {
   /** The visible resident timeline, in its existing order. No thread-specific fetches. */
   xmppMessages?: readonly (Message | RoomMessage)[]
   /** Render the filtered window with the view’s own message renderer. */
-  renderXmppList?: (messages: (Message | RoomMessage)[], listId: string, landOn: StaticContextLanding) => ReactNode
+  renderXmppList?: (messages: (Message | RoomMessage)[], listId: string, landOn: StaticContextLanding, selection: ThreadSelection) => ReactNode
   /** Room thread index and composer; room access privacy is separate from whispers. */
   xmppRoom?: {
     jid: string; suppressDelayedHeads: boolean; account: string | null; drafts: RoomThreadDrafts
@@ -165,7 +165,7 @@ export function ConversationThread({
           resolve: target => xmppRoom.resolveReply?.(selection, target),
         } : undefined,
       } : undefined}>
-      <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId, { rowId: selected?.rowId, key: selected, highlight: false })}</MediaAutoloadProvider>
+      <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId, { rowId: selected?.rowId, key: selected, highlight: false }, selection)}</MediaAutoloadProvider>
     </XmppThreadPanel>
   ) : null
   const accessoryOverlay = useThreadOverlay(!!panel || !!roomAccessory?.membersOpen, !!roomAccessory)

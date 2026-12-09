@@ -10,7 +10,7 @@ import { MAM } from './MAM'
 import type { ModuleDependencies } from './BaseModule'
 import { createMockPresenceReader, createMockRoom, createMockStores } from '../test-utils'
 import { NS_DISCO_INFO, NS_EME, NS_FALLBACK, NS_FORWARD, NS_HATS, NS_MAM, NS_MENTION_ALL, NS_MUC, NS_MUC_USER, NS_OCCUPANT_ID, NS_REFERENCE, NS_REPLY } from '../namespaces'
-import type { Room } from '../types'
+import type { Room, RoomMessage } from '../types'
 
 const roomJid = 'team@conference.example.org'
 
@@ -51,6 +51,28 @@ const flushDiscovery = async () => { await Promise.resolve(); await Promise.reso
 
 describe('groupchat threads', () => {
   afterEach(() => { vi.useRealTimers() })
+  it('uses the selected room stanza ID verbatim for both adding and clearing a reaction', async () => {
+    const h = harness()
+    const row: RoomMessage = {
+      id: 'client-id', stanzaId: 'room-id', roomJid, type: 'groupchat', from: `${roomJid}/Bob`, nick: 'Bob',
+      body: 'A thread reply', threadId: token, isOutgoing: false, timestamp: new Date(),
+    }
+    const readCurrent = vi.fn((): RoomMessage | undefined => row)
+    for (const emojis of [['👍'], []]) {
+      await h.chat.sendReaction(roomJid, 'room-id', emojis, { readCurrent })
+      const stanza = parse(h.send.mock.lastCall![0].toString())
+      expect(stanza.attrs).toMatchObject({ to: roomJid, type: 'groupchat' })
+      expect(stanza.getChild('reactions', 'urn:xmpp:reactions:0')?.attrs.id).toBe('room-id')
+      expect(stanza.getChild('reactions')?.getChildren('reaction').map(node => node.getText())).toEqual(emojis)
+      expect(stanza.getChild('thread')).toBeUndefined()
+      expect(stanza.getChild('body')).toBeUndefined()
+    }
+    expect(h.deps.stores?.room.getMessage).not.toHaveBeenCalled()
+    const before = h.send.mock.calls.length
+    readCurrent.mockReturnValue(undefined)
+    await expect(h.chat.sendReaction(roomJid, 'room-id', ['👍'], { readCurrent })).rejects.toThrow('Room reaction target')
+    expect(h.send).toHaveBeenCalledTimes(before)
+  })
   it.each([
     { access: 'public (disco fails)', preJoin: null, isPrivate: false },
     { access: 'hidden (partial disco)', preJoin: partialDiscovery('muc_hidden', 'muc_open'), isPrivate: true },

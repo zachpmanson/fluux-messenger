@@ -87,6 +87,7 @@ import { logWarn } from '../logger'
 import { parseXMPPError, formatXMPPError } from '../../utils/xmppError'
 import { canSendRoomThread, hasKnownRoomEncryptionEnvelope, RoomThreadSendUnconfirmedError } from '../roomThreadPolicy'
 import { archiveReference, senderReference } from '../../utils/messageIdentity'
+import { getRoomModerationId } from '../../utils/roomStanzaId'
 import type { MAM } from './MAM'
 import type { CorrectionReceipts } from './CorrectionReceipts'
 import type { StanzaClaim } from '../stanzaRouting'
@@ -1567,19 +1568,34 @@ export class Chat extends BaseModule {
    * await client.messages.sendReaction('room@conference.example.com', 'msg-456', ['🎉'])
    * ```
    */
-  async sendReaction(to: string, target: ChatMessageTarget, emojis: string[]): Promise<void> {
+  async sendReaction(to: string, target: ChatMessageTarget, emojis: string[], roomArchive?: {
+    readCurrent: () => RoomMessage | undefined
+  }): Promise<void> {
     const messageId = typeof target === 'string' ? target : target.id
     const type = this.conversationKind(to)
+    const scope = roomArchive && captureStorageScope()
+    const account = roomArchive && this.deps.getCurrentJid()
+    const assertArchiveTarget = () => {
+      const room = this.deps.stores?.room.getRoom(to)
+      const row = roomArchive?.readCurrent()
+      if (!scope?.isCurrent() || !account || account !== this.deps.getCurrentJid() || to !== getBareJid(to) ||
+          type !== 'groupchat' || room?.supportsReactions === false || room?.isIrcGateway ||
+          !canSendRoomThread(room, this.deps.getE2EEManager?.()) || !row || row.type !== 'groupchat' ||
+          row.roomJid !== to || row.isPrivate || row.isRetracted || getRoomModerationId(row) !== messageId) {
+        throw new Error('Room reaction target is not available')
+      }
+    }
+    if (roomArchive) assertArchiveTarget()
     // XEP-0045 §7.5: a reaction on a whisper is addressed privately to the one
     // occupant; whispers are <no-store> so the reference is the origin-id.
-    const whisper = type === 'groupchat' ? this.resolveWhisperRouting(to, messageId) : null
+    const whisper = type === 'groupchat' && !roomArchive ? this.resolveWhisperRouting(to, messageId) : null
     const isWhisper = whisper !== null
     const recipient = isWhisper ? whisper.recipient : (type === 'chat' ? getBareJid(to) : to)
     const wireType: 'chat' | 'groupchat' = isWhisper ? 'chat' : type
 
     // For MUC, prefer stanzaId (server-assigned, stable) over client-generated id
     // Other clients (e.g. Gajim) reference messages by stanzaId in reactions
-    const referenceId = isWhisper ? whisper.referenceId : this.getMessageReferenceId(to, messageId, type)
+    const referenceId = roomArchive ? messageId : isWhisper ? whisper.referenceId : this.getMessageReferenceId(to, messageId, type)
 
     const reactionElements = emojis.map(emoji => xml('reaction', {}, emoji))
 
@@ -1629,7 +1645,13 @@ export class Chat extends BaseModule {
     }
 
     const message = xml('message', { to: recipient, type: wireType, id: reactionStanzaId }, ...children)
-    await this.deps.sendStanza(message)
+    if (roomArchive) {
+      assertArchiveTarget()
+      await this.deps.sendStanza(message, assertArchiveTarget)
+      if (!scope?.isCurrent() || account !== this.deps.getCurrentJid()) return
+    } else {
+      await this.deps.sendStanza(message)
+    }
 
     // SDK events only - bindings call store methods
     // Use the original messageId for local store updates (store matches by both id and stanzaId)
