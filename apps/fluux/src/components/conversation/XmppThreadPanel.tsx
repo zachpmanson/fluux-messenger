@@ -1,10 +1,11 @@
 import { createContext, useContext, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
+import type { MentionReference, RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
 import { useStore } from 'zustand'
 import { emptyRoomThreadDraft, type RoomThreadDrafts } from './roomThreadDrafts'
 import { MessagesSquare, X } from 'lucide-react'
-import { MessageComposer, type ComposerInputElement } from '../MessageComposer'
+import { MessageComposer, type ComposerInputElement, type MessageComposerHandle } from '../MessageComposer'
+import { useRoomMentionComposer } from '../composer/useRoomMentionComposer'
 import { ConversationBody } from './ConversationColumn'
 import type { indexDirectThreads, indexRoomThreads, RoomThreadReplyTarget, ThreadMessage, ThreadProtection, ThreadSelection } from './xmppThread'
 
@@ -61,7 +62,7 @@ interface ComposerProps {
   draftKey: string
   drafts: RoomThreadDrafts
   roomSendBlockReason?: RoomSendBlockReason
-  send?: (body: string, target?: RoomThreadReplyTarget) => Promise<string>
+  send?: (body: string, target?: RoomThreadReplyTarget, references?: MentionReference[]) => Promise<string>
   roomReply?: {
     targetFor: (message: ThreadMessage) => RoomThreadReplyTarget | undefined
     resolve: (target: RoomThreadReplyTarget) => RoomMessage | undefined
@@ -155,19 +156,32 @@ export function XmppThreadPanel({ selection, children, onClose, composer }: {
             </RoomThreadReplyActions>
           ) : children}
         </div>}
-        composer={composer && <ThreadComposer {...composer} direct={!isRoom} input={input} />}
+        composer={composer && <ThreadComposer {...composer} roomJid={isRoom ? selection.conversationId : undefined} input={input} />}
       />
     </aside>
   )
 }
 
-function ThreadComposer({ draftKey, drafts, roomSendBlockReason, roomReply, send, direct, input }: ComposerProps & {
-  direct: boolean
+const NO_REFERENCES: readonly MentionReference[] = []
+
+function ThreadComposer({ draftKey, drafts, roomSendBlockReason, roomReply, send, roomJid, input }: ComposerProps & {
+  roomJid?: string
   input: RefObject<ComposerInputElement | null>
 }) {
   const { t, i18n } = useTranslation()
-  const { text, reply, status } = useStore(drafts.store, state => state.get(draftKey) ?? emptyRoomThreadDraft)
+  const { text, references, reply, status } = useStore(drafts.store, state => state.get(draftKey) ?? emptyRoomThreadDraft)
   const sending = status === 'pending'
+  const direct = roomJid === undefined
+  const readOnly = !send || sending
+  const composerRef = useRef<MessageComposerHandle>(null)
+  const mentions = useRoomMentionComposer({
+    roomJid, text, references: references ?? NO_REFERENCES, composerRef,
+    // Thread focus zones discover the input by its explicit tabindex.
+    tabIndex: 0,
+    readOnly: direct || readOnly,
+    onEditorEdit: (value, edited) => drafts.edit(draftKey, value, edited),
+    onInsertMention: (value, reference) => drafts.insertMention(draftKey, value, reference),
+  })
   const target = reply && roomReply?.resolve(reply)
   const cancelReply = reply && !sending ? () => drafts.cancelReply(draftKey, reply) : undefined
   if (direct && !send && !text) {
@@ -197,12 +211,16 @@ function ThreadComposer({ draftKey, drafts, roomSendBlockReason, roomReply, send
         </p>}
       </div>
       <MessageComposer
+        ref={direct ? undefined : composerRef}
         textareaRef={input}
         inputLabel={t('chat.xmppThread.write')}
         placeholder={t('chat.xmppThread.write')}
         value={text}
         onValueChange={value => drafts.edit(draftKey, value)}
-        readOnly={!send || sending}
+        readOnly={readOnly}
+        renderInput={direct ? undefined : mentions.renderInput}
+        aboveInput={mentions.dropdown}
+        hasExternalOverlay={mentions.dropdown !== null}
         sendDisabled={!!reply && !target}
         replyingTo={target && reply ? { id: reply.stanzaId, from: target.from, senderName: target.nick, body: target.body } : null}
         onCancelReply={cancelReply}

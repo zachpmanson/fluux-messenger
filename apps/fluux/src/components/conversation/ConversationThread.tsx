@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode, type RefObject } from 'react'
-import type { Message, RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
+import type { MentionReference, Message, RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
 import { useTranslation } from 'react-i18next'
 import { Upload } from 'lucide-react'
 import { MediaAutoloadProvider } from '@/contexts'
@@ -54,7 +54,7 @@ interface ConversationThreadProps {
   xmppRoom?: {
     jid: string; suppressDelayedHeads: boolean; account: string | null; drafts: RoomThreadDrafts
     sendBlockReason: RoomThreadSendBlockReason | 'offline' | null
-    send?: (body: string, selection: RoomThreadSelection, target?: RoomThreadReplyTarget) => Promise<string>
+    send?: (body: string, selection: RoomThreadSelection, target?: RoomThreadReplyTarget, references?: MentionReference[]) => Promise<string>
     resolveReply?: (selection: RoomThreadSelection, target: RoomThreadReplyTarget) => RoomMessage | undefined
   }
   xmppDirect?: { jid: string; account: string | null; drafts: RoomThreadDrafts; sendProtection?: ThreadProtection; send: (body: string, threadId: string, protection: ThreadProtection) => Promise<string> }
@@ -158,7 +158,7 @@ export function ConversationThread({
         draftKey: threadDraftKey(account, selection),
         drafts: draftScope.drafts,
         roomSendBlockReason: roomSendBlockReason ?? undefined,
-        send: sendRoom && isRoomThread ? (body, target) => sendRoom(body, selection, target)
+        send: sendRoom && isRoomThread ? (body, target, references) => sendRoom(body, selection, target, references)
           : sendDirect && directSelection ? body => sendDirect(body, directSelection.threadId, directSelection.protection) : undefined,
         roomReply: isRoomThread && xmppRoom?.resolveReply ? {
           targetFor: message => roomThreadReplyTarget(message, selection, suppressDelayedHeads),
