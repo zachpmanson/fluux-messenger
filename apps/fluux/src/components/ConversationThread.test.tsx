@@ -47,6 +47,7 @@ const h = vi.hoisted(() => ({
   triggerAnimation: undefined as unknown as (...args: unknown[]) => void,
   setTargetMessageId: undefined as unknown as (...args: unknown[]) => void,
   findFirstMessageOfDay: vi.fn(),
+  referencedRoomRow: undefined as RoomMessage | undefined,
   archiveMessages: { sendReaction: vi.fn(async (_jid: string, _id: string, _emojis: string[], _options: { readCurrent: () => RoomMessage | undefined }) => {}) },
   serverInfo: null as { features: string[] } | null,
   emptySet: new Set<string>(),
@@ -67,7 +68,11 @@ vi.mock('@fluux/sdk', async (importOriginal) => {
     useChatActive: () => h.chat,
     useRoomActive: () => h.room,
     useContactIdentities: () => h.contacts,
-    useReferencedMessage: () => undefined,
+    useReferencedMessage: (params: { type: string; id?: string; from?: string; roomJid?: string; cache?: boolean }) => {
+      const row = h.referencedRoomRow
+      return row && params.type === 'groupchat' && params.cache && params.roomJid === row.roomJid &&
+        params.id === row.stanzaId && params.from === row.from ? row : undefined
+    },
     useRoomMessageSnapshots: (_jid: string, messages: unknown) => messages,
     useXMPPContext: () => ({ client: {
       e2ee: h.e2ee, messages: h.archiveMessages,
@@ -371,6 +376,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    h.referencedRoomRow = undefined
     baseActive.sendMessage.mockReset()
     h.listProps = null
     h.previewListProps = null
@@ -760,6 +766,8 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       await act(async () => { accept('reply-id') })
       expect(input).toHaveValue('')
       expect(outside).toHaveFocus()
+      expect((h.previewListProps as MessageListProps<RoomMessage>).staticRows?.acceptedSendId).toBe('reply-id')
+      expect(listProps().staticRows).toBeUndefined()
     })
 
     if (kind.name === 'room') it('starts from a verified head, preserves the main draft, and submits only thread text', async () => {
@@ -825,6 +833,21 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(within(failedPanel).getByText(echo.body)).toBeInTheDocument()
       expect(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.open' })).toBeInTheDocument()
       expect(head).not.toHaveProperty('threadId')
+    })
+
+    if (kind.name === 'room') it('shows an existing stanza reply without a quoted fallback in the thread panel', () => {
+      const head = roomMessage('quote-head', { stanzaId: 'quoted-archive-id', body: 'Original wording' })
+      const reply = roomMessage('thread-reply', {
+        threadId: 'quoted-archive-id', stanzaId: 'reply-archive-id',
+        replyTo: { id: 'quoted-archive-id', to: head.from },
+      })
+      h.referencedRoomRow = head
+      kind.activate(firstId, [head, reply])
+      kind.mount()
+      fireEvent.click(within(rowOf(reply)).getByRole('button', { name: 'chat.xmppThread.open' }))
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      expect(within(panelRows(panel)[1]).getByText('Original wording')).toBeVisible()
+      expect(within(panel).queryByText('Original message not found')).toBeNull()
     })
 
     if (kind.name === 'room') it('uses the ordinary toolbar to react to the selected archived thread row', async () => {

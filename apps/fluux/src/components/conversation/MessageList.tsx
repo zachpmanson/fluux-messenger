@@ -746,7 +746,16 @@ export function MessageList<T extends BaseMessage>({
   useMessageCopy(scrollContainerRef, !staticMode)
 
   // A static preview lands its target row itself, outside the positioning controller.
-  useStaticContextLanding(scrollContainerRef, staticRows?.landOn)
+  const sentId = staticRows?.acceptedSendId
+  const sentRowLoaded = !!sentId && deduplicatedMessages.some(row => row.isOutgoing && (row.originId === sentId || row.id === sentId))
+  const followedSend = useRef<string | undefined>(undefined)
+  // Cancel the opener's settling loop before following an accepted local send.
+  useStaticContextLanding(scrollContainerRef, sentRowLoaded ? undefined : staticRows?.landOn)
+  useEffect(() => {
+    if (!sentId || !sentRowLoaded || followedSend.current === sentId) return
+    followedSend.current = sentId
+    handle.scrollToBottom()
+  }, [handle, sentId, sentRowLoaded])
 
   // Virtualization-friendly bulk copy: Cmd/Ctrl+A selects the whole loaded conversation,
   // Shift-click defines a range; copy reconstructs from the in-memory array via the caller's

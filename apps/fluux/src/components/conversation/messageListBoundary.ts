@@ -138,6 +138,8 @@ export interface StaticRows<T extends BaseMessage> {
    * `holding` delays it until the preview's context is ready.
    */
   landOn?: StaticContextLanding
+  /** Scroll to the bottom once this accepted local send has a row in this panel. */
+  acceptedSendId?: string
 }
 
 export interface MessageListProps<T extends BaseMessage> {

@@ -49,7 +49,7 @@ interface ConversationThreadProps {
   /** The visible resident timeline, in its existing order. No thread-specific fetches. */
   xmppMessages?: readonly (Message | RoomMessage)[]
   /** Render the filtered window with the view’s own message renderer. */
-  renderXmppList?: (messages: (Message | RoomMessage)[], listId: string, landOn: StaticContextLanding, selection: ThreadSelection) => ReactNode
+  renderXmppList?: (messages: (Message | RoomMessage)[], listId: string, landOn: StaticContextLanding, selection: ThreadSelection, acceptedSendId?: string) => ReactNode
   /** Room thread index and composer; room access privacy is separate from whispers. */
   xmppRoom?: {
     jid: string; suppressDelayedHeads: boolean; account: string | null; drafts: RoomThreadDrafts
@@ -88,6 +88,15 @@ export function ConversationThread({
   // An explicit switch to Members, or a change of view, discards the temporary thread.
   const selected = opened?.id === id && opened?.account === account && !covered && !roomAccessory?.membersOpen ? opened : null
   if (opened && !selected) setOpened(null)
+  const activeOpening = useRef(selected)
+  useLayoutEffect(() => { activeOpening.current = selected; return () => { activeOpening.current = null } }, [selected])
+  const [acceptedSend, setAcceptedSend] = useState<{ opening: typeof selected; id: string }>()
+  const acceptThreadSend = async (send: Promise<string>) => {
+    const sentId = await send
+    if (selected && activeOpening.current === selected) setAcceptedSend({ opening: selected, id: sentId })
+    return sentId
+  }
+  const acceptedSendId = acceptedSend?.opening === selected ? acceptedSend?.id : undefined
   const restoreThreadFocus = useRef<{ opener: HTMLElement | null } | null>(null)
   const closeMembers = roomAccessory?.membersOpen ? roomAccessory.closeMembers : undefined
   const openXmppThread = useCallback((selection: ThreadSelection, opener: HTMLElement | null, rowId: string | undefined) => {
@@ -158,14 +167,14 @@ export function ConversationThread({
         draftKey: threadDraftKey(account, selection),
         drafts: draftScope.drafts,
         roomSendBlockReason: roomSendBlockReason ?? undefined,
-        send: sendRoom && isRoomThread ? (body, target, references) => sendRoom(body, selection, target, references)
-          : sendDirect && directSelection ? body => sendDirect(body, directSelection.threadId, directSelection.protection) : undefined,
+        send: sendRoom && isRoomThread ? (body, target, references) => acceptThreadSend(sendRoom(body, selection, target, references))
+          : sendDirect && directSelection ? body => acceptThreadSend(sendDirect(body, directSelection.threadId, directSelection.protection)) : undefined,
         roomReply: isRoomThread && xmppRoom?.resolveReply ? {
           targetFor: message => roomThreadReplyTarget(message, selection, suppressDelayedHeads),
           resolve: target => xmppRoom.resolveReply?.(selection, target),
         } : undefined,
       } : undefined}>
-      <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId, { rowId: selected?.rowId, key: selected, highlight: false }, selection)}</MediaAutoloadProvider>
+      <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId, { rowId: selected?.rowId, key: selected, highlight: false }, selection, acceptedSendId)}</MediaAutoloadProvider>
     </XmppThreadPanel>
   ) : null
   const accessoryOverlay = useThreadOverlay(!!panel || !!roomAccessory?.membersOpen, !!roomAccessory)
