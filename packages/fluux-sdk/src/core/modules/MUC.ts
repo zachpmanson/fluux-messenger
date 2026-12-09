@@ -116,9 +116,9 @@ const MAX_JOIN_RETRIES = 1
 /** Timeout for disco#info queries to rooms (in milliseconds) */
 const DISCO_QUERY_TIMEOUT_MS = 10000
 
-/**
- * Pending join info for timeout tracking
- */
+type ThreadSelf = Pick<RoomOccupant, 'nick' | 'role' | 'occupantId'>
+
+/** Pending join info for timeout tracking */
 interface PendingJoin {
   timeoutId: ReturnType<typeof setTimeout>
   retryCount: number
@@ -270,56 +270,84 @@ export class MUC extends BaseModule {
   private readonly voice: MUCVoice
   /** Track pending room joins for timeout handling */
   private pendingJoins = new Map<string, PendingJoin>()
-  // Only self-confirmed memberships have a token; retained joined rows on
-  // stream resume do not prove membership. Config notices invalidate the
-  // thread proof without ending the membership.
-  private readonly threadRoomVersions = new Map<string, { membership: symbol; proof: symbol }>()
-  private readonly affirmativeMucDisco = new WeakSet<RoomFeatures>()
+  // Scope ordinary post-join capability recovery to one room membership.
+  private readonly recoveryMemberships = new Map<string, symbol>()
 
-  private startThreadMembership(roomJid: string): void {
-    this.threadRoomVersions.set(roomJid, { membership: Symbol(), proof: Symbol() })
+  /** @internal Do not apply capability recovery from a previous transport. */
+  resetRoomCapabilityRecovery(): void {
+    this.recoveryMemberships.clear()
   }
 
-  /** @internal A fresh stream must not use discovery from a previous room session. */
-  resetThreadDiscovery(): void {
-    this.threadRoomVersions.clear()
-    for (const room of this.deps.stores?.room.joinedRooms?.() ?? []) {
-      if (room.threadMucConfirmed) this.deps.emitSDK('room:updated', { roomJid: room.jid, updates: { threadMucConfirmed: undefined } })
+  private threadSession?: { transport: Client; jid: string; canConfirmJoins: boolean }
+  private readonly threadJoins = new Map<string, { nickname: string; written: boolean }>()
+  private readonly threadOccupants = new Map<string, ThreadSelf>()
+  private readonly threadMembershipListeners = new Set<() => void>()
+
+  /** @internal A resumed stream cannot confirm new joins until replay is positively bounded. */
+  startThreadSession(transport: Client | null, resumed: boolean): void {
+    this.resetThreadSession()
+    const jid = this.deps.getCurrentJid()
+    if (transport && jid) this.threadSession = { transport, jid, canConfirmJoins: !resumed }
+  }
+
+  /** @internal Never restore membership from a room row or a prior stream. */
+  resetThreadSession(): void {
+    this.threadSession = undefined
+    this.threadJoins.clear()
+    if (!this.threadOccupants.size) return
+    this.threadOccupants.clear()
+    this.notifyThreadMembership()
+  }
+
+  private currentThreadSession() {
+    const session = this.threadSession
+    if (session && session.transport === this.deps.getXmpp() && session.jid === this.deps.getCurrentJid()) return session
+  }
+
+  /** @internal Admit subsequent self-joins only if this exact stream completes replay. */
+  captureThreadReplayBoundary(): () => void {
+    const session = this.currentThreadSession()
+    return () => {
+      if (session && session === this.currentThreadSession()) session.canConfirmJoins = true
     }
   }
 
-  private invalidateThreadDiscovery(roomJid: string, membershipEnded = false): void {
-    const version = this.threadRoomVersions.get(roomJid)
-    if (membershipEnded) this.threadRoomVersions.delete(roomJid)
-    else if (version) this.threadRoomVersions.set(roomJid, { ...version, proof: Symbol() })
-    if (this.deps.stores?.room.getRoom(roomJid)?.threadMucConfirmed) {
-      this.deps.emitSDK('room:updated', { roomJid, updates: { threadMucConfirmed: undefined } })
-    }
+  /** @internal */
+  getThreadOccupant(roomJid: string): Readonly<ThreadSelf> | undefined {
+    if (this.currentThreadSession()?.canConfirmJoins) return this.threadOccupants.get(roomJid)
   }
 
-  private async refreshThreadDiscovery(roomJid: string, recoverFrom?: Room): Promise<void> {
-    const version = this.threadRoomVersions.get(roomJid)
-    if (!version) return
+  /** @internal */
+  subscribeThreadMembership(notify: () => void): () => void {
+    this.threadMembershipListeners.add(notify)
+    return () => { this.threadMembershipListeners.delete(notify) }
+  }
+
+  private notifyThreadMembership(): void {
+    for (const notify of this.threadMembershipListeners) notify()
+  }
+
+  private forgetThreadMembership(roomJid: string): void {
+    this.threadJoins.delete(roomJid)
+    if (this.threadOccupants.delete(roomJid)) this.notifyThreadMembership()
+  }
+
+  private async recoverRoomCapabilities(roomJid: string, room: Room): Promise<void> {
+    const membership = Symbol()
+    this.recoveryMemberships.set(roomJid, membership)
     const session = this.captureQuery()
     const features = await this.queryRoomFeatures(roomJid)
-    const current = this.threadRoomVersions.get(roomJid)
-    if (!features || !session.isCurrent() || !current || version.membership !== current.membership ||
-        !this.deps.stores?.room.getRoom(roomJid)?.joined) return
+    if (this.recoveryMemberships.get(roomJid) !== membership) return
+    this.recoveryMemberships.delete(roomJid)
+    if (!features || !session.isCurrent() || !this.deps.stores?.room.getRoom(roomJid)?.joined) return
 
     const updates: Partial<Room> = {}
-    if (version.proof === current.proof && this.affirmativeMucDisco.has(features)) {
-      updates.threadMucConfirmed = true
-    }
-    // Ordinary post-join recovery retains its baseline rules and shares this
-    // request, but is not discarded when a config notice invalidates thread proof.
-    if (recoverFrom) {
-      if (features.supportsReactions === true) updates.supportsReactions = true
-      if (features.supportsMAM === true && !recoverFrom.supportsMAM) updates.supportsMAM = true
-      if (features.supportsHats === true && !recoverFrom.supportsHats) updates.supportsHats = true
-      if (features.isNonAnonymous !== recoverFrom.isNonAnonymous) updates.isNonAnonymous = features.isNonAnonymous
-      if (features.isPrivate !== recoverFrom.isPrivate) updates.isPrivate = features.isPrivate
-      if (features.isIrcGateway === true && !recoverFrom.isIrcGateway) updates.isIrcGateway = true
-    }
+    if (features.supportsReactions === true) updates.supportsReactions = true
+    if (features.supportsMAM === true && !room.supportsMAM) updates.supportsMAM = true
+    if (features.supportsHats === true && !room.supportsHats) updates.supportsHats = true
+    if (features.isNonAnonymous !== room.isNonAnonymous) updates.isNonAnonymous = features.isNonAnonymous
+    if (features.isPrivate !== room.isPrivate) updates.isPrivate = features.isPrivate
+    if (features.isIrcGateway === true && !room.isIrcGateway) updates.isIrcGateway = true
     if (Object.keys(updates).length > 0) this.deps.emitSDK('room:updated', { roomJid, updates })
   }
 
@@ -416,15 +444,6 @@ export class MUC extends BaseModule {
    * otherwise declines, and Roster's broader presence claim picks it up.
    */
   readonly claims = MUC_CLAIMS
-  readonly observes = [{ kind: 'message', type: 'groupchat', child: { name: 'x', ns: NS_MUC_USER } }] as const
-
-  observe(stanza: Element): void {
-    const roomJid = stanza.attrs.from
-    if (!roomJid || getResource(roomJid) || !this.deps.stores?.room.getRoom(roomJid)?.joined) return
-    if (!stanza.getChild('x', NS_MUC_USER)?.getChildren('status').some(status => status.attrs.code === '104')) return
-    this.invalidateThreadDiscovery(roomJid)
-    void this.refreshThreadDiscovery(roomJid)
-  }
 
   handle(stanza: Element): boolean | void {
     if (stanza.is('message')) return this.voice.handle(stanza)
@@ -492,6 +511,28 @@ export class MUC extends BaseModule {
     // Check for status codes
     const statuses = mucUser.getChildren('status').map(s => s.attrs.code)
     const isSelf = statuses.includes('110')
+    const occupantId = stanza.getChild('occupant-id', NS_OCCUPANT_ID)?.attrs.id
+    if (isSelf && (!type || type === 'available') && this.currentThreadSession()?.canConfirmJoins) {
+      const join = this.threadJoins.get(roomJid)
+      const self = this.getThreadOccupant(roomJid)
+      if (self || (join?.written && (join.nickname === nick || statuses.includes('210')))) {
+        this.threadJoins.delete(roomJid)
+        this.threadOccupants.set(roomJid, { nick, role: role || 'none', occupantId })
+        if (self?.role !== role) this.notifyThreadMembership()
+      }
+    } else if (isSelf && type === 'unavailable') {
+      if (!statuses.includes('303')) {
+        // A leave echo may arrive after a newer join write. Revoke the old
+        // occupant, not the pending join, which still needs self-available.
+        if (this.threadOccupants.delete(roomJid)) this.notifyThreadMembership()
+      } else {
+        const self = this.getThreadOccupant(roomJid)
+        if (self) {
+          this.threadOccupants.set(roomJid, { ...self, role: 'none' })
+          this.notifyThreadMembership()
+        }
+      }
+    }
     this.voice.handlePresence(roomJid, nick, role, isSelf, type === 'unavailable')
 
     if (type === 'unavailable') {
@@ -535,7 +576,7 @@ export class MUC extends BaseModule {
         return
       }
       if (isSelf) {
-        this.invalidateThreadDiscovery(roomJid, true)
+        this.recoveryMemberships.delete(roomJid)
         // SDK event only - binding calls store.setRoomJoined
         this.deps.emitSDK('room:joined', { roomJid, joined: false })
       } else {
@@ -567,10 +608,6 @@ export class MUC extends BaseModule {
     // Parse avatar hash from XEP-0153 vcard-temp:x:update in presence
     const xUpdate = stanza.getChild('x', NS_VCARD_UPDATE)
     const avatarHash = xUpdate?.getChildText('photo') || undefined
-
-    // XEP-0421: Anonymous Unique Occupant Identifiers
-    const occupantIdEl = stanza.getChild('occupant-id', NS_OCCUPANT_ID)
-    const occupantId = occupantIdEl?.attrs.id
 
     captureOccupantAvatar(this.avatarState, roomJid, nick, avatarHash, realJid, occupantId)
 
@@ -634,8 +671,6 @@ export class MUC extends BaseModule {
       // This reduces store updates from ~N to 1 for large rooms
       this.flushPendingOccupants(roomJid)
 
-      // Start a new proof lifetime only after successful self-presence.
-      this.startThreadMembership(roomJid)
       // SDK events only - bindings call store methods
       this.deps.emitSDK('room:joined', { roomJid, joined: true })
       this.deps.emitSDK('room:self-occupant', { roomJid, occupant })
@@ -677,9 +712,8 @@ export class MUC extends BaseModule {
         }
       }
 
-      // Always obtain fresh thread evidence after self-presence. When ordinary
-      // capability recovery would run, use this same request for both purposes.
-      if (room) void this.refreshThreadDiscovery(roomJid, room.supportsReactions === false ? room : undefined)
+      // Keep the ordinary post-join capability recovery.
+      if (room?.supportsReactions === false) void this.recoverRoomCapabilities(roomJid, room)
 
       // SDK event only - binding calls store.addOccupant
       this.deps.emitSDK('room:occupant-joined', { roomJid, occupant })
@@ -782,6 +816,7 @@ export class MUC extends BaseModule {
 
   /** Release the membership attempt on every terminal failure, including a failed send. */
   private clearFailedJoin(roomJid: string, error: RoomJoinError): void {
+    this.forgetThreadMembership(roomJid)
     this.clearPendingJoin(roomJid)
     this.pendingOccupants.delete(roomJid)
     this.deps.emitSDK('room:updated', { roomJid, updates: { joined: false, isJoining: false } })
@@ -873,7 +908,8 @@ export class MUC extends BaseModule {
    * call this cleanup.
    */
   cleanup(): void {
-    this.resetThreadDiscovery()
+    this.resetThreadSession()
+    this.resetRoomCapabilityRecovery()
     this.voice.cleanup()
     // Clear all pending join timeouts
     for (const pending of Array.from(this.pendingJoins.values())) {
@@ -1035,6 +1071,11 @@ export class MUC extends BaseModule {
       return
     }
 
+    this.forgetThreadMembership(roomJid)
+    const threadSession = this.currentThreadSession()
+    const threadJoin = threadSession?.canConfirmJoins ? { nickname, written: false } : undefined
+    if (threadJoin) this.threadJoins.set(roomJid, threadJoin)
+
     // Starting the actual join transfers ownership out of any scheduling queue.
     this.queuedJoins.delete(roomJid)
     // Register (or reuse, on retry) the awaitable outcome for joinResult().
@@ -1053,7 +1094,7 @@ export class MUC extends BaseModule {
     // FLM-269: discovery is part of joining, not an idle bookmarked-room state.
     // Publish the intent before its first await, including for a newly opened room.
     if (existingRoom) {
-      this.deps.emitSDK('room:updated', { roomJid, updates: { isJoining: true, threadMucConfirmed: undefined } })
+      this.deps.emitSDK('room:updated', { roomJid, updates: { isJoining: true } })
     } else {
       this.deps.emitSDK('room:added', { room: {
         jid: roomJid, name: getLocalPart(roomJid), nickname,
@@ -1063,7 +1104,7 @@ export class MUC extends BaseModule {
       } })
     }
 
-    this.threadRoomVersions.delete(roomJid)
+    this.recoveryMemberships.delete(roomJid)
     // Query room features to get room name and detect MAM support.
     // Callers that already inspected the room before joining (e.g. the pre-join
     // exposure check) can pass knownFeatures to skip a redundant disco#info query.
@@ -1141,7 +1182,15 @@ export class MUC extends BaseModule {
 
     logInfo(`Joining room: ${roomJid}`)
     try {
-      await this.deps.sendStanza(presence)
+      if (threadJoin) {
+        await this.deps.sendStanza(presence, () => {
+          if (threadSession === this.currentThreadSession() && this.threadJoins.get(roomJid) === threadJoin) {
+            threadJoin.written = true
+          }
+        })
+      } else {
+        await this.deps.sendStanza(presence)
+      }
     } catch (error) {
       // No timeout is armed when the transport rejects the initial send. The
       // same cleanup also ends timeout retries and unattended reconnect joins.
@@ -1174,10 +1223,11 @@ export class MUC extends BaseModule {
    * - Does not remove the room from the store or bookmarks
    */
   async leaveRoom(roomJid: string): Promise<void> {
+    this.forgetThreadMembership(roomJid)
     const room = this.deps.stores?.room.getRoom(roomJid)
     if (!room) return
 
-    this.invalidateThreadDiscovery(roomJid, true)
+    this.recoveryMemberships.delete(roomJid)
     // Clear any pending queue claim or join timeout.
     this.queuedJoins.delete(roomJid)
     this.clearPendingJoin(roomJid)
@@ -1570,18 +1620,7 @@ export class MUC extends BaseModule {
 
       logInfo(`Room features: ${roomJid} MAM=${supportsMAM} reactions=${supportsReactions} hats=${supportsHats} nonAnon=${isNonAnonymous} private=${isPrivate} moderation=${supportsModeration} irc=${isIrcGateway}`)
 
-      const result = { supportsMAM, supportsReactions, supportsHats, isNonAnonymous, isPrivate, isIrcGateway, supportsModeration, name }
-      // Access and visibility flags are independent of thread eligibility. Require
-      // room-level XEP-0030/XEP-0045 evidence, not service or occupant disco.
-      const discoIdentities = query.getChildren('identity', NS_DISCO_INFO)
-      if (response.is('iq') && response.attrs.type === 'result' && response.attrs.from === roomJid &&
-          roomJid === getBareJid(roomJid) && getLocalPart(roomJid) && getDomain(roomJid) && query.attrs.node === undefined &&
-          discoIdentities.some(i => i.attrs.category === 'conference' && i.attrs.type === 'text') &&
-          !discoIdentities.some(i => i.attrs.type === 'irc') &&
-          query.getChildren('feature', NS_DISCO_INFO).some(f => f.attrs.var === NS_MUC)) {
-        this.affirmativeMucDisco.add(result)
-      }
-      return result
+      return { supportsMAM, supportsReactions, supportsHats, isNonAnonymous, isPrivate, isIrcGateway, supportsModeration, name }
     } catch (err) {
       // Room disco#info not available - that's fine, room may not exist yet
       // or may not support disco queries, or the query timed out
@@ -1815,8 +1854,6 @@ export class MUC extends BaseModule {
     roomJid: string,
     values: Record<string, string | string[]>
   ): Promise<void> {
-    const session = this.captureQuery()
-    this.invalidateThreadDiscovery(roomJid)
     const formEl = buildDataFormSubmit(values, 'http://jabber.org/protocol/muc#roomconfig')
 
     const iq = xml(
@@ -1826,12 +1863,6 @@ export class MUC extends BaseModule {
     )
 
     await this.deps.sendIQ(iq)
-
-    if (session.isCurrent() && this.threadRoomVersions.has(roomJid)) {
-      // A configuration notice may already have started its own discovery.
-      this.invalidateThreadDiscovery(roomJid)
-      void this.refreshThreadDiscovery(roomJid)
-    }
 
     // Update room state from submitted config values
     const updates: Partial<Room> = {}

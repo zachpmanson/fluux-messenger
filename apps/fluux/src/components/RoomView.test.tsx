@@ -179,8 +179,7 @@ function _filterIgnoredReactions(
 
 // Mock SDK hooks and pure functions
 vi.mock('@fluux/sdk', async (importOriginal) => ({
-  getRoomThreadSendBlockReason: (await importOriginal<typeof import('@fluux/sdk')>()).getRoomThreadSendBlockReason,
-  useXMPPContext: () => ({ client: { e2ee: null } }),
+  useXMPPContext: () => ({ client: { e2ee: null, subscribeRoomThreadMembership: () => () => {}, getRoomThreadSendBlockReason: () => null } }),
   // The list resolves row handles through the SDK's own lookup; keep the real one.
   findMessageRowIndex: (await importOriginal<typeof import('@fluux/sdk')>()).findMessageRowIndex,
   // Saving a message uses the SDK's own identity and builder; keep the real ones.

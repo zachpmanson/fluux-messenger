@@ -4,7 +4,7 @@ import { resolveDefaultMucNick } from '../nick'
 import type { DeferredDecryptEngine } from '../e2ee/deferredDecrypt'
 import { captureStorageScope } from '../../utils/storageScope'
 import type { Client, Element } from '@xmpp/client'
-import type { StoreBindings, ClientEvents, SDKEvents, StorageAdapter, ProxyAdapter, PrivacyOptions, RoomMessage } from '../types'
+import type { StoreBindings, ClientEvents, SDKEvents, StorageAdapter, ProxyAdapter, PrivacyOptions, RoomMessage, RoomOccupant } from '../types'
 import type { E2EEManager } from '../e2ee'
 import type { PresenceReader } from '../presenceReader'
 import type { FastTokenStorageAdapter } from '../fastTokenStorage'
@@ -30,6 +30,8 @@ export interface ModuleDependencies {
   }
   /** Reuse the archive's existing positive purged-anchor classification. */
   lookUpRoomArchiveAnchor?: (roomJid: string, archiveId: string) => Promise<{ kind: 'found' | 'absent' | 'unknown' }>
+  /** Confirmed self-presence for new room thread writes only. */
+  getRoomThreadOccupant?: (roomJid: string) => Readonly<Pick<RoomOccupant, 'nick' | 'role' | 'occupantId'>> | undefined
   flushRoomOccupants?: (roomJid?: string) => void
   waitForRoomOccupants?: (roomJid: string) => Promise<void>
   /**

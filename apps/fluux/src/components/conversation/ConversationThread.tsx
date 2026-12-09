@@ -51,7 +51,7 @@ interface ConversationThreadProps {
   renderXmppList?: (messages: (Message | RoomMessage)[], listId: string) => ReactNode
   /** Room thread index and composer; room access privacy is separate from whispers. */
   xmppRoom?: {
-    jid: string; allowHeads: boolean; suppressDelayedHeads: boolean; account: string | null; drafts: RoomThreadDrafts
+    jid: string; suppressDelayedHeads: boolean; account: string | null; drafts: RoomThreadDrafts
     sendBlockReason: RoomThreadSendBlockReason | 'offline' | null
     send?: (body: string, threadId: string) => Promise<string>
   }
@@ -96,11 +96,10 @@ export function ConversationThread({
     }))
   }, [id, account, closeMembers])
   const xmppRoomJid = xmppRoom?.jid
-  const allowHeads = xmppRoom?.allowHeads
   const suppressDelayedHeads = xmppRoom?.suppressDelayedHeads ?? false
-  const roomThreads = useMemo(() => allowHeads && xmppRoomJid && xmppMessages
+  const roomThreads = useMemo(() => xmppRoomJid && xmppMessages
     ? { jid: xmppRoomJid, ...indexRoomThreads(xmppMessages, xmppRoomJid, suppressDelayedHeads) }
-    : undefined, [allowHeads, xmppRoomJid, xmppMessages, suppressDelayedHeads])
+    : undefined, [xmppRoomJid, xmppMessages, suppressDelayedHeads])
   const directJid = xmppDirect?.jid
   const sendProtection = xmppDirect?.sendProtection
   const directThreads = useMemo(() => directJid && xmppMessages
@@ -115,7 +114,7 @@ export function ConversationThread({
     ? loadedThreadMessages(xmppMessages, selection, head) : [], [selection, xmppMessages, head])
   const roomSendBlockReason = isRoomThread
     ? xmppRoom?.sendBlockReason ?? (messages.length === 0 ? 'noLoadedMessages' : null) : null
-  const sendRoom = isRoomThread && allowHeads && roomSendBlockReason === null ? xmppRoom?.send : undefined
+  const sendRoom = isRoomThread && roomSendBlockReason === null ? xmppRoom?.send : undefined
   const sendDirect = messages.length && directSelection && directSelection.protection === sendProtection ? xmppDirect?.send : undefined
   const closeXmppThread = () => {
     const reopenMembers = selected?.returnToMembers ? roomAccessory?.openMembers : undefined
@@ -156,7 +155,6 @@ export function ConversationThread({
       composer={draftScope && account && (isRoomThread || directSelection) ? {
         draftKey: threadDraftKey(account, selection),
         drafts: draftScope.drafts,
-        restoreOnly: isRoomThread && !allowHeads,
         roomSendBlockReason: roomSendBlockReason ?? undefined,
         send: sendRoom ? body => sendRoom(body, selection.threadId)
           : sendDirect && directSelection ? body => sendDirect(body, directSelection.threadId, directSelection.protection) : undefined,

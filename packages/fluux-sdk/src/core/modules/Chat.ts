@@ -248,9 +248,9 @@ export class Chat extends BaseModule {
       // A successful socket write alone does not settle the promise.
       const beforeWrite = () => {
         const room = this.deps.stores?.room.getRoom(roomJid)
-        const self = room?.selfOccupant
+        const self = this.deps.getRoomThreadOccupant?.(roomJid)
         if (settled || generation !== this.threadTransportGeneration || !scope.isCurrent() || !jid ||
-            this.deps.getCurrentJid() !== jid || !canSendRoomThread(room, this.deps.getE2EEManager?.()) || !self) {
+            this.deps.getCurrentJid() !== jid || !canSendRoomThread(room, this.deps.getE2EEManager?.(), self?.role) || !self) {
           throw new Error(ROOM_THREAD_UNAVAILABLE)
         }
         startedWrite = true
@@ -1077,7 +1077,7 @@ export class Chat extends BaseModule {
     }
     if (threadId !== undefined && type === 'groupchat') {
       if (!threadId || !body.trim() || to !== getBareJid(to) ||
-          !canSendRoomThread(this.deps.stores?.room.getRoom(to), this.deps.getE2EEManager?.())) {
+          !canSendRoomThread(this.deps.stores?.room.getRoom(to), this.deps.getE2EEManager?.(), this.deps.getRoomThreadOccupant?.(to)?.role)) {
         throw new Error(ROOM_THREAD_UNAVAILABLE)
       }
     }

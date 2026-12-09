@@ -82,8 +82,6 @@ const roomSendReasonText: Record<RoomSendBlockReason, string> = {
   offline: 'Connect to send a thread reply.',
   joining: 'Joining the room…',
   notJoined: 'Join the room to send a thread reply.',
-  ircGateway: 'Thread replies aren’t supported in IRC gateway rooms.',
-  mucUnconfirmed: 'Room discovery hasn’t confirmed this as a supported group chat.',
   encryptedTraffic: 'This room has encrypted messages. Room thread replies are unencrypted.',
   roleUnconfirmed: 'Your role in the room isn’t confirmed.',
   roleCannotSend: 'Your role in the room doesn’t allow sending thread replies.',
@@ -95,7 +93,6 @@ const roomSendReasonText: Record<RoomSendBlockReason, string> = {
 interface ComposerProps {
   draftKey: string
   drafts: RoomThreadDrafts
-  restoreOnly?: boolean
   roomSendBlockReason?: RoomSendBlockReason
   send?: (body: string) => Promise<string>
 }
@@ -162,12 +159,11 @@ export function XmppThreadPanel({ selection, children, onClose, composer }: {
   )
 }
 
-function ThreadComposer({ draftKey, drafts, restoreOnly, roomSendBlockReason, send, direct }: ComposerProps & { direct: boolean }) {
+function ThreadComposer({ draftKey, drafts, roomSendBlockReason, send, direct }: ComposerProps & { direct: boolean }) {
   const { t, i18n } = useTranslation()
   const { text, status } = useStore(drafts.store, state => state.get(draftKey) ?? emptyRoomThreadDraft)
   const input = useRef<ComposerInputElement>(null)
   const sending = status === 'pending'
-  if (restoreOnly && !text) return null
   if (direct && !send && !text) {
     return <p className="px-4 py-2 text-xs text-fluux-muted" role="status">{t('chat.xmppThread.unavailable')}</p>
   }

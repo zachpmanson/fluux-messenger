@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parse } from 'ltx'
-import { xml } from '@xmpp/client'
+import { xml, type Client } from '@xmpp/client'
 import { MUC } from './MUC'
 import { canSendRoomThread, getRoomThreadSendBlockReason, RoomThreadSendUnconfirmedError, type RoomThreadSendBlockReason } from '../roomThreadPolicy'
 import { Chat } from './Chat'
@@ -16,12 +16,13 @@ const roomJid = 'team@conference.example.org'
 
 function harness(fields: Partial<Room> = {}) {
   const stores = createMockStores()
-  const room: Room = { ...createMockRoom(roomJid, { joined: true, nickname: 'Alice' }), threadMucConfirmed: true,
+  const room: Room = { ...createMockRoom(roomJid, { joined: true, nickname: 'Alice' }),
     selfOccupant: { nick: 'Alice', role: 'participant' as const, affiliation: 'member' as const, occupantId: 'self-session' }, ...fields }
   stores.room.getRoom = vi.fn(jid => jid === roomJid ? room : undefined)
+  const transport = {} as Client
   const deps: ModuleDependencies = {
     stores, presence: createMockPresenceReader(),
-    getCurrentJid: () => 'alice@example.org/web', getXmpp: () => null,
+    getCurrentJid: () => 'alice@example.org/web', getXmpp: () => transport,
     sendStanza: vi.fn(async (_stanza, beforeWrite) => beforeWrite?.()), sendIQ: vi.fn(), emit: vi.fn(),
     emitSDK: vi.fn((event, payload) => {
       if (event === 'room:updated') Object.assign(room, (payload as { updates: Partial<Room> }).updates)
@@ -29,12 +30,14 @@ function harness(fields: Partial<Room> = {}) {
       if (event === 'room:joined') {
         room.joined = (payload as { joined: boolean }).joined
         room.isJoining = false
-        if (!room.joined) room.threadMucConfirmed = undefined
       }
     }),
   }
   const mam = new MAM(deps)
-  return { chat: new Chat(deps, mam), mam, muc: new MUC(deps, mam), room, deps, send: vi.mocked(deps.sendStanza), emit: vi.mocked(deps.emitSDK) }
+  const muc = new MUC(deps, mam)
+  muc.startThreadSession(transport, false)
+  deps.getRoomThreadOccupant = room.joined ? () => room.selfOccupant : jid => muc.getThreadOccupant(jid)
+  return { chat: new Chat(deps, mam), mam, muc, room, deps, send: vi.mocked(deps.sendStanza), emit: vi.mocked(deps.emitSDK) }
 }
 
 const token = ' Head&Room <ID> '
@@ -44,33 +47,29 @@ const selfPresence = (type?: 'unavailable') => xml('presence', { from: roomJid +
 const discovery = (...features: string[]) => xml('iq', { type: 'result', from: roomJid },
   xml('query', { xmlns: NS_DISCO_INFO }, xml('identity', { category: 'conference', type: 'text' }),
     ...[NS_MUC, ...features].map(feature => xml('feature', { var: feature }))))
-const lackingMucFeature = () => xml('iq', { type: 'result', from: roomJid },
-  xml('query', { xmlns: NS_DISCO_INFO }, xml('identity', { category: 'conference', type: 'text' }),
-    xml('feature', { var: 'muc_public' })))
-const configNotice = () => xml('message', { from: roomJid, type: 'groupchat' },
-  xml('x', { xmlns: NS_MUC_USER }, xml('status', { code: '104' })))
+const partialDiscovery = (...features: string[]) => xml('iq', { type: 'result', from: roomJid },
+  xml('query', { xmlns: NS_DISCO_INFO }, ...features.map(feature => xml('feature', { var: feature }))))
 const flushDiscovery = async () => { await Promise.resolve(); await Promise.resolve() }
 
 describe('groupchat threads', () => {
   afterEach(() => { vi.useRealTimers() })
   it.each([
-    { access: 'public', features: ['muc_public', 'muc_open'], isPrivate: false },
-    { access: 'hidden', features: ['muc_hidden', 'muc_open'], isPrivate: true },
-    // Synthetic Slackjaw-like members-only room, with no public-room flag.
-    { access: 'members-only', features: ['muc_hidden', 'muc_membersonly', 'muc_passwordprotected'], isPrivate: true },
-  ])('sends the exact token without a reply/fallback and awaits the echo in a $access MUC', async ({ access, features, isPrivate }) => {
-    const h = harness({ joined: false, threadMucConfirmed: undefined, isBookmarked: true })
-    const iq = vi.mocked(h.deps.sendIQ).mockResolvedValue(discovery(...features, 'muc_nonanonymous'))
-    if (access === 'members-only') iq.mockRejectedValueOnce(new Error('no pre-join disco'))
+    { access: 'public (disco fails)', preJoin: null, isPrivate: false },
+    { access: 'hidden (partial disco)', preJoin: partialDiscovery('muc_hidden', 'muc_open'), isPrivate: true },
+    { access: 'members-only (partial disco)', preJoin: partialDiscovery('muc_membersonly', 'muc_passwordprotected'), isPrivate: true },
+  ])('sends the exact token and awaits the echo in a $access room', async ({ preJoin, isPrivate }) => {
+    const h = harness({ joined: false, isBookmarked: true, selfOccupant: undefined })
+    const iq = vi.mocked(h.deps.sendIQ).mockRejectedValue(new Error('no disco result'))
+    if (preJoin) iq.mockResolvedValueOnce(preJoin)
     await h.muc.joinRoom(roomJid, 'Alice')
-    expect(h.room.threadMucConfirmed).toBeUndefined()
+    expect(getRoomThreadSendBlockReason(h.room, undefined, h.deps.getRoomThreadOccupant?.(roomJid)?.role)).toBe('joining')
     h.muc.handle(selfPresence())
     await flushDiscovery()
-    expect(iq.mock.calls.map(([stanza]) => stanza.attrs)).toEqual([
-      expect.objectContaining({ type: 'get', to: roomJid }),
-      expect.objectContaining({ type: 'get', to: roomJid }),
-    ])
-    expect(h.room).toMatchObject({ isPrivate, threadMucConfirmed: true })
+    expect(h.room).toMatchObject({ joined: true, isPrivate, selfOccupant: { role: 'participant' } })
+    // Only failed pre-join disco needs ordinary capability recovery in these fixtures.
+    const expectedDiscoCount = preJoin ? 1 : 2
+    expect(iq).toHaveBeenCalledTimes(expectedDiscoCount)
+    for (const [stanza] of iq.mock.calls) expect(stanza.attrs).toMatchObject({ type: 'get', to: roomJid })
     h.send.mockClear()
     const accepted = vi.fn()
     const pending = h.chat.sendMessage(roomJid, 'New text', { threadId: token }).then(accepted)
@@ -96,6 +95,8 @@ describe('groupchat threads', () => {
     h.chat.handle(echo('Alice', 'rewritten-id', 'self-session'))
     await pending
     expect(accepted).toHaveBeenCalledExactlyOnceWith(id)
+    expect(iq).toHaveBeenCalledTimes(expectedDiscoCount) // sending did not issue a discovery IQ
+    h.muc.cleanup()
     expect(h.emit).toHaveBeenCalledWith('room:message', expect.objectContaining({
       roomJid, message: expect.objectContaining({ id: 'rewritten-id', originId: id, threadId: token, body: 'New text', isOutgoing: true }),
     }))
@@ -162,10 +163,10 @@ describe('groupchat threads', () => {
       wire(stanza)
     })
     const sendThread = () => h.chat.sendMessage(roomJid, 'Do not send', { threadId: token })
-    expect(getRoomThreadSendBlockReason(h.room, h.deps.getE2EEManager())).toBeNull()
+    expect(getRoomThreadSendBlockReason(h.room, h.deps.getE2EEManager(), h.deps.getRoomThreadOccupant?.(roomJid)?.role)).toBeNull()
     await expect(sendThread()).rejects.toThrow('joined MUC')
     expect(wire).not.toHaveBeenCalled()
-    expect(getRoomThreadSendBlockReason(h.room, h.deps.getE2EEManager())).toBe(
+    expect(getRoomThreadSendBlockReason(h.room, h.deps.getE2EEManager(), h.deps.getRoomThreadOccupant?.(roomJid)?.role)).toBe(
       requirement === 'strict' ? 'strictEncryption' : 'roomEncryptionPinned',
     )
     h.send.mockClear()
@@ -203,89 +204,59 @@ describe('groupchat threads', () => {
     expect(h.room.hasEncryptedRoomTraffic).toBe(groupchat ? true : undefined)
   })
 
-  it('keeps failed disco unknown while preserving isPrivate metadata semantics', async () => {
-    const h = harness({ joined: false, threadMucConfirmed: undefined })
-    vi.mocked(h.deps.sendIQ).mockRejectedValue(new Error('no result'))
+  it('does not re-query ordinary capabilities when pre-join discovery already established support', async () => {
+    const h = harness({ joined: false, isBookmarked: true })
+    const iq = vi.mocked(h.deps.sendIQ).mockResolvedValue(discovery('muc_public', 'muc_nonanonymous'))
     await h.muc.joinRoom(roomJid, 'Alice')
-    expect(h.room.isPrivate).toBe(false)
-    expect(h.room.threadMucConfirmed).toBeUndefined()
     h.muc.handle(selfPresence())
-    await expect(h.chat.sendMessage(roomJid, 'No leak', { threadId: token })).rejects.toThrow('joined MUC')
-    expect(h.send.mock.calls.every(([stanza]) => stanza.name !== 'message')).toBe(true)
-    h.muc.cleanup()
-  })
-
-  it.each(['service', 'occupant', 'non-text', 'IRC', 'no MUC feature'])('does not use %s disco as room thread proof', async shape => {
-    const h = harness({ joined: false, threadMucConfirmed: undefined, isBookmarked: true })
-    const iq = vi.mocked(h.deps.sendIQ).mockResolvedValueOnce(discovery('muc_public'))
-    await h.muc.joinRoom(roomJid, 'Alice')
-    const response = shape === 'no MUC feature' ? lackingMucFeature()
-      : shape === 'IRC' ? xml('iq', { type: 'result', from: roomJid },
-        xml('query', { xmlns: NS_DISCO_INFO }, xml('identity', { category: 'conference', type: 'text' }),
-          xml('identity', { category: 'conference', type: 'irc' }), xml('feature', { var: NS_MUC })))
-      : discovery('muc_public')
-    if (shape === 'service') response.attrs.from = 'conference.example.org'
-    if (shape === 'occupant') response.attrs.from = `${roomJid}/Alice`
-    if (shape === 'non-text') response.getChild('query', NS_DISCO_INFO)!.getChild('identity')!.attrs.type = 'service'
-    iq.mockResolvedValueOnce(response)
-    h.muc.handle(selfPresence())
-    await flushDiscovery()
-    expect(h.room.threadMucConfirmed).toBeUndefined()
-    await expect(h.chat.sendMessage(roomJid, 'No thread', { threadId: token })).rejects.toThrow('joined MUC')
-    expect(h.send.mock.calls.every(([stanza]) => stanza.name !== 'message')).toBe(true)
-    h.muc.cleanup()
-  })
-
-  it.each(['join disco', 'known features'])('waits for self-join discovery instead of using %s', async source => {
-    const h = harness({ joined: false, threadMucConfirmed: undefined, isBookmarked: true })
-    const iq = vi.mocked(h.deps.sendIQ)
-    iq.mockResolvedValueOnce(discovery('muc_public', 'muc_nonanonymous'))
-    const features = source === 'known features' ? await h.muc.queryRoomFeatures(roomJid) : undefined
-    await h.muc.joinRoom(roomJid, 'Alice', { knownFeatures: features })
+    expect(h.room.supportsReactions).toBe(true)
     expect(iq).toHaveBeenCalledTimes(1)
-    expect(h.room.threadMucConfirmed).toBeUndefined()
-
-    let answer!: (value: ReturnType<typeof xml>) => void
-    iq.mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
-    h.muc.handle(selfPresence())
-    expect(iq).toHaveBeenCalledTimes(2)
-    await expect(h.chat.sendMessage(roomJid, 'No leak', { threadId: token })).rejects.toThrow('joined MUC')
-    answer(discovery('muc_public', 'muc_nonanonymous'))
-    await flushDiscovery()
-    expect(h.room.threadMucConfirmed).toBe(true)
-
-    let refreshed!: (value: ReturnType<typeof xml>) => void
-    iq.mockImplementationOnce(() => new Promise(resolve => { refreshed = resolve }))
-    h.muc.observe(configNotice())
-    await expect(h.chat.sendMessage(roomJid, 'Wait for new proof', { threadId: token })).rejects.toThrow('joined MUC')
-    expect(h.room.threadMucConfirmed).toBeUndefined()
-    refreshed(discovery('muc_hidden', 'muc_membersonly'))
-    await flushDiscovery()
-    expect(h.room.threadMucConfirmed).toBe(true)
+    await h.muc.submitRoomConfig(roomJid, {})
+    expect(iq).toHaveBeenCalledTimes(2) // pre-join disco and the config set, nothing else
+    expect(iq.mock.calls[1][0].attrs.type).toBe('set')
+    expect(getRoomThreadSendBlockReason(h.room, undefined, h.deps.getRoomThreadOccupant?.(roomJid)?.role)).toBeNull()
     h.muc.cleanup()
   })
 
-  it.each(['config notice', 'self leave and rejoin', 'connection replacement'])('rejects late thread discovery across %s', async boundary => {
-    const h = harness({ joined: false, threadMucConfirmed: undefined, isBookmarked: true })
+  it.each(['same membership', 'self leave and rejoin', 'connection replacement'])('keeps ordinary post-join capability recovery scoped to the %s', async boundary => {
+    const h = harness({ joined: false, isBookmarked: true })
     const iq = vi.mocked(h.deps.sendIQ)
-    iq.mockResolvedValueOnce(discovery('muc_open', 'muc_semianonymous'))
+    iq.mockResolvedValueOnce(partialDiscovery('muc_open', 'muc_semianonymous'))
     await h.muc.joinRoom(roomJid, 'Alice')
     expect(h.room.supportsReactions).toBe(false)
     let answer!: (value: ReturnType<typeof xml>) => void
-    iq.mockImplementationOnce(() => new Promise(resolve => { answer = resolve })).mockResolvedValue(lackingMucFeature())
+    iq.mockImplementationOnce(() => new Promise(resolve => { answer = resolve })).mockResolvedValue(partialDiscovery('muc_open', 'muc_semianonymous'))
     h.muc.handle(selfPresence())
-    if (boundary === 'config notice') h.muc.observe(configNotice())
-    else if (boundary === 'self leave and rejoin') {
+    if (boundary === 'self leave and rejoin') {
       h.muc.handle(selfPresence('unavailable'))
       await h.muc.joinRoom(roomJid, 'Alice')
       h.muc.handle(selfPresence())
-    } else h.deps.getCurrentJid = () => 'alice@example.org/new-resource'
-    answer(discovery('muc_public', 'muc_nonanonymous', NS_MAM, NS_HATS))
+    } else if (boundary === 'connection replacement') h.deps.getCurrentJid = () => 'alice@example.org/new-resource'
+    answer(discovery('muc_hidden', 'muc_nonanonymous', NS_MAM, NS_HATS))
     await flushDiscovery()
-    expect(h.room.threadMucConfirmed).toBeUndefined()
-    if (boundary === 'config notice') {
-      expect(h.room).toMatchObject({ supportsMAM: true, supportsReactions: true, supportsHats: true, isNonAnonymous: true })
-    }
+    const unchangedMembership = boundary === 'same membership'
+    expect(h.room).toMatchObject({ supportsMAM: unchangedMembership, supportsReactions: unchangedMembership,
+      supportsHats: unchangedMembership, isNonAnonymous: unchangedMembership, isPrivate: unchangedMembership })
+    h.muc.cleanup()
+  })
+
+  it('sends a thread reply to a known IRC gateway without enabling reactions', async () => {
+    const h = harness({ joined: false, isBookmarked: true })
+    const gateway = xml('iq', { type: 'result', from: roomJid }, xml('query', { xmlns: NS_DISCO_INFO },
+      xml('identity', { category: 'conference', type: 'irc' }), xml('feature', { var: 'muc_nonanonymous' })))
+    const iq = vi.mocked(h.deps.sendIQ).mockResolvedValue(gateway)
+    await h.muc.joinRoom(roomJid, 'Alice')
+    h.muc.handle(selfPresence())
+    await flushDiscovery()
+    expect(h.room).toMatchObject({ isIrcGateway: true, supportsReactions: false })
+    h.send.mockClear()
+    const pending = h.chat.sendMessage(roomJid, 'Thread reply', { threadId: token })
+    const [sent] = h.send.mock.calls[0]
+    expect(sent.attrs).toMatchObject({ to: roomJid, type: 'groupchat' })
+    expect(sent.getChildText('thread')).toBe(token)
+    h.chat.handle(xml('message', { from: roomJid + '/Alice', type: 'groupchat', id: sent.attrs.id }, ...sent.children))
+    await expect(pending).resolves.toBe(sent.attrs.id)
+    expect(iq).toHaveBeenCalledTimes(2) // ordinary pre-join and capability recovery only
     h.muc.cleanup()
   })
 
@@ -311,30 +282,26 @@ describe('groupchat threads', () => {
     ['notJoined', { joined: false }],
     ['joining', { joined: false, isJoining: true }],
     ['joining', { isJoining: true }],
-    ['ircGateway', { isIrcGateway: true }],
-    ['ircGateway', { isIrcGateway: true, threadMucConfirmed: undefined }],
-    ['mucUnconfirmed', { threadMucConfirmed: undefined }],
-    ['mucUnconfirmed', { threadMucConfirmed: false }],
     ['encryptedTraffic', { hasEncryptedRoomTraffic: true }],
     ['roleUnconfirmed', { selfOccupant: undefined }],
     ['roleCannotSend', { selfOccupant: { nick: 'Alice', role: 'visitor', affiliation: 'member' } }],
     ['roleCannotSend', { selfOccupant: { nick: 'Alice', role: 'none', affiliation: 'member' } }],
   ] satisfies [RoomThreadSendBlockReason, Partial<Room>][])('reports %s and never writes (%j)', async (reason, fields) => {
     const h = harness(fields)
-    expect(getRoomThreadSendBlockReason(h.room, undefined)).toBe(reason)
-    expect(canSendRoomThread(h.room, undefined)).toBe(false)
+    expect(getRoomThreadSendBlockReason(h.room, undefined, h.deps.getRoomThreadOccupant?.(roomJid)?.role)).toBe(reason)
+    expect(canSendRoomThread(h.room, undefined, h.deps.getRoomThreadOccupant?.(roomJid)?.role)).toBe(false)
     await expect(h.chat.sendMessage(roomJid, 'New text', { threadId: token })).rejects.toThrow('joined MUC')
     expect(h.send).not.toHaveBeenCalled()
     expect(h.deps.sendIQ).not.toHaveBeenCalled()
   })
 
-  it('requires a room and allows participants and moderators in confirmed rooms', () => {
+  it('requires a room and allows participants and moderators in joined rooms', () => {
     expect(getRoomThreadSendBlockReason(undefined, null)).toBe('notJoined')
     expect(canSendRoomThread(undefined, null)).toBe(false)
     for (const role of ['participant', 'moderator'] as const) {
       const { room } = harness({ selfOccupant: { nick: 'Alice', role, affiliation: 'member' } })
-      expect(getRoomThreadSendBlockReason(room, null)).toBeNull()
-      expect(canSendRoomThread(room, null)).toBe(true)
+      expect(getRoomThreadSendBlockReason(room, null, role)).toBeNull()
+      expect(canSendRoomThread(room, null, role)).toBe(true)
     }
   })
 })

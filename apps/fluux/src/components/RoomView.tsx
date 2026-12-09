@@ -9,7 +9,7 @@ import { flushSync } from 'react-dom'
 import { shallow } from 'zustand/shallow'
 import { useTranslation } from 'react-i18next'
 import { detectRenderLoop } from '@/utils/renderLoopDetector'
-import { getRoomThreadSendBlockReason, getRoomModerationId, archiveReference, senderReference, useRoomActive, usePolls, useRoomModeration, useRoomManagement, useRoomEntity, useContactIdentities, getBareJid, generateConsistentColorHexSync, createMessageLookup, useReferencedMessage, useRoomMessageSnapshots, resolveRoomMessageSnapshot, isMessageFromIgnoredUser, isReplyToIgnoredUser, filterIgnoredReactions, canKick, canBan, getAvailableAffiliations, getAvailableRoles, getMyReactions, WhisperCounterpartGoneError, getStorageScopeJid, type RoomMessage, type Room, type RoomOccupant, type MentionReference, type ChatStateNotification, type ContactIdentity, type FileAttachment, type RoomAffiliation, type RoomRole, type PollData } from '@fluux/sdk'
+import { getRoomModerationId, archiveReference, senderReference, useRoomActive, usePolls, useRoomModeration, useRoomManagement, useRoomEntity, useContactIdentities, getBareJid, generateConsistentColorHexSync, createMessageLookup, useReferencedMessage, useRoomMessageSnapshots, resolveRoomMessageSnapshot, isMessageFromIgnoredUser, isReplyToIgnoredUser, filterIgnoredReactions, canKick, canBan, getAvailableAffiliations, getAvailableRoles, getMyReactions, WhisperCounterpartGoneError, getStorageScopeJid, type RoomMessage, type Room, type RoomOccupant, type MentionReference, type ChatStateNotification, type ContactIdentity, type FileAttachment, type RoomAffiliation, type RoomRole, type PollData } from '@fluux/sdk'
 import { useConnectionStore, useIgnoreStore, useRoomStore } from '@fluux/sdk/react'
 import { connectionStore, ignoreStore, roomStore, type IgnoredUser } from '@fluux/sdk/stores'
 import { useMentionAutocomplete, useMessageHoverState, useConversationDraft, useTimeFormat, useContextMenu, useWhisperCounterpartPresent, useRoomOccupantCountBelow, isSmallScreen } from '@/hooks'
@@ -141,9 +141,12 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   const { activeRoom, activeMessages, activeMessageIngressVersion, activeTypingUsers, sendMessage, sendWhisper, sendReaction, sendCorrection, retractMessage, sendChatState, sendWhisperChatState, activeAnimation, sendEasterEgg, clearAnimation, clearFirstNewMessageId, advanceReadPointer, fetchOlderHistory, loadMessagesAround, loadNewer, recenterToLatest, windowAtLiveEdge, continueRoomCatchUp, activeHistoryState, targetMessageId, clearTargetMessageId, firstNewMessageRow, firstNewMessageIsProvisional, firstNewMessageCount, readPointerRow, peerReadMarkers } = useRoomActive()
   const { client } = useXMPPContext()
   const e2ee = client.e2ee
-  const subscribeThreadPolicy = useCallback((notify: () => void) =>
-    e2ee?.onConversationSecurityChanged(changed => { if (changed === null) notify() }) ?? (() => {}), [e2ee])
-  const readThreadPolicy = useCallback(() => getRoomThreadSendBlockReason(activeRoom ?? undefined, e2ee), [activeRoom, e2ee])
+  const subscribeThreadPolicy = useCallback((notify: () => void) => {
+    const stopMembership = client.subscribeRoomThreadMembership(notify)
+    const stopSecurity = e2ee?.onConversationSecurityChanged(changed => { if (changed === null) notify() })
+    return () => { stopMembership(); stopSecurity?.() }
+  }, [client, e2ee])
+  const readThreadPolicy = useCallback(() => client.getRoomThreadSendBlockReason(activeRoom ?? undefined), [client, activeRoom])
   const threadPolicyBlockReason = useSyncExternalStore(subscribeThreadPolicy, readThreadPolicy)
   detectRenderLoop('RoomView', activeMessageIngressVersion)
   const interiorPlacementVersion = useRoomStore((state) => {
@@ -403,7 +406,6 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
           />
         )}
         xmppRoom={{
-          allowHeads: !activeRoom.isIrcGateway,
           suppressDelayedHeads: activeRoom.isPrivate === true,
           jid: activeRoom.jid,
           account,
