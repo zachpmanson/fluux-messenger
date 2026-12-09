@@ -23,9 +23,9 @@ import type { CopyMessageMeta } from '@/utils/buildCopyText'
 import { deriveCopyBody } from '@/utils/copyMessageBody'
 import { Shield, Crown, Loader2, LogIn, AlertCircle, MessageCircle, EyeOff, User, Settings, Ear, X, Hash } from 'lucide-react'
 import { TextInput } from './ui/TextInput'
-import { MessageComposer, type ReplyInfo, type EditInfo, type MessageComposerHandle, type PendingAttachment, type ComposerInputElement } from './MessageComposer'
+import type { ReplyInfo, EditInfo, MessageComposerHandle, PendingAttachment, ComposerInputElement } from './MessageComposer'
 import { useMentionReferences } from './composer/useMentionReferences'
-import { useRoomMentionComposer } from './composer/useRoomMentionComposer'
+import { RoomComposer, type RoomComposerProps } from './composer/RoomComposer'
 import { usesMobileEnterKey } from './composer/mobileEnter'
 import { createRoomThreadDrafts, type RoomThreadDrafts } from './conversation/roomThreadDrafts'
 import { resolveRoomThreadReply, type RoomThreadReplyTarget, type RoomThreadSelection } from './conversation/xmppThread'
@@ -2197,8 +2197,7 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
     commandMenu.dismiss()
   }
 
-  const mentions = useRoomMentionComposer({
-    roomJid, roomNickname, text, references, composerRef,
+  const mentionBindings: Pick<RoomComposerProps, 'onEditorEdit' | 'onInsertMention' | 'onKeyDownBeforeMention'> = {
     onEditorEdit: (next, edited) => {
       markPublicEdit(next)
       handleEditorEdit(next, edited)
@@ -2223,10 +2222,9 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
       event.preventDefault()
       return true
     },
-  })
+  }
 
-  // Popovers rendered above the composer, in priority order: help panel, then
-  // command completion menu, then the mention dropdown.
+  // Command popovers override the room composer's normal mention dropdown.
   const aboveInputNode = helpOpen ? (
     <CommandHelpPanel commands={visibleCommands('room', commandSelf)} onClose={() => setHelpOpen(false)} />
   ) : commandMenu.state.isActive ? (
@@ -2237,9 +2235,7 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
       onSelect={handleCommandSelect}
       onDismiss={commandMenu.dismiss}
     />
-  ) : (
-    mentions.dropdown
-  )
+  ) : null
 
   return (
     <div
@@ -2295,9 +2291,14 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
           onCancel={() => warningResolve.current?.(false)}
         />
       )}
-      <MessageComposer
+      <RoomComposer
+        {...mentionBindings}
+        roomJid={roomJid}
+        roomNickname={roomNickname}
+        references={references}
+        composerRef={composerRef}
+        overlay={aboveInputNode}
         onExplicitTextEdit={markPublicEdit}
-        ref={composerRef}
         textareaRef={textareaRef}
         placeholder={whisperTarget ? t('rooms.whisperPlaceholder', { nick: whisperTarget.nick }) : t('chat.messageRoom', { name: roomName })}
         replyingTo={replyInfo}
@@ -2317,9 +2318,6 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
         onCreatePoll={() => setShowPollCreator(true)}
         onSendTypingState={handleTypingState}
         typingNotificationsEnabled={shouldSendTypingNotifications}
-        renderInput={mentions.renderInput}
-        aboveInput={aboveInputNode}
-        hasExternalOverlay={aboveInputNode !== null}
         resolveInput={resolveInput}
         classifyInput={classifyInput}
         commandsEnabled={!whisperTarget}
