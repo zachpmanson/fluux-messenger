@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
 import { useStore } from 'zustand'
 import { emptyRoomThreadDraft, type RoomThreadDrafts } from './roomThreadDrafts'
-import { MessagesSquare, Reply, X } from 'lucide-react'
+import { MessagesSquare, X } from 'lucide-react'
 import { MessageComposer, type ComposerInputElement } from '../MessageComposer'
 import { ConversationBody } from './ConversationColumn'
 import type { indexDirectThreads, indexRoomThreads, RoomThreadReplyTarget, ThreadMessage, ThreadProtection, ThreadSelection } from './xmppThread'
@@ -74,17 +74,13 @@ const RoomThreadReplyContext = createContext<{
   pending: boolean
 } | null>(null)
 
-export function RoomThreadReplyAction({ message }: { message: ThreadMessage }) {
-  const { t } = useTranslation()
+export function useRoomThreadReply(message: ThreadMessage | undefined) {
   const action = useContext(RoomThreadReplyContext)
-  const target = action?.targetFor(message)
-  if (!action || !target) return null
-  const label = t('chat.reply')
-  return <button type="button" data-xmpp-thread-reply aria-label={label} title={label} disabled={action.pending}
-    className="grid size-7 shrink-0 place-items-center rounded text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text disabled:opacity-50"
-    onClick={event => { event.stopPropagation(); action.select(target) }}>
-    <Reply size={14} className="rtl-mirror" aria-hidden="true" />
-  </button>
+  const target = message && action?.targetFor(message)
+  return action && target ? {
+    pending: action.pending,
+    select: () => action.select(target),
+  } : undefined
 }
 
 function RoomThreadReplyActions({ draftKey, drafts, send, roomReply, input, children }: Pick<ComposerProps, 'draftKey' | 'drafts' | 'send'> & {

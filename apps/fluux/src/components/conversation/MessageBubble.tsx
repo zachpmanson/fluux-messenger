@@ -46,6 +46,8 @@ import { Tooltip } from '../Tooltip'
 import { MessageActionSheet } from './MessageActionSheet'
 import { MessageContextMenu, type MessageContextTarget } from './MessageContextMenu'
 import { useContextMenu } from '@/hooks/useContextMenu'
+import { useClickOutside } from '@/hooks/useClickOutside'
+import { hasHover } from '@/hooks/useHasHover'
 import { selectionAtButtonDown, selectionForMenu } from '@/utils/menuSelection'
 import { isRenderableImageMime } from '@/utils/thumbnail'
 import { computeMessageActions } from './messageActionCapabilities'
@@ -54,7 +56,7 @@ import { downloadAttachment } from '@/utils/download'
 import { roomMessageLinkFor } from '@/utils/roomMessageLink'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useSavedMessageAction } from './useSavedMessageAction'
-import { OpenXmppThreadContext, RoomThreadReplyAction, XmppThreadIndicator } from './XmppThreadPanel'
+import { OpenXmppThreadContext, useRoomThreadReply, XmppThreadIndicator } from './XmppThreadPanel'
 import { directThreadHead, directThreadKey, explicitThreadSelection, roomThreadHeadId, type ThreadMessage, type ThreadSelection } from './xmppThread'
 
 type ReplyQuoteCardStyle = CSSProperties & {
@@ -433,6 +435,9 @@ export const MessageBubble = memo(function MessageBubble({
   const [showMoreMenu, setShowMoreMenuState] = useState(false)
   const interaction = useContext(MessageInteractionContext)
   const bubbleRef = useRef<HTMLDivElement>(null)
+  const [threadActionsTapped, setThreadActionsTapped] = useState(false)
+  const closeThreadActions = useCallback(() => setThreadActionsTapped(false), [])
+  useClickOutside(bubbleRef, closeThreadActions, threadActionsTapped)
   const openThreadContext = useContext(OpenXmppThreadContext)
   const threadContext = threadPreview ? null : openThreadContext
   const threadRoom = threadContext?.room
@@ -450,6 +455,9 @@ export const MessageBubble = memo(function MessageBubble({
   const rowId = messageRowId(message)
   const startThread = threadContext && startableHead && !threadSelection && !readOnlyActions
     ? (opener?: HTMLButtonElement) => threadContext.open(startableHead, opener ?? null, rowId) : undefined
+  const openExistingThread = threadContext && threadSelection && !readOnlyActions
+    ? (opener: HTMLButtonElement) => threadContext.open(threadSelection, opener, rowId) : undefined
+  const roomThreadReply = useRoomThreadReply(threadPreview ? message as ThreadMessage : undefined)
   // Stable between renders so the memoized body does not re-render; the late fields
   // (archive/origin/occupant ids) only change when backfill supplies them.
   const { id: msgId, type: msgType, from: msgFrom, originId, stanzaId, timestamp } = message
@@ -747,6 +755,7 @@ export const MessageBubble = memo(function MessageBubble({
   const showSenderHeader = showAvatar && !actionHasInlineSender
   const messageTime = formatTime(message.timestamp)
   const ReplyCard = threadPreview ? 'div' : 'button'
+  const showToolbar = !message.isRetracted && (!threadPreview || roomThreadReply || onCopyMessageLink || onToggleSaved || onForward)
   return (
     <div
       ref={bubbleRef}
@@ -759,6 +768,14 @@ export const MessageBubble = memo(function MessageBubble({
       className={`relative message-hover-surface ${outerRowClass}`}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
+      onClick={threadPreview && showToolbar ? event => {
+        // A tap exposes the same overlay on touch; long-press and drag still select text.
+        const pointerType = (event.nativeEvent as PointerEvent).pointerType
+        if (!event.detail || (pointerType ? pointerType !== 'touch' : hasHover()) ||
+          (event.target as Element).closest('button, a, input, [role="button"], [data-message-toolbar]') ||
+          document.getSelection()?.isCollapsed === false) return
+        setThreadActionsTapped(open => !open)
+      } : undefined}
     >
       {/* Avatar, timestamp (when selected), or spacer - width adapts to time format and density */}
       <div className={`${avatarColWidth} flex-shrink-0 flex flex-col`} data-msg-avatar-column="">
@@ -811,12 +828,15 @@ export const MessageBubble = memo(function MessageBubble({
       </div>
 
       {/* Floating hover toolbar - hidden when user is composing or message is retracted */}
-      {!threadPreview && !message.isRetracted && (
+      {showToolbar && (
         <MessageToolbar
           onReaction={handleReaction}
           showAvatar={showAvatar}
-          onReply={onReply}
-          onStartThread={startThread}
+          onReply={threadPreview ? () => { roomThreadReply?.select(); closeThreadActions() } : onReply}
+          onStartThread={openExistingThread ?? startThread}
+          hasInlineThreadOpener={!!openExistingThread}
+          threadPanel={threadPreview}
+          touchOpen={threadPreview && threadActionsTapped}
           onEdit={onEdit}
           onDelete={onDelete}
           onCopyMessageLink={onCopyMessageLink}
@@ -825,9 +845,10 @@ export const MessageBubble = memo(function MessageBubble({
           hasTrailingAction={hasSavedAction}
           onForward={onForward}
           myReactions={reactionsEnabled ? myReactions : []}
-          canReply={canReply}
-          canEdit={canEdit}
-          canDelete={canDelete}
+          canReply={threadPreview ? !!roomThreadReply : canReply}
+          replyDisabled={threadPreview && roomThreadReply?.pending}
+          canEdit={!threadPreview && canEdit}
+          canDelete={!threadPreview && canDelete}
           interactionHeld={interactionHeld}
           isHidden={hideToolbar || false}
           isSelected={isSelected || false}
@@ -909,7 +930,6 @@ export const MessageBubble = memo(function MessageBubble({
                   {formatLocalizedDate(message.timestamp, i18n.language)} {messageTime}
                 </time>
               ) : <span className="text-xs text-fluux-muted">{messageTime}</span>}
-              {threadPreview && <RoomThreadReplyAction message={message as ThreadMessage} />}
               {message.isOutgoing && message.receiptState === 'delivered' && (
                 <Tooltip content={t('chat.readReceiptDelivered')} position="top" triggerMode="hover">
                   <span

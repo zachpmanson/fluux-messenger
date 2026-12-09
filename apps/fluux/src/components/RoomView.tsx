@@ -927,12 +927,13 @@ export const RoomMessageList = memo(function RoomMessageList({
   const collectViews = useSyncExternalStore(peerReadMarkers?.subscribe ?? noPeerMarkerSubscription, sharingSnapshot)
   useEffect(() => peerReadMarkers?.watchConsent(room.jid), [peerReadMarkers, room.jid])
   const threadPreview = threadListId !== undefined
+  const threadListHandle = useRef<MessageListHandle>(null)
   const { t } = useTranslation()
   const { formatTime, effectiveTimeFormat } = useTimeFormat()
 
   // Selection-aware, hover-intent toolbar hover state (stable handler identities)
   const { hoveredMessageId, handleMessageHover, handleMessageLeave } =
-    useMessageHoverState({ list: listHandleRef, resetKey: threadListId ?? room.jid })
+    useMessageHoverState({ list: threadPreview ? threadListHandle : listHandleRef, resetKey: threadListId ?? room.jid })
 
   // Set of original poll message IDs that have been closed (a poll-closed message references them).
   // Used to disable the "Close poll" button on already-closed polls. Each row receives a
@@ -1156,8 +1157,8 @@ export const RoomMessageList = memo(function RoomMessageList({
         isDarkMode={isDarkMode}
         onMediaLoad={onMediaLoad}
         isHovered={hoveredMessageId === rowId}
-        onMouseEnter={threadPreview ? undefined : handleMessageHover}
-        onMouseLeave={threadPreview ? undefined : handleMessageLeave}
+        onMouseEnter={handleMessageHover}
+        onMouseLeave={handleMessageLeave}
         formatTime={formatTime}
         timeFormat={effectiveTimeFormat}
         onNickContextMenu={onNickContextMenu}
@@ -1174,6 +1175,7 @@ export const RoomMessageList = memo(function RoomMessageList({
     return <MessageList
       key={threadListId}
       conversationId={threadListId}
+      handleRef={threadListHandle}
       timeline={{ messages }}
       staticRows={{ preserveOrder: true, localRegionLabel: t('chat.xmppThread.messages'), landOn: threadLanding }}
       renderMessage={renderMessage}

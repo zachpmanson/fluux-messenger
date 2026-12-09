@@ -546,12 +546,13 @@ export const ChatMessageList = memo(function ChatMessageList({
   isCatchingUp?: boolean
 }) {
   const threadPreview = threadListId !== undefined
+  const threadListHandle = useRef<MessageListHandle>(null)
   const { t } = useTranslation()
   const { formatTime, effectiveTimeFormat } = useTimeFormat()
 
   // Selection-aware, hover-intent toolbar hover state (stable handler identities)
   const { hoveredMessageId, handleMessageHover, handleMessageLeave } =
-    useMessageHoverState({ list: listHandleRef, resetKey: threadListId ?? conversationId })
+    useMessageHoverState({ list: threadPreview ? threadListHandle : listHandleRef, resetKey: threadListId ?? conversationId })
 
   const formatTypingUser = (jid: string) => {
     const bareJid = getBareJid(jid)
@@ -610,8 +611,8 @@ export const ChatMessageList = memo(function ChatMessageList({
       isDarkMode={isDarkMode}
       onMediaLoad={onMediaLoad}
       isHovered={hoveredMessageId === messageRowId(msg)}
-      onMouseEnter={threadPreview ? undefined : handleMessageHover}
-      onMouseLeave={threadPreview ? undefined : handleMessageLeave}
+      onMouseEnter={handleMessageHover}
+      onMouseLeave={handleMessageLeave}
       formatTime={formatTime}
       timeFormat={effectiveTimeFormat}
       highlightTerms={highlightTerms}
@@ -624,6 +625,7 @@ export const ChatMessageList = memo(function ChatMessageList({
     return <MessageListComponent
       key={threadListId}
       conversationId={threadListId}
+      handleRef={threadListHandle}
       timeline={{ messages }}
       staticRows={{ preserveOrder: true, localRegionLabel: t('chat.xmppThread.messages'), landOn: threadLanding }}
       renderMessage={renderMessage}

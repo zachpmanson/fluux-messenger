@@ -12,7 +12,7 @@
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, act, within } from '@testing-library/react'
+import { render, screen, createEvent, fireEvent, act, within, waitFor } from '@testing-library/react'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { useFocusZones } from '@/hooks/useFocusZones'
@@ -407,8 +407,8 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(threadList.timeline).not.toHaveProperty('history')
       expect(threadList.timeline).not.toHaveProperty('window')
       expect(threadList.readMarkers).toBeUndefined()
-      expect(threadList.handleRef).toBeUndefined()
-      expect(panel.querySelector('[data-message-toolbar], [data-xmpp-thread-trigger]')).toBeNull()
+      expect(threadList.handleRef).not.toBe(listProps().handleRef)
+      expect(panel.querySelector('[data-xmpp-thread-trigger]')).toBeNull()
       expect(panel.querySelector('[data-msg-sender]')).toBeInTheDocument()
       expect(screen.getByTestId('list')).toContainElement(opener)
       expect(screen.getAllByTestId('composer')).toHaveLength(1)
@@ -427,7 +427,10 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(panel).not.toBeInTheDocument()
       expect(opener).toHaveFocus()
 
-      fireEvent.click(within(rowOf(threaded[2])).getByRole('button', { name: 'chat.xmppThread.open' }))
+      const existing = rowOf(threaded[2]).querySelector('[data-message-toolbar] [data-xmpp-thread-trigger]')!
+      expect(existing).toHaveAccessibleName('chat.xmppThread.start')
+      fireEvent.click(existing)
+      expect(panelBodies(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))).toEqual([first.body, third.body, arrival.body])
       const nextLanding = (h.previewListProps as MessageListProps<Message>).staticRows?.landOn
       expect(nextLanding?.rowId).toBe(messageRowId(threaded[2]))
       expect(nextLanding?.key).not.toBe(firstLanding?.key)
@@ -459,7 +462,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
       const [head, continuation, action] = panelRows(panel)
       // No new Reply on DM threads or room rows without a verified stanza ID.
-      expect(panel.querySelector('[data-xmpp-thread-reply]')).toBeNull()
+      expect(within(panel).queryByRole('button', { name: 'chat.reply' })).toBeNull()
       for (const [index, row] of [head, continuation, action].entries()) {
         const liveBubble = rowOf(rows[index]).querySelector('[data-message-time]')!
         const sender = row.querySelector('[data-msg-sender]')!
@@ -551,17 +554,16 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         expect(history).toHaveFocus()
       }
       expect(h.focus).not.toHaveBeenCalled()
-      // The shared rows keep their own affordances in the Tab order.
-      const lastHistoryControl = [...history.querySelectorAll<HTMLElement>('[tabindex="0"]')].at(-1)
-      lastHistoryControl?.focus()
+      // Tab through the normal row actions to the thread composer.
       const editor = within(panel).queryByLabelText('chat.xmppThread.write')
       const submit = within(panel).queryByRole('button', { name: 'Send' })
       if (editor) {
-        tab()
-        if (kind.name === 'room') {
-          expect(within(history).getByRole('button', { name: 'chat.reply' })).toHaveFocus()
+        const visited = new Set<Element | null>()
+        for (let i = 0; document.activeElement !== editor && i < 15; i++) {
           tab()
+          visited.add(document.activeElement)
         }
+        if (kind.name === 'room') expect(visited.has(within(history).getByRole('button', { name: 'chat.reply' }))).toBe(true)
         expect(editor).toHaveFocus()
         fireEvent.change(editor, { target: { value: 'thread draft' } })
         tab()
@@ -569,10 +571,16 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         tab()
         expect(submit).toHaveFocus()
       }
-      tab()
-      expect(screen.getByText('Composer zone')).toHaveFocus()
+      const composerZone = screen.getByText('Composer zone')
+      let lastPanelStop = document.activeElement
+      for (let i = 0; document.activeElement !== composerZone && i < 20; i++) {
+        lastPanelStop = document.activeElement
+        tab()
+      }
+      expect(composerZone).toHaveFocus()
+      expect(panel).toContainElement(lastPanelStop)
       tab(true)
-      expect(submit ?? lastHistoryControl ?? history).toHaveFocus()
+      expect(lastPanelStop).toHaveFocus()
 
       // Simulate the responsive underlay; jsdom does not evaluate Tailwind's media rules.
       const underlay = document.querySelector<HTMLElement>('[data-xmpp-thread-underlay]')!
@@ -581,7 +589,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       tab()
       expect(close).toHaveFocus()
       tab(true)
-      expect(submit ?? lastHistoryControl ?? history).toHaveFocus()
+      expect(lastPanelStop).toHaveFocus()
       // If the opener and timeline remain hidden as the panel closes, don't focus either.
       const focusOpener = vi.spyOn(opener, 'focus')
       const focusTimeline = vi.spyOn(timeline, 'focus')
@@ -892,7 +900,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       ;(h.roomObject as Room).isPrivate = isPrivate
       baseActive.sendMessage.mockResolvedValueOnce('sent')
       kind.mount()
-      expect(within(rowOf(explicit)).queryByRole('button', { name: 'chat.xmppThread.start' })).toBeNull()
+      expect(within(rowOf(explicit)).getByRole('button', { name: 'chat.xmppThread.start' })).toBeInTheDocument()
       for (const row of [alias, invalid, whisper]) {
         expect(within(rowOf(row)).queryByRole('button', { name: /chat\.xmppThread\.(start|open)/ })).toBeNull()
       }
@@ -931,13 +939,25 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const editor = () => within(panel()).getByRole('combobox', { name: 'chat.xmppThread.write' })
       const mainReply = h.composerProps?.replyingTo
       open(head, 'open')
-      const reply = within(panelRows(panel())[1]).getByRole('button', { name: 'chat.reply' })
+      const replyRow = panelRows(panel())[1]
+      const reply = within(replyRow).getByRole('button', { name: 'chat.reply' })
+      const overlay = reply.closest('[data-message-toolbar]')!
+      expect(overlay).toBe(replyRow.querySelector('[data-message-toolbar]'))
+      expect(overlay).toHaveClass('opacity-0')
+      const bubble = overlay.closest('[data-message-body]')!
+      fireEvent.mouseEnter(bubble)
+      await waitFor(() => expect(overlay).toHaveClass('opacity-100'))
+      fireEvent.mouseLeave(bubble)
+      await waitFor(() => expect(overlay).toHaveClass('opacity-0'))
+      const tap = createEvent.click(bubble, { detail: 1 })
+      Object.defineProperty(tap, 'pointerType', { value: 'touch' })
+      fireEvent(bubble, tap)
+      expect(overlay).toHaveClass('block', 'opacity-100')
       fireEvent.click(reply)
       expect(editor()).toHaveFocus()
       expect(within(panel()).getByText('Replying to Bob')).toBeVisible()
       expect(h.composerProps?.replyingTo).toBe(mainReply)
-      expect(panel().querySelector('[data-message-toolbar], [data-xmpp-thread-trigger]')).toBeNull()
-      expect(rowOf(selected).querySelector('[data-xmpp-thread-reply]')).toBeNull()
+      expect(panel().querySelector('[data-xmpp-thread-trigger]')).toBeNull()
       fireEvent.change(editor(), { target: { value: 'Scoped draft' } })
       open(other, 'start')
       expect(editor()).toHaveValue('')
