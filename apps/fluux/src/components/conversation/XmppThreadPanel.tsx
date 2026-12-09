@@ -9,19 +9,19 @@ import { ConversationBody } from './ConversationColumn'
 import type { indexDirectThreads, indexRoomThreads, RoomThreadReplyTarget, ThreadMessage, ThreadProtection, ThreadSelection } from './xmppThread'
 
 export const OpenXmppThreadContext = createContext<{
-  open: (thread: ThreadSelection, opener: HTMLElement | null) => void
+  open: (thread: ThreadSelection, opener: HTMLElement | null, rowId: string | undefined) => void
   room?: ReturnType<typeof indexRoomThreads> & { jid: string }
   direct?: ReturnType<typeof indexDirectThreads> & { sendProtection?: ThreadProtection }
 } | null>(null)
 
-export function XmppThreadIndicator({ selection, keyboardSelected }: { selection: ThreadSelection; keyboardSelected: boolean }) {
+export function XmppThreadIndicator({ selection, keyboardSelected, rowId }: { selection: ThreadSelection; keyboardSelected: boolean; rowId: string | undefined }) {
   const context = useContext(OpenXmppThreadContext)
   const { t } = useTranslation()
   if (!context) return null
 
   const open = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
-    context.open(selection, event.currentTarget)
+    context.open(selection, event.currentTarget, rowId)
   }
   // The message focus zone otherwise handles Enter as a row action.
   const stopActivationKey = (event: KeyboardEvent) => {

@@ -400,6 +400,9 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(close).toHaveFocus()
       expect(panelBodies(panel)).toEqual([first.body, third.body])
       const threadList = h.previewListProps as MessageListProps<Message>
+      const firstLanding = threadList.staticRows?.landOn
+      expect(firstLanding?.rowId).toBe(messageRowId(threaded[0]))
+      expect(firstLanding?.highlight).toBe(false)
       expect(threadList.conversationId).not.toBe(listProps().conversationId)
       expect(threadList.timeline).not.toHaveProperty('history')
       expect(threadList.timeline).not.toHaveProperty('window')
@@ -419,11 +422,15 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       kind.activate(firstId, [...threaded, arrival])
       view.rerender(<View />)
       expect(within(panel).getByText(arrival.body)).toBeInTheDocument()
+      expect((h.previewListProps as MessageListProps<Message>).staticRows?.landOn?.key).toBe(firstLanding?.key)
       fireEvent.keyDown(close, { key: 'Escape' })
       expect(panel).not.toBeInTheDocument()
       expect(opener).toHaveFocus()
 
-      fireEvent.click(opener)
+      fireEvent.click(within(rowOf(threaded[2])).getByRole('button', { name: 'chat.xmppThread.open' }))
+      const nextLanding = (h.previewListProps as MessageListProps<Message>).staticRows?.landOn
+      expect(nextLanding?.rowId).toBe(messageRowId(threaded[2]))
+      expect(nextLanding?.key).not.toBe(firstLanding?.key)
       kind.activate(secondId, threaded.map(message => message.type === 'chat' ? { ...message, conversationId: secondId } : { ...message, roomJid: secondId }))
       view.rerender(<View />)
       expect(screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })).not.toBeInTheDocument()

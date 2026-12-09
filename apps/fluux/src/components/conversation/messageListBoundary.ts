@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from 'react'
 import type { BaseMessage, GapInterval, MessageRowRef } from '@fluux/sdk'
 import type { CopyMessageMeta } from '@/utils/buildCopyText'
 import type { ViewportMetrics } from '@/utils/viewportMetrics'
+import type { StaticContextLanding } from './useStaticContextLanding'
 
 /**
  * The boundary between a conversation view and the message list.
@@ -136,7 +137,7 @@ export interface StaticRows<T extends BaseMessage> {
    * Land one row ~1/3 down the viewport and keep it highlighted. A new `key` restarts the landing;
    * `holding` delays it until the preview's context is ready.
    */
-  landOn?: { rowId: string | undefined; key: unknown; holding?: boolean }
+  landOn?: StaticContextLanding
 }
 
 export interface MessageListProps<T extends BaseMessage> {

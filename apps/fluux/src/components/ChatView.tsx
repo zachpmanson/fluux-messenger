@@ -41,6 +41,7 @@ import { computeMediaAutoload } from '@/utils/mediaAutoload'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { auroraSenderColor } from '@/utils/senderColor'
 import type { MessageListHandle } from './conversation/messageListBoundary'
+import type { StaticContextLanding } from './conversation/useStaticContextLanding'
 import { donateIOSConversation } from '@/platform/ios/shareSuggestions'
 import { trackSend } from '@/utils/pendingSends'
 import { encryptionSendErrorKey } from '@/e2ee/encryptionSendError'
@@ -278,9 +279,10 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
           return sendMessage(threadPeer, body, { threadId, threadProtection: protection })
         },
       } : undefined}
-      renderXmppList={(messages, listId) => (
+      renderXmppList={(messages, listId, landOn) => (
         <ChatMessageList
           threadListId={listId}
+          threadLanding={landOn}
           messages={messages.filter(message => message.type === 'chat')}
           conversationId={activeConversation.id}
           conversationType={activeConversation.type}
@@ -435,6 +437,7 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
 export const ChatMessageList = memo(function ChatMessageList({
   messages,
   threadListId,
+  threadLanding,
   messageIngressVersion,
   interiorPlacementVersion = 0,
   contactsByJid,
@@ -488,6 +491,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   messages: Message[]
   /** Loaded-only thread preview; never connects to the active conversation controller. */
   threadListId?: string
+  threadLanding?: StaticContextLanding
   messageIngressVersion?: number
   interiorPlacementVersion?: number
   contactsByJid: Map<string, ContactIdentity>
@@ -621,7 +625,7 @@ export const ChatMessageList = memo(function ChatMessageList({
       key={threadListId}
       conversationId={threadListId}
       timeline={{ messages }}
-      staticRows={{ preserveOrder: true, localRegionLabel: t('chat.xmppThread.messages') }}
+      staticRows={{ preserveOrder: true, localRegionLabel: t('chat.xmppThread.messages'), landOn: threadLanding }}
       renderMessage={renderMessage}
       emptyState={<p className="text-sm text-fluux-muted">{t('chat.xmppThread.empty')}</p>}
     />

@@ -447,9 +447,9 @@ export const MessageBubble = memo(function MessageBubble({
     (roomHead && threadRoom?.tokens.has(roomHead.threadId) ? roomHead : undefined) ??
     (uniqueDmHead && dmKey && direct?.tokens.has(dmKey) ? uniqueDmHead : undefined))
   const startableHead = roomHead ?? (uniqueDmHead?.protection === direct?.sendProtection ? uniqueDmHead : undefined)
-  const startThread = threadContext && startableHead && !threadSelection && !readOnlyActions
-    ? (opener?: HTMLButtonElement) => threadContext.open(startableHead, opener ?? null) : undefined
   const rowId = messageRowId(message)
+  const startThread = threadContext && startableHead && !threadSelection && !readOnlyActions
+    ? (opener?: HTMLButtonElement) => threadContext.open(startableHead, opener ?? null, rowId) : undefined
   // Stable between renders so the memoized body does not re-render; the late fields
   // (archive/origin/occupant ids) only change when backfill supplies them.
   const { id: msgId, type: msgType, from: msgFrom, originId, stanzaId, timestamp } = message
@@ -1032,7 +1032,7 @@ export const MessageBubble = memo(function MessageBubble({
           )}
         </CollapsibleContent>
 
-        {threadSelection && <XmppThreadIndicator selection={threadSelection} keyboardSelected={Boolean(isSelected && hasKeyboardSelection)} />}
+        {threadSelection && <XmppThreadIndicator selection={threadSelection} keyboardSelected={Boolean(isSelected && hasKeyboardSelection)} rowId={rowId} />}
 
         {/* Reactions display — filter out poll-vote emojis so votes don't double-show as reaction pills */}
         <MessageReactions
