@@ -30,6 +30,7 @@ import { useMentionReferences } from './composer/useMentionReferences'
 import { composerAutocompleteAriaProps } from './composer/autocompleteAria'
 import { usesMobileEnterKey } from './composer/mobileEnter'
 import { createRoomThreadDrafts, type RoomThreadDrafts } from './conversation/roomThreadDrafts'
+import { resolveRoomThreadReply, type RoomThreadReplyTarget, type RoomThreadSelection } from './conversation/xmppThread'
 import { ConversationThread } from './conversation/ConversationThread'
 import { ResizableRightPanel } from './conversation/ResizableRightPanel'
 import { useConversationThread } from '@/hooks/useConversationThread'
@@ -87,6 +88,18 @@ function getHatColors(hat: { uri: string; hue?: number }) {
 function threadDraftAccount(): string | null {
   const jid = connectionStore.getState().jid
   return getStorageScopeJid() ?? (jid ? getBareJid(jid) : null)
+}
+
+function readRoomThreadReply(account: string, selection: RoomThreadSelection, target: RoomThreadReplyTarget): RoomMessage | undefined {
+  if (threadDraftAccount() !== account) return undefined
+  const state = roomStore.getState()
+  const room = state.activeRoom()
+  if (!room || room.jid !== selection.conversationId) return undefined
+  const message = resolveRoomThreadReply(state.activeMessages(), selection, target, room.isPrivate === true)
+  if (!message) return undefined
+  const ignored = ignoreStore.getState().ignoredUsers[room.jid] ?? EMPTY_IGNORED_ARRAY
+  return isMessageFromIgnoredUser(ignored, message, room.nickToJidCache) ||
+    isReplyToIgnoredUser(ignored, message.replyTo, room.nickToJidCache) ? undefined : message
 }
 
 const noPeerMarkerSubscription = () => () => {}
@@ -411,9 +424,24 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
           account,
           drafts: roomThreadDrafts ?? localThreadDrafts,
           sendBlockReason: threadSendBlockReason,
-          send: account && threadSendBlockReason === null ? (body, threadId) => {
-            if (threadDraftAccount() !== account) return Promise.reject(new Error('Account changed'))
-            return sendMessage(activeRoom.jid, body, { threadId })
+          resolveReply: account ? (selection, target) => readRoomThreadReply(account, selection, target) : undefined,
+          send: account && threadSendBlockReason === null ? async (body, selection, target) => {
+            const { conversationId, threadId } = selection
+            if (threadDraftAccount() !== account || conversationId !== activeRoom.jid ||
+                roomStore.getState().activeRoom()?.jid !== conversationId) throw new Error('Room thread changed')
+            if (!target) return sendMessage(conversationId, body, { threadId })
+            const message = readRoomThreadReply(account, selection, target)
+            if (!message) throw new Error('Thread reply target unavailable')
+            const { id, from, nick, body: quotedBody } = message
+            return sendMessage(conversationId, body, {
+              threadId,
+              replyTo: { id, stanzaId: target.stanzaId, to: from, fallback: { author: nick, body: quotedBody } },
+              validateRoomThreadQuoteBeforeWrite: () => {
+                if (connectionStore.getState().status !== 'online') return false
+                const current = readRoomThreadReply(account, selection, target)
+                return current?.id === id && current.from === from && current.nick === nick && current.body === quotedBody
+              },
+            })
           } : undefined,
         }}
         covered={covered}

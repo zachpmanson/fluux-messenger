@@ -1157,6 +1157,8 @@ export function MessageComposer({
           <button
             type="button"
             onClick={onCancelReply}
+            disabled={!onCancelReply}
+            aria-label={t('common.cancel')}
             className="text-fluux-muted hover:text-fluux-text transition-colors flex-shrink-0"
           >
             <X className="size-4" />

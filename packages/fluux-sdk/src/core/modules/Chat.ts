@@ -227,7 +227,7 @@ export class Chat extends BaseModule {
     }
   }
 
-  private sendRoomThread(stanza: Element, roomJid: string, threadId: string, id: string): Promise<string> {
+  private sendRoomThread(stanza: Element, roomJid: string, threadId: string, id: string, validateQuote?: () => boolean): Promise<string> {
     const scope = captureStorageScope()
     const jid = this.deps.getCurrentJid()
     const generation = this.threadTransportGeneration
@@ -250,7 +250,8 @@ export class Chat extends BaseModule {
         const room = this.deps.stores?.room.getRoom(roomJid)
         const self = this.deps.getRoomThreadOccupant?.(roomJid)
         if (settled || generation !== this.threadTransportGeneration || !scope.isCurrent() || !jid ||
-            this.deps.getCurrentJid() !== jid || !canSendRoomThread(room, this.deps.getE2EEManager?.(), self?.role) || !self) {
+            this.deps.getCurrentJid() !== jid || !canSendRoomThread(room, this.deps.getE2EEManager?.(), self?.role) || !self ||
+            (validateQuote && validateQuote() !== true)) {
           throw new Error(ROOM_THREAD_UNAVAILABLE)
         }
         startedWrite = true
@@ -1221,7 +1222,9 @@ export class Chat extends BaseModule {
     }
 
     const message = xml('message', { to: recipient, type, id }, ...children)
-    if (type === 'groupchat' && threadId !== undefined) return this.sendRoomThread(message, recipient, threadId, id)
+    if (type === 'groupchat' && threadId !== undefined) {
+      return this.sendRoomThread(message, recipient, threadId, id, replyTo ? options?.validateRoomThreadQuoteBeforeWrite : undefined)
+    }
     if (directGuard) {
       this.assertDirectThreadProtection(recipient, threadProtection, outgoingSecurityContext)
       await this.writeDirectThread(message, directGuard.assertWritable)

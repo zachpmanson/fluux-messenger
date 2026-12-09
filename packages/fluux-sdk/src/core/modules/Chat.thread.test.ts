@@ -260,6 +260,81 @@ describe('groupchat threads', () => {
     h.muc.cleanup()
   })
 
+  it('sends a quote with the exact thread token and room-assigned reply ID, awaiting the matching self-echo', async () => {
+    const h = harness()
+    const accepted = vi.fn()
+    const to = `${roomJid}/Bob`
+    const validateRoomThreadQuoteBeforeWrite = vi.fn(() => true)
+    const pending = h.chat.sendMessage(roomJid, 'New text', {
+      threadId: token, replyTo: { id: 'sender-id', stanzaId: 'Room & Reply ID', to, fallback: { author: 'Bob', body: 'Quoted 🙂 text' } },
+      validateRoomThreadQuoteBeforeWrite,
+    }).then(accepted)
+    await Promise.resolve()
+    expect(validateRoomThreadQuoteBeforeWrite).toHaveBeenCalledTimes(1)
+    const sent = h.send.mock.calls[0][0]
+    const stanza = parse(sent.toString())
+    expect(stanza.attrs).toMatchObject({ to: roomJid, type: 'groupchat' })
+    expect(stanza.getChildText('thread')).toBe(token)
+    expect(stanza.getChild('reply', NS_REPLY)?.attrs).toEqual({ xmlns: NS_REPLY, id: 'Room & Reply ID', to })
+    expect(stanza.getChild('fallback', NS_FALLBACK)?.attrs.for).toBe(NS_REPLY)
+    expect(stanza.getChildText('body')).toBe('> Bob wrote:\n> Quoted 🙂 text\nNew text')
+    expect(accepted).not.toHaveBeenCalled()
+    const echo = (threadId: string, room = roomJid) => xml('message', { from: `${room}/Alice`, type: 'groupchat', id: sent.attrs.id },
+      ...sent.children.filter(child => typeof child !== 'string' && child.name !== 'thread'), xml('thread', {}, threadId))
+    h.chat.handle(echo(token.trim()))
+    h.chat.handle(echo(token, 'other@conference.example.org'))
+    await Promise.resolve()
+    expect(accepted).not.toHaveBeenCalled()
+    h.chat.handle(echo(token))
+    await pending
+    expect(accepted).toHaveBeenCalledExactlyOnceWith(sent.attrs.id)
+    expect(h.emit).toHaveBeenCalledWith('room:message', expect.objectContaining({ roomJid, message: expect.objectContaining({
+      threadId: token, body: 'New text', replyTo: expect.objectContaining({ id: 'Room & Reply ID', to }),
+    }) }))
+  })
+
+  it('does not write or wait for echo when the quote validator fails after delayed preflight', async () => {
+    const h = harness()
+    const wire = vi.fn()
+    let release!: () => void
+    const preflight = new Promise<void>(resolve => { release = resolve })
+    h.send.mockImplementation(async (stanza, beforeWrite) => {
+      await preflight
+      beforeWrite?.()
+      wire(stanza)
+    })
+    let quoteStillLoaded = true
+    const validateRoomThreadQuoteBeforeWrite = vi.fn(() => quoteStillLoaded)
+    const pending = h.chat.sendMessage(roomJid, 'Keep the draft', {
+      threadId: token,
+      replyTo: { id: 'source-id', stanzaId: 'source-room-id', to: `${roomJid}/Bob`, fallback: { author: 'Bob', body: 'Hello' } },
+      validateRoomThreadQuoteBeforeWrite,
+    })
+    expect(h.send).toHaveBeenCalledTimes(1)
+    expect(validateRoomThreadQuoteBeforeWrite).not.toHaveBeenCalled()
+    quoteStillLoaded = false
+    release()
+    await expect(pending).rejects.toThrow('joined MUC')
+    expect(validateRoomThreadQuoteBeforeWrite).toHaveBeenCalledTimes(1)
+    expect(wire).not.toHaveBeenCalled()
+    h.muc.cleanup()
+  })
+
+  it('does not write a quoted thread reply if the current role is lost during transport preflight', async () => {
+    const h = harness()
+    const wire = vi.fn()
+    h.send.mockImplementation(async (stanza, beforeWrite) => {
+      await Promise.resolve()
+      h.room.selfOccupant = undefined
+      beforeWrite?.()
+      wire(stanza)
+    })
+    await expect(h.chat.sendMessage(roomJid, 'Do not write', {
+      threadId: token, replyTo: { id: 'sender-id', stanzaId: 'room-id', to: `${roomJid}/Bob` },
+    })).rejects.toThrow('joined MUC')
+    expect(wire).not.toHaveBeenCalled()
+  })
+
   it('leaves ordinary room reply and its fallback unchanged', async () => {
     const h = harness()
     await h.chat.sendMessage(roomJid, 'Ordinary reply', {
@@ -319,6 +394,15 @@ describe('direct chat threads', () => {
     await expect(h.chat.sendMessage(roomJid, 'New text', options)).rejects.toThrow('only be supplied for a direct thread')
     await expect(h.chat.resendMessage(peer, 'New text', 'old-id', undefined, undefined, undefined, undefined, token)).rejects.toThrow('explicit protection mode')
     expect(h.send).not.toHaveBeenCalled()
+  })
+
+  it.each(['cleartext', 'encrypted'] as const)('rejects a quote in a %s DM thread before writing', async threadProtection => {
+    const h = harness()
+    await expect(h.chat.sendMessage(peer, 'New text', {
+      threadId: token, threadProtection, replyTo: { id: 'source-id', to: peer, fallback: { author: 'Bob', body: 'Quoted text', fromEncrypted: true } },
+    })).rejects.toThrow('must contain only new text')
+    expect(h.send).not.toHaveBeenCalled()
+    expect(h.emit).not.toHaveBeenCalledWith('chat:message', expect.anything())
   })
 
   it('writes the exact new text and token, optimistic on local write without any echo', async () => {

@@ -1,10 +1,13 @@
-import { directThreadHeadId, getRoomModerationId, type Message, type RoomMessage } from '@fluux/sdk'
+import { directThreadHeadId, getResource, getRoomModerationId, type Message, type RoomMessage } from '@fluux/sdk'
+import { isSpamModerated } from '@/utils/spamModeration'
 
 export type ThreadMessage = Message | RoomMessage
 export type ThreadProtection = 'cleartext' | 'encrypted'
 export type ThreadSelection = { conversationId: string; threadId: string } & (
   { type: 'chat'; protection: ThreadProtection } | { type: 'groupchat' }
 )
+export type RoomThreadSelection = Extract<ThreadSelection, { type: 'groupchat' }>
+export type RoomThreadReplyTarget = { stanzaId: string; from: string }
 
 function directProtection(message: Message): ThreadProtection | undefined {
   if (message.threadMetadataDiscarded || message.threadIsProtected === false || message.unsupportedEncryption ||
@@ -61,6 +64,28 @@ export function roomThreadHeadId(message: ThreadMessage, roomJid: string, suppre
   // the original stanza was groupchat. In private rooms, don't infer those heads.
   if (suppressDelayedHeads && message.isDelayed) return undefined
   return getRoomModerationId(message)
+}
+
+/** Only quote readable room text with a room-assigned wire ID, never a client-ID alias. */
+export function roomThreadReplyTarget(message: ThreadMessage, selection: RoomThreadSelection, suppressDelayedHeads: boolean): RoomThreadReplyTarget | undefined {
+  if (message.type !== 'groupchat' || message.roomJid !== selection.conversationId || !isGroupchatThreadRow(message) ||
+      message.systemEvent || message.deliveryError || isSpamModerated(message) || !message.body.trim() ||
+      message.securityContext || message.encryptedPayload || message.unsupportedEncryption ||
+      (message.contentAvailability && message.contentAvailability.state !== 'ready') || !getResource(message.from)) return undefined
+  const stanzaId = getRoomModerationId(message)
+  if (!stanzaId || (message.threadId ?? roomThreadHeadId(message, selection.conversationId, suppressDelayedHeads)) !== selection.threadId) return undefined
+  return { stanzaId, from: message.from }
+}
+
+export function resolveRoomThreadReply(messages: readonly RoomMessage[], selection: RoomThreadSelection, target: RoomThreadReplyTarget, suppressDelayedHeads: boolean): RoomMessage | undefined {
+  let match: RoomMessage | undefined
+  for (const message of messages) {
+    if (message.roomJid !== selection.conversationId || getRoomModerationId(message) !== target.stanzaId) continue
+    // Reject ambiguity even if one of the colliding rows isn't displayed in the thread.
+    if (match) return undefined
+    match = message
+  }
+  return match?.from === target.from && roomThreadReplyTarget(match, selection, suppressDelayedHeads) ? match : undefined
 }
 
 /** Index the visible timeline, never mutating a head or reaching outside the loaded room. */

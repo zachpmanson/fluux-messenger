@@ -13,7 +13,7 @@ import { JumpToDateDialog } from './JumpToDateDialog'
 import { focusConversationActions, isDatePillVisible, observeDatePillsCoveredByFind } from './datePillFocus'
 import { threadDraftKey, type RoomThreadDrafts } from './roomThreadDrafts'
 import { OpenXmppThreadContext, XmppThreadPanel } from './XmppThreadPanel'
-import { directThreadKey, indexDirectThreads, indexRoomThreads, loadedThreadMessages, type ThreadProtection, type ThreadSelection } from './xmppThread'
+import { directThreadKey, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadReplyTarget, type RoomThreadReplyTarget, type RoomThreadSelection, type ThreadProtection, type ThreadSelection } from './xmppThread'
 import { ThreadUnderlayCoveredContext } from './threadUnderlayContext'
 import { ResizableRightPanel } from './ResizableRightPanel'
 
@@ -53,7 +53,8 @@ interface ConversationThreadProps {
   xmppRoom?: {
     jid: string; suppressDelayedHeads: boolean; account: string | null; drafts: RoomThreadDrafts
     sendBlockReason: RoomThreadSendBlockReason | 'offline' | null
-    send?: (body: string, threadId: string) => Promise<string>
+    send?: (body: string, selection: RoomThreadSelection, target?: RoomThreadReplyTarget) => Promise<string>
+    resolveReply?: (selection: RoomThreadSelection, target: RoomThreadReplyTarget) => RoomMessage | undefined
   }
   xmppDirect?: { jid: string; account: string | null; drafts: RoomThreadDrafts; sendProtection?: ThreadProtection; send: (body: string, threadId: string, protection: ThreadProtection) => Promise<string> }
   composer: ReactNode
@@ -156,8 +157,12 @@ export function ConversationThread({
         draftKey: threadDraftKey(account, selection),
         drafts: draftScope.drafts,
         roomSendBlockReason: roomSendBlockReason ?? undefined,
-        send: sendRoom ? body => sendRoom(body, selection.threadId)
+        send: sendRoom && isRoomThread ? (body, target) => sendRoom(body, selection, target)
           : sendDirect && directSelection ? body => sendDirect(body, directSelection.threadId, directSelection.protection) : undefined,
+        roomReply: isRoomThread && xmppRoom?.resolveReply ? {
+          targetFor: message => roomThreadReplyTarget(message, selection, suppressDelayedHeads),
+          resolve: target => xmppRoom.resolveReply?.(selection, target),
+        } : undefined,
       } : undefined}>
       <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId)}</MediaAutoloadProvider>
     </XmppThreadPanel>

@@ -54,7 +54,7 @@ import { downloadAttachment } from '@/utils/download'
 import { roomMessageLinkFor } from '@/utils/roomMessageLink'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useSavedMessageAction } from './useSavedMessageAction'
-import { OpenXmppThreadContext, XmppThreadIndicator } from './XmppThreadPanel'
+import { OpenXmppThreadContext, RoomThreadReplyAction, XmppThreadIndicator } from './XmppThreadPanel'
 import { directThreadHead, directThreadKey, explicitThreadSelection, roomThreadHeadId, type ThreadMessage, type ThreadSelection } from './xmppThread'
 
 type ReplyQuoteCardStyle = CSSProperties & {
@@ -909,6 +909,7 @@ export const MessageBubble = memo(function MessageBubble({
                   {formatLocalizedDate(message.timestamp, i18n.language)} {messageTime}
                 </time>
               ) : <span className="text-xs text-fluux-muted">{messageTime}</span>}
+              {threadPreview && <RoomThreadReplyAction message={message as ThreadMessage} />}
               {message.isOutgoing && message.receiptState === 'delivered' && (
                 <Tooltip content={t('chat.readReceiptDelivered')} position="top" triggerMode="hover">
                   <span
