@@ -14,6 +14,13 @@ describe('arrivalTargetRowId', () => {
     expect(arrivalTargetRowId(messages, undefined, { id: 'b' })).toBe(messageRowId(message('c')))
   })
 
+  it('uses the unprojected boundary but skips folded destinations after it', () => {
+    const [before, boundary, outgoing, arrived] = messages
+    const folded = message('previously-read-reply')
+    const all = [before, boundary, folded, outgoing, arrived]
+    expect(arrivalTargetRowId(all, undefined, { id: boundary.id }, [before, outgoing, arrived])).toBe(arrived.id)
+  })
+
   it('has no target while nothing arrived after the pointer, or without a pointer', () => {
     expect(arrivalTargetRowId(messages, undefined, { id: 'c' })).toBeUndefined()
     expect(arrivalTargetRowId(messages, undefined, null)).toBeUndefined()

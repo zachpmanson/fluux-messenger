@@ -124,6 +124,28 @@ describe('collapsed room projection identities', () => {
     expect(result.savedAnchor(messageRowId(hidden)!)).toBe(messageRowId(nonThread))
   })
 
+  it('retains exact divider, hidden-jump and saved-anchor identity across a display-only clone', () => {
+    const head = roomRow()
+    const reply = roomRow({ id: 'reply', occupantId: 'alice', stanzaId: 'alice-reply', threadId: head.stanzaId })
+    const clone = { ...reply, reactions: undefined }
+    const canonicalRows = [head, reply]
+    const displayed = [head, clone]
+    const options = { ...alreadyRead, canonicalRows }
+    expect(collapseThreadReplies(displayed, scope, { ...options, firstNewRow: messageRowRef(reply) }).messages).toBe(displayed)
+    const projection = collapseThreadReplies(displayed, scope, options)
+    expect(projection.messages).toEqual([head])
+    expect(projection.hiddenTarget(messageRowRef(reply))?.rowId).toBe(messageRowId(reply))
+    expect(projection.savedAnchor(messageRowId(reply)!)).toBe(messageRowId(head))
+  })
+
+  it('keeps a bounded gap on its original host when its earlier reply is folded', () => {
+    const head = roomRow({ timestamp: new Date(50) })
+    const reply = roomRow({ id: 'reply', stanzaId: 'reply-stanza', threadId: head.stanzaId, timestamp: new Date(10) })
+    const projection = collapseThreadReplies([reply, head], scope, { ...alreadyRead, gaps: [{ start: 10, end: 30 }] })
+    expect(projection.messages).toEqual([head])
+    expect([...projection.gapHosts]).toEqual([[head, 10]])
+  })
+
   it('prefers the qualified occupant across archive backfill, but does not guess among ties', () => {
     const head = roomRow()
     const reply = roomRow({ id: 'reply', occupantId: 'alice', stanzaId: undefined, threadId: head.stanzaId })

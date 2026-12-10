@@ -162,12 +162,13 @@ export function MessageList<T extends BaseMessage>({
   const formatTypingUser = typing?.format
   const staticMode = !!staticRows
   const threadProjection = useContext(CollapsedThreadTimelineContext)
-  const collapsed = staticMode ? null : threadProjection
-  const redirectMessageTarget = useMemo<ExplicitTargetRedirect | undefined>(() => collapsed ? rowId => {
-    const target = collapsed.projection.hiddenTarget(messageRowRefFromRowId(rowId), true)
+  const targetContext = staticMode ? null : threadProjection
+  const collapsed = targetContext?.projection
+  const redirectMessageTarget = useMemo<ExplicitTargetRedirect | undefined>(() => collapsed && targetContext ? rowId => {
+    const target = collapsed.hiddenTarget(messageRowRefFromRowId(rowId), true)
     if (!target) return undefined
-    return collapsed.openTarget(target.selection, target.rowId) ? 'redirected' : 'waiting'
-  } : undefined, [collapsed])
+    return targetContext.openTarget(target.selection, target.rowId) ? 'redirected' : 'waiting'
+  } : undefined, [collapsed, targetContext])
   const getStaticMessageId = staticRows?.getId
   const preserveOrder = staticRows?.preserveOrder
   const localRegionLabel = staticRows?.localRegionLabel
@@ -245,15 +246,16 @@ export function MessageList<T extends BaseMessage>({
   // divider would silently vanish. `findMessageRowIndex` treats an absent
   // occupant-id as no evidence, so the two still meet. Off-slice, the ref's own
   // handle is the best name available and the off-window divider path uses it.
-  const canonicalRows: readonly BaseMessage[] = collapsed?.projection.canonicalRows ?? deduplicatedMessages
+  const canonicalRows: readonly BaseMessage[] = collapsed?.canonicalRows ?? deduplicatedMessages
   const canonicalTail = canonicalRows.at(-1)
   const canonicalDivider = useMemo(() => {
     if (!firstNewMessageRow) return undefined
     return canonicalRows[findMessageRowIndex(canonicalRows, firstNewMessageRow)]
   }, [canonicalRows, firstNewMessageRow])
   const canonicalDividerId = firstNewMessageRow && messageRowId(canonicalDivider ?? firstNewMessageRow)
-  const firstNewRowId = collapsed && canonicalDivider && !deduplicatedMessages.some(row => Object.is(row, canonicalDivider))
-    ? undefined : canonicalDividerId
+  const dividerOccurrence = canonicalDivider && messageRowKey(canonicalDivider)
+  const firstNewRowId = collapsed && canonicalDivider &&
+    !deduplicatedMessages.some(row => messageRowKey(row) === dividerOccurrence) ? undefined : canonicalDividerId
   // Same currency on both sides: `lastMessageId` is a row handle, so the pointer has
   // to be one too or the live-edge comparison in `entryArbitration` never matches for
   // a room whose messages carry an XEP-0421 occupant-id.
@@ -551,8 +553,9 @@ export function MessageList<T extends BaseMessage>({
 
   // Each gap marker sits on the first message past that gap's start.
   const gapMarkers = useMemo(
-    () => gapMarkerPositions(groupedMessages, onCatchUpHistory ? gaps : undefined),
-    [groupedMessages, gaps, onCatchUpHistory],
+    () => onCatchUpHistory && collapsed ? collapsed.gapHosts as ReadonlyMap<BaseMessage, number>
+      : gapMarkerPositions(groupedMessages, onCatchUpHistory ? gaps : undefined),
+    [groupedMessages, gaps, onCatchUpHistory, collapsed],
   )
 
   const readEvidenceSuspended = useContext(ThreadUnderlayCoveredContext)
@@ -594,7 +597,8 @@ export function MessageList<T extends BaseMessage>({
     canonicalTimeline: collapsed ? {
       dividerId: canonicalDividerId,
       tailId: canonicalTail && messageRowId(canonicalTail),
-      arrival: collapsed.projection.arrival,
+      arrival: collapsed.arrival,
+      hiddenRowsKey: collapsed.hiddenRowsKey,
     } : undefined,
     readPointerId,
     clearFirstNewMessageId,
@@ -603,8 +607,8 @@ export function MessageList<T extends BaseMessage>({
     onLiveEdgeMeasured,
     readEvidenceSuspended: liveEdgeEvidenceSuspended,
     redirectMessageTarget,
-    scopedStoreTarget: collapsed?.storeTarget,
-    projectSavedAnchor: collapsed?.projection.savedAnchor,
+    scopedStoreTarget: targetContext?.storeTarget,
+    projectSavedAnchor: collapsed?.savedAnchor,
     onScrollToTop,
     onLoadAround,
     isLoadingOlder,
@@ -702,7 +706,8 @@ export function MessageList<T extends BaseMessage>({
 
   useArrivalJump({
     conversationId,
-    messages: deduplicatedMessages,
+    messages: collapsed?.eligibleRows ?? deduplicatedMessages,
+    renderedRows: collapsed ? deduplicatedMessages : undefined,
     firstNewRowId,
     readPointerRow,
     isCatchingUp: isCatchingUp ?? false,
@@ -741,10 +746,41 @@ export function MessageList<T extends BaseMessage>({
 
   const onVisibleRows = useFocusedVisibleRows(scrollContainerRef, messages, onFocusedVisibleRows, !staticMode && !isLoading && !readEvidenceSuspended, conversationId)
 
+  const tailId = collapsed && canonicalTail ? messageRowId(canonicalTail) : undefined
+  const witnessedTail = useRef<{ conversationId: string; rowId: string } | undefined>(undefined)
+  const witnessTailAtEdge = useCallback(() => {
+    const scroller = scrollContainerRef.current
+    if (!tailId || !onMessageSeen || !scroller?.isConnected || scroller.clientHeight <= 0 ||
+        isLoading || readEvidenceSuspended || windowAtLiveEdge === false ||
+        scroller.ownerDocument.visibilityState !== 'visible' || !scroller.ownerDocument.hasFocus() ||
+        !deriveAtLiveEdge(readScrollGeometry(scroller), 1) || lastVisibleRowId(scroller) !== tailId) {
+      witnessedTail.current = undefined
+      return false
+    }
+    const previous = witnessedTail.current
+    if (previous?.conversationId !== conversationId || previous.rowId !== tailId) {
+      witnessedTail.current = { conversationId, rowId: tailId }
+      onMessageSeen(tailId, true)
+    }
+    return true
+  }, [tailId, onMessageSeen, conversationId, isLoading, readEvidenceSuspended, windowAtLiveEdge])
+
+  useLayoutEffect(() => {
+    witnessedTail.current = undefined
+    const scroller = scrollContainerRef.current
+    if (!tailId || !scroller || readEvidenceSuspended || isLoading) return
+    // The observer deduplicates row ids. Recheck on scroll so a tall last row
+    // seen first above the edge gets an independent witness when it reaches it.
+    scroller.addEventListener('scroll', witnessTailAtEdge, { passive: true })
+    return () => scroller.removeEventListener('scroll', witnessTailAtEdge)
+  }, [tailId, readEvidenceSuspended, isLoading, witnessTailAtEdge])
+
   useViewportObserver({
     scrollContainerRef,
     conversationId,
-    onMessageSeen,
+    onMessageSeen: collapsed && onMessageSeen ? rowId => {
+      if (rowId !== tailId || !witnessTailAtEdge()) onMessageSeen(rowId)
+    } : onMessageSeen,
     onVisibleRows: !staticMode && onFocusedVisibleRows ? onVisibleRows : undefined,
     enabled: !staticMode && !isLoading && messages.length > 0,
     suspended: readEvidenceSuspended,

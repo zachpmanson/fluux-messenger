@@ -1300,7 +1300,7 @@ export interface RoomState {
    *  `messages` window, so the recompute would see an empty array and SILENTLY clear the divider —
    *  callers must only invoke this for the active room. */
   resyncDividerToReadPointer: (roomJid: string) => void
-  advanceReadPointer: (roomJid: string, row: MessageRowRef) => void
+  advanceReadPointer: (roomJid: string, row: MessageRowRef, measuredTail?: boolean) => void
   /**
    * XEP-0490: apply a remote device's last-displayed marker. Advances
    * the read pointer forward-only. Pending and ordering semantics are owned by
@@ -3153,8 +3153,8 @@ export const roomStore = createStore<RoomState>()(
     roomReadTracker.resyncDivider(roomJid)
   },
 
-  advanceReadPointer: (roomJid, row) => {
-    roomReadTracker.advance(roomJid, row)
+  advanceReadPointer: (roomJid, row, measuredTail) => {
+    roomReadTracker.advance(roomJid, row, measuredTail)
   },
 
   /**

@@ -6,7 +6,7 @@ export const ThreadUnderlayCoveredContext = createContext(false)
 
 /** Only the main timeline consumes this; the thread pane remains an ordinary static list. */
 export const CollapsedThreadTimelineContext = createContext<{
-  projection: CollapsedThreadTimeline
+  projection?: CollapsedThreadTimeline
   openTarget: (selection: ThreadSelection, rowId: string) => boolean
   storeTarget: {
     current: () => string | null

@@ -517,9 +517,9 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(around).toHaveBeenCalledTimes(1)
     })
 
-    it('does not consume a newer live store request during takeover before its render', async () => {
+    it.each([false, true])('does not consume a newer live target during takeover (collapse initially %s)', async (initiallyEnabled) => {
       h.realTimeline = true
-      useSettingsStore.setState({ collapseThreads: true })
+      useSettingsStore.setState({ collapseThreads: initiallyEnabled })
       const { head, hidden, ref } = collapseFixture()
       kind.activate(firstId, [head])
       const active = (kind.name === 'chat' ? h.chat : h.room)!
@@ -532,6 +532,8 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       kind.mount()
       await waitFor(() => expect(around).toHaveBeenCalledTimes(1))
       const signal = around.mock.calls[0][1]!
+      expect(signal.aborted).toBe(false)
+      if (!initiallyEnabled) act(() => useSettingsStore.getState().setCollapseThreads(true))
       expect(signal.aborted).toBe(false)
       liveTarget = 'a-new-request' // store replacement, deliberately no React commit
       const scroller = mainList().querySelector('[data-message-list]')!
@@ -586,7 +588,32 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       view.unmount()
     })
 
-    it('keeps an unread reply before a later visible row and preserves its divider after read', () => {
+    it('witnesses the same visible tail at the measured edge without publishing speculative evidence', () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden: tail } = collapseFixture()
+      kind.activate(firstId, [head, tail])
+      kind.mount()
+      const scroll = scrollerAt(1320)
+      const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+      try {
+        vi.spyOn(scroll, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 200))
+        vi.spyOn(rowOf(tail), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 30, 400, 180))
+        listProps().readMarkers?.onSeen?.(messageRowId(tail)!)
+        fireEvent.scroll(scroll)
+        expect(sdk.advanceReadPointer).toHaveBeenCalledWith(firstId, messageRowRef(tail))
+        expect(sdk.advanceReadPointer).not.toHaveBeenCalledWith(firstId, messageRowRef(tail), true)
+        scroll.scrollTop = 1400
+        fireEvent.scroll(scroll)
+        fireEvent.scroll(scroll)
+        expect(sdk.advanceReadPointer.mock.calls.filter(call => call[2] === true)).toEqual([[firstId, messageRowRef(tail), true]])
+        expect(h.reportViewport.mock.calls.every(call => call[2] !== 'at-edge')).toBe(true)
+      } finally {
+        focus.mockRestore()
+      }
+    })
+
+    it('keeps newly read replies visible until leaving the current visit even if the divider clears', () => {
       h.realTimeline = true
       useSettingsStore.setState({ collapseThreads: true })
       const { head, hidden: reply, ref } = collapseFixture()
@@ -608,6 +635,9 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       active.firstNewMessageRow = undefined
       rerender(view)
       expect(scroller.scrollTop).toBe(300)
+      expect(listProps().timeline.messages).toEqual([head, reply, later])
+      view.unmount()
+      kind.mount()
       expect(listProps().timeline.messages).toEqual([head, later])
       expect(rowOf(reply)).toBeUndefined()
     })

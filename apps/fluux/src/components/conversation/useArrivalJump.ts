@@ -15,12 +15,16 @@ export function arrivalTargetRowId(
   messages: readonly Row[],
   firstNewRowId: string | undefined,
   readPointerRow: MessageRowRef | null | undefined,
+  renderedRows?: readonly Row[],
 ): string | undefined {
   if (firstNewRowId) return firstNewRowId
   if (!readPointerRow) return undefined
   const pointerIndex = findMessageRowIndex(messages as Parameters<typeof findMessageRowIndex>[0], readPointerRow)
   if (pointerIndex === -1) return undefined
-  const next = messages.slice(pointerIndex + 1).find((message) => !message.isOutgoing)
+  // The read boundary can be folded. Resolve it before projection, but land on the
+  // first incoming row that still exists in the live list, not an older folded reply.
+  const rendered = renderedRows && new Set(renderedRows)
+  const next = messages.slice(pointerIndex + 1).find((message) => !message.isOutgoing && (!rendered || rendered.has(message)))
   return next ? messageRowId(next) : undefined
 }
 
@@ -31,6 +35,7 @@ export function arrivalTargetRowId(
 export function useArrivalJump({
   conversationId,
   messages,
+  renderedRows,
   firstNewRowId,
   readPointerRow,
   isCatchingUp,
@@ -41,6 +46,7 @@ export function useArrivalJump({
 }: {
   conversationId: string
   messages: readonly Row[]
+  renderedRows?: readonly Row[]
   firstNewRowId: string | undefined
   readPointerRow: MessageRowRef | null | undefined
   isCatchingUp: boolean
@@ -52,8 +58,8 @@ export function useArrivalJump({
   const jump = useArrivalJumpStore((s) => s.jump)
   const pending = enabled && jump?.conversationId === conversationId
   const targetRowId = useMemo(
-    () => (pending ? arrivalTargetRowId(messages, firstNewRowId, readPointerRow) : undefined),
-    [pending, messages, firstNewRowId, readPointerRow],
+    () => (pending ? arrivalTargetRowId(messages, firstNewRowId, readPointerRow, renderedRows) : undefined),
+    [pending, messages, firstNewRowId, readPointerRow, renderedRows],
   )
 
   useEffect(() => {

@@ -36,7 +36,7 @@ export interface ConversationThreadSource<M extends ThreadMessage> {
   windowAtLiveEdge?: boolean
   recenterToLatest?: () => Promise<unknown> | void
   clearFirstNewMessageId: (id: string) => void
-  advanceReadPointer: (id: string, row: MessageRowRef) => void
+  advanceReadPointer: (id: string, row: MessageRowRef, measuredTail?: boolean) => void
   /** Jumps the list to a message. Must keep one identity across renders. */
   setTargetMessageId: (target: string | MessageRowRef) => void
   /** Starts an easter egg animation in a conversation. Must keep one identity across renders. */
@@ -201,12 +201,6 @@ export function useConversationThread<M extends ThreadMessage>(source: Conversat
     if (id) clearFirstNewMessageId(id)
   }, [id, clearFirstNewMessageId])
 
-  // The read pointer follows the viewport. The observer reports a ROW HANDLE; decoding it keeps
-  // the occupant attached across the SDK boundary instead of collapsing to a client id.
-  const handleMessageSeen = useCallback((rowId: string) => {
-    if (id) advanceReadPointer(id, messageRowRefFromRowId(rowId))
-  }, [id, advanceReadPointer])
-
   // The on-arrival read-pointer advance waits for a real viewport-at-live-edge signal. The SDK's
   // activation is the sole caller of beginViewportGeneration: this view only reads the current
   // generation and reports measured geometry. The key has no time-varying data, so it keeps one
@@ -218,6 +212,19 @@ export function useConversationThread<M extends ThreadMessage>(source: Conversat
     [kind, id, accountScope],
   )
   const viewportGeneration = viewportEvidenceKey ? currentViewportGeneration(viewportEvidenceKey) : 0
+
+  // Keep occupant identity across the boundary. The one-shot tail witness is stronger than a
+  // normal row report, so never accept it from a retiring account or list activation.
+  const handleMessageSeen = useCallback((rowId: string, measuredTail?: boolean) => {
+    if (!id || accountScope !== (getStorageScopeJid() ?? '')) return
+    const row = messageRowRefFromRowId(rowId)
+    if (measuredTail && viewportEvidenceKey && viewportGeneration === currentViewportGeneration(viewportEvidenceKey)) {
+      advanceReadPointer(id, row, true)
+    } else {
+      advanceReadPointer(id, row)
+    }
+  }, [id, accountScope, advanceReadPointer, viewportEvidenceKey, viewportGeneration])
+
   // Never read the generation INSIDE this callback: closing over this render's token is what
   // makes a delayed callback from a previous activation carry the old, correctly rejected one.
   const reportLiveEdge = useCallback(

@@ -529,13 +529,14 @@ export function createReadTracker(kind: ReadTrackerKind, ports: ReadTrackerPorts
      * The viewport reports that the user has seen `row`. Advances the read
      * pointer forward to it, and clears the counts when the row is the newest
      * one and both the resident slice and the measured viewport sit at the live
-     * edge of the entity being viewed.
+     * edge of the entity being viewed. `measuredTail` is direct evidence for
+     * this report only, not permission to auto-read the next arrival.
      *
      * Ignored while the window is hidden: the viewport reports what is painted,
      * and the list follows arriving messages whether or not anyone is looking.
      * Painted is not seen (#1076).
      */
-    advance(entityId: string, row: MessageRowRef): void {
+    advance(entityId: string, row: MessageRowRef, measuredTail = false): void {
       if (!connectionStore.getState().windowVisible) return
 
       const before = readPointerForLocalReport(entityId)
@@ -549,7 +550,7 @@ export function createReadTracker(kind: ReadTrackerKind, ports: ReadTrackerPorts
         // no unread mention remains.
         readThrough = view.atLiveEdge
           && view.isActive
-          && currentViewportEvidence(scopeKey(entityId)) === 'at-edge'
+          && (measuredTail || currentViewportEvidence(scopeKey(entityId)) === 'at-edge')
           && view.messages.length > 0
           && findMessageRowIndex(view.messages, row) === view.messages.length - 1
         const unreadCount = readThrough ? 0 : view.unreadCount

@@ -24,6 +24,7 @@ import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import { useConversationEncryptionState, encryptionSendBlock, type ConversationEncryptionState } from '@/hooks/useConversationEncryptionState'
 import { createRoomThreadDrafts, type RoomThreadDrafts } from './conversation/roomThreadDrafts'
 import type { ThreadProtection } from './conversation/xmppThread'
+import { useThreadCollapseFrontier } from './conversation/useThreadCollapseFrontier'
 import { HeldKeysBanner } from './HeldKeysBanner'
 import { useContactSecurityRequestStore } from '@/stores/contactSecurityRequestStore'
 import { useConversationFileDropStore } from '@/stores/conversationFileDropStore'
@@ -112,7 +113,8 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
 
   const collapseThreads = useSettingsStore(s => s.collapseThreads)
   const projectionJid = activeConversation?.type === 'chat' ? activeConversation.id : undefined
-  const readFrontier = useChatStore(s => collapseThreads && projectionJid ? s.conversationMeta.get(projectionJid)?.readPointer : undefined)
+  const liveFrontier = useChatStore(s => collapseThreads && projectionJid ? s.conversationMeta.get(projectionJid)?.readPointer : undefined)
+  const readFrontier = useThreadCollapseFrontier(collapseThreads ? projectionJid : undefined, liveFrontier)
   const collapseGaps = activeHistoryState?.gaps
   const collapsedTimeline = useMemo(() => collapseThreads && projectionJid
     ? collapseThreadReplies(activeMessages, { type: 'chat', jid: projectionJid }, {
@@ -543,7 +545,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   targetMessageId?: string | MessageRowRef | null
   clearTargetMessageId?: () => void
   clearFirstNewMessageId?: () => void
-  onMessageSeen?: (messageId: string) => void
+  onMessageSeen?: (messageId: string, measuredTail?: boolean) => void
   isDarkMode?: boolean
   onScrollToTop?: () => void
   onLoadAround?: (anchorRow: MessageRowRef, signal?: AbortSignal) => Promise<unknown> | void

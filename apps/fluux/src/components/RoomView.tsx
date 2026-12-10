@@ -29,6 +29,7 @@ import { RoomComposer, type RoomComposerProps } from './composer/RoomComposer'
 import { usesMobileEnterKey } from './composer/mobileEnter'
 import { createRoomThreadDrafts, type RoomThreadDrafts } from './conversation/roomThreadDrafts'
 import { collapseThreadReplies, resolveRoomThreadReply, type RoomThreadReplyTarget, type RoomThreadSelection } from './conversation/xmppThread'
+import { useThreadCollapseFrontier } from './conversation/useThreadCollapseFrontier'
 import { ConversationThread } from './conversation/ConversationThread'
 import { ResizableRightPanel } from './conversation/ResizableRightPanel'
 import { useConversationThread } from '@/hooks/useConversationThread'
@@ -237,7 +238,8 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   const collapseThreads = useSettingsStore(s => s.collapseThreads)
   const projectionJid = activeRoom?.jid
   const suppressDelayedHeads = activeRoom?.isPrivate === true
-  const readFrontier = useRoomStore(s => collapseThreads && projectionJid ? s.roomMeta.get(projectionJid)?.readPointer : undefined)
+  const liveFrontier = useRoomStore(s => collapseThreads && projectionJid ? s.roomMeta.get(projectionJid)?.readPointer : undefined)
+  const readFrontier = useThreadCollapseFrontier(collapseThreads ? projectionJid : undefined, liveFrontier)
   const collapseGaps = activeHistoryState?.gaps
   const collapsedTimeline = useMemo(() => collapseThreads && projectionJid
     ? collapseThreadReplies(displayMessages, { type: 'groupchat', jid: projectionJid, suppressDelayedHeads }, {
@@ -937,7 +939,7 @@ export const RoomMessageList = memo(function RoomMessageList({
   targetMessageId?: string | MessageRowRef | null
   clearTargetMessageId?: () => void
   clearFirstNewMessageId?: () => void
-  onMessageSeen?: (messageId: string) => void
+  onMessageSeen?: (messageId: string, measuredTail?: boolean) => void
   membershipPhase: ReturnType<typeof selectRoomMembershipPhase>
   isDarkMode?: boolean
   onScrollToTop?: () => void

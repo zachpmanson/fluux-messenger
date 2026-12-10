@@ -118,7 +118,7 @@ export function ConversationThread({
   const storageScope = getStorageScopeJid()
   const hasThreadPane = !!renderXmppList
   const targetContext = useMemo(() => {
-    if (!collapsedTimeline || !hasThreadPane || !id || (id !== directJid && id !== xmppRoomJid)) return null
+    if (!hasThreadPane || !id || (id !== directJid && id !== xmppRoomJid)) return null
     const readScope = () => {
       if (storageScope !== getStorageScopeJid()) return undefined
       if (id === directJid) {

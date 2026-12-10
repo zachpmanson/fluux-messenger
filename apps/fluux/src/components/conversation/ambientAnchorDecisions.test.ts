@@ -252,6 +252,12 @@ describe('decideInsertionMutation', () => {
     ).toEqual({ kind: 'preserve' })
   })
 
+  it('preserves the pre-commit anchor across folding even when the tail changes', () => {
+    const folded = { hiddenRowsKey: '["m-199"]', lastMessageId: 'm-198', messageCount: 199 }
+    expect(call(folded)).toEqual({ kind: 'preserve' })
+    expect(call(folded, { directionalLoadLanding: true })).toEqual({ kind: 'retrack' })
+  })
+
   it('ignores a stale interior placement version that went backwards', () => {
     expect(call({ interiorPlacementVersion: 6 })).toEqual({ kind: 'retrack' })
   })

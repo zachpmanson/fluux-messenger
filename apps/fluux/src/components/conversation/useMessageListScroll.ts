@@ -181,6 +181,7 @@ export interface UseMessageListScrollOptions {
   canonicalTimeline?: {
     dividerId: string | undefined
     tailId: string | undefined
+    hiddenRowsKey?: string
     arrival: { count: number; rowId: string | undefined; outgoing: boolean }
   }
   scopedStoreTarget?: { current: () => string | null; clear: (expected: string) => void }
@@ -1039,6 +1040,7 @@ export function useMessageListScroll({
     firstMessageId,
     lastMessageId,
     interiorPlacementVersion,
+    hiddenRowsKey: canonicalTimeline?.hiddenRowsKey,
     createAnchorPreservationExecutor,
   })
 
@@ -1899,7 +1901,8 @@ export function useMessageListScroll({
       })
 
       // No renderable divider (or a newer explicit destination): don't substitute the edge.
-      const deferEntry = canonicalTimeline && (hasExplicitJump() || hiddenCanonicalDivider)
+      const deferEntry = canonicalTimeline && (hasExplicitJump() ||
+        (hiddenCanonicalDivider && arbitration.branch === 'unread-marker'))
       if (!deferEntry && arbitration.branch === 'saved-position') {
         assumeAwayFromBottom()
         const request = entryExecutionFacts
@@ -2041,10 +2044,14 @@ export function useMessageListScroll({
   //  - never in static/preview mode.
   // The newer live-edge generation supersedes the stale marker execution.
   const settleDivider = (prev: { sameConversation: boolean; previousDivider: string | undefined }, previous: CommitFacts | null) => {
-    // A projection change doesn't create a read transition. Don't follow the edge when the
-    // former divider had no placement or folding is already removing rows in this commit.
-    if (canonicalTimeline && (hasExplicitJump() || !canonicalTailId || readPointerId !== canonicalTailId ||
-        previous?.hiddenCanonicalDivider || (previous && previous.messageCount > messageCount))) return
+    // A folded timeline can keep this visit's now-read rows on screen. A divider clear
+    // alone is not a reason to move the reader away from those rows.
+    if (canonicalTimeline) {
+      const scroller = scrollerRef.current
+      if (!scroller || !deriveAtLiveEdge(readScrollGeometry(scroller), AT_BOTTOM_THRESHOLD) ||
+          hasExplicitJump() || !canonicalTailId || readPointerId !== canonicalTailId ||
+          previous?.hiddenCanonicalDivider || (previous && previous.messageCount > messageCount)) return
+    }
     const decision = decideMdsSettle({
       staticMode,
       sameConversation: prev.sameConversation,

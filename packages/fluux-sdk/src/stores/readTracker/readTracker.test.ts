@@ -271,6 +271,18 @@ describe.each<ReadTrackerKind>(['chat', 'room'])('read tracker (%s)', (kind) => 
       expect(recounts).toEqual([])
     })
 
+    it('accepts a one-shot canonical tail measurement even when speculative edge evidence is away', () => {
+      const { memory, storage } = memoryStorage()
+      const tracker = makeTracker(storage)
+      reportAtEdge(tracker, 'away')
+      tracker.advance(ENTITY, { id: 'm2' }, true)
+      expect(memory.view.unreadCount).toBe(3)
+      tracker.advance(ENTITY, { id: 'm3' }, true)
+      expect(memory.view.unreadCount).toBe(0)
+      expect(memory.view.mentionsCount).toBe(0)
+      expect(recounts).toEqual([`${ENTITY} (active)`])
+    })
+
     it('clears a count left over with the pointer already on the newest row', () => {
       const { memory, storage } = memoryStorage({ readPointer: makeReadPointer(messages[3], kind) })
       const tracker = makeTracker(storage)

@@ -130,6 +130,10 @@ export function indexRoomThreads(messages: readonly ThreadMessage[], roomJid: st
 
 export interface CollapsedThreadTimeline {
   canonicalRows: readonly ThreadMessage[]
+  /** Before folding but after ordinary room visibility policy. */
+  eligibleRows: readonly ThreadMessage[]
+  gapHosts: ReadonlyMap<ThreadMessage, number>
+  hiddenRowsKey: string | undefined
   /** Eligible, unprojected tail — arrival detection must not react to folding. */
   arrival: { count: number; rowId: string | undefined; outgoing: boolean }
   /** A canonical handle and exact pane scope, never an alias to the head. */
@@ -193,15 +197,21 @@ export function collapseThreadReplies<T extends ThreadMessage>(
     if (message.id) clientCounts.set(message.id, (clientCounts.get(message.id) ?? 0) + 1)
   }
   const readAt = readPointer?.order.timestamp
-  const exactRead = exactReadRow(canonicalRows, readPointer)
-  const divider = firstNewRow && canonicalRows[findMessageRowIndex(canonicalRows, firstNewRow)]
+  const displayOccurrence = (canonical: T | undefined) => {
+    const handle = canonical && messageRowId(canonical)
+    const row = handle ? byHandle.get(handle) : undefined
+    // Ordinary room visibility filtering may clone a row to remove reactions.
+    return row && row.from === canonical?.from && row.timestamp.getTime() === canonical.timestamp.getTime() ? row : undefined
+  }
+  const exactRead = displayOccurrence(exactReadRow(canonicalRows, readPointer))
+  const divider = firstNewRow && displayOccurrence(canonicalRows[findMessageRowIndex(canonicalRows, firstNewRow)])
   // Preserve each actionable gap's host even when it is the only row above the gap.
-  const gapHosts = gaps?.length ? gapMarkerPositions([
-    { messages: [...messages].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime()) },
-  ], gaps) : undefined
+  const gapHosts = gapMarkerPositions([
+    { messages: gaps?.length ? [...messages].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime()) : [] },
+  ], gaps)
   const hidden = new Map<ThreadMessage, { selection: ThreadSelection; rowId: string }>()
   const timeline = messages.filter(message => {
-    if (message === divider || gapHosts?.has(message) ||
+    if (message === divider || gapHosts.has(message) ||
         (message !== exactRead && !(readAt !== undefined && message.timestamp.getTime() < readAt))) return true
     const selection = explicitThreadSelection(message)
     // The static pane does not offer poll voting or closing. Keep the interactive poll in the live list.
@@ -220,14 +230,17 @@ export function collapseThreadReplies<T extends ThreadMessage>(
   const tail = messages.at(-1)
   return {
     canonicalRows,
+    eligibleRows: messages,
+    gapHosts,
+    hiddenRowsKey: hidden.size ? JSON.stringify([...hidden.values()].map(entry => entry.rowId)) : undefined,
     arrival: { count: messages.length, rowId: tail && messageRowId(tail), outgoing: tail?.isOutgoing ?? false },
     messages: hidden.size ? timeline : messages,
     hiddenTarget(ref, allowWireAlias) {
-      const row = hidden.size ? uniqueRow(canonicalRows, ref, allowWireAlias) : undefined
+      const row = hidden.size ? displayOccurrence(uniqueRow(canonicalRows, ref, allowWireAlias)) : undefined
       return row && hidden.get(row)
     },
     savedAnchor(rowId) {
-      const row = hidden.size ? uniqueRow(canonicalRows, messageRowRefFromRowId(rowId)) : undefined
+      const row = hidden.size ? displayOccurrence(uniqueRow(canonicalRows, messageRowRefFromRowId(rowId))) : undefined
       if (!row || !hidden.has(row)) return undefined
       const index = messages.indexOf(row)
       // Pick the closest surviving predecessor (or the first survivor), never a thread-head alias.

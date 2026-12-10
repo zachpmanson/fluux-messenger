@@ -73,7 +73,7 @@ export interface ReadMarkers<T extends BaseMessage = BaseMessage> {
   /** The canonical unread count; no surface recomputes it from the resident array. */
   unreadCount?: number
   /** Called when the bottom-most visible row changes; receives its row handle. */
-  onSeen?: (rowId: string) => void
+  onSeen?: (rowId: string, measuredTail?: boolean) => void
   /** Independent focused viewport evidence; never a local read-state writer. */
   onFocusedVisibleRows?: (rows: readonly T[], isCurrent: () => boolean) => void
   /** Clear the first-new row marker (used by the viewport observer). */

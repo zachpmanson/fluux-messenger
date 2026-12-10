@@ -626,7 +626,7 @@ interface ChatState {
    *  the recompute sees an empty array and would SILENTLY clear the divider — callers must only
    *  invoke this for the active conversation. */
   resyncDividerToReadPointer: (conversationId: string) => void
-  advanceReadPointer: (conversationId: string, row: MessageRowRef) => void
+  advanceReadPointer: (conversationId: string, row: MessageRowRef, measuredTail?: boolean) => void
   /**
    * XEP-0490: apply a remote device's last-displayed marker. Advances
    * the read pointer forward-only. Pending and ordering semantics are owned by
@@ -2111,8 +2111,8 @@ export const chatStore = createStore<ChatState>()(
         chatReadTracker.resyncDivider(conversationId)
       },
 
-      advanceReadPointer: (conversationId, row) => {
-        chatReadTracker.advance(conversationId, row)
+      advanceReadPointer: (conversationId, row, measuredTail) => {
+        chatReadTracker.advance(conversationId, row, measuredTail)
       },
 
       /**
