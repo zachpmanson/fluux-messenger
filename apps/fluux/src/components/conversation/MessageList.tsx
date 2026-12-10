@@ -21,6 +21,8 @@ import { useMessageCopy } from '@/hooks/useMessageCopy'
 import { markUserScrollIntent } from '@/utils/scrollbarReveal'
 import { measureElementViewport } from '@/utils/viewportMetrics'
 import { useStaticContextLanding } from './useStaticContextLanding'
+import { decideOnNewMessage } from './newMessageDecision'
+import { deriveAtLiveEdge, readScrollGeometry } from './scrollPositionFacts'
 import type { MessageListHandle, MessageListProps } from './messageListBoundary'
 import { useViewportObserver } from '@/hooks/useViewportObserver'
 import { useFocusedVisibleRows } from '@/hooks/useFocusedVisibleRows'
@@ -749,13 +751,44 @@ export function MessageList<T extends BaseMessage>({
   const sentId = staticRows?.acceptedSendId
   const sentRowLoaded = !!sentId && deduplicatedMessages.some(row => row.isOutgoing && (row.originId === sentId || row.id === sentId))
   const followedSend = useRef<string | undefined>(undefined)
+  const followIncoming = staticRows?.followIncoming === true
+  const opening = staticRows?.landOn?.key
+  const threadEdge = useRef<{ opening: unknown; atBottom: boolean } | null>(null)
+  const arrivalBaseline = useRef<{ opening: unknown; count: number; tail: string | undefined } | null>(null)
+  const measureThreadEdge = useCallback(() => {
+    const scroller = scrollContainerRef.current
+    if (followIncoming && scroller) threadEdge.current = { opening, atBottom: deriveAtLiveEdge(readScrollGeometry(scroller)) }
+  }, [followIncoming, opening])
   // Cancel the opener's settling loop before following an accepted local send.
-  useStaticContextLanding(scrollContainerRef, sentRowLoaded ? undefined : staticRows?.landOn)
+  useStaticContextLanding(scrollContainerRef, sentRowLoaded ? undefined : staticRows?.landOn, followIncoming ? measureThreadEdge : undefined)
   useEffect(() => {
     if (!sentId || !sentRowLoaded || followedSend.current === sentId) return
     followedSend.current = sentId
     handle.scrollToBottom()
-  }, [handle, sentId, sentRowLoaded])
+    measureThreadEdge()
+  }, [handle, sentId, sentRowLoaded, measureThreadEdge])
+  useLayoutEffect(() => {
+    if (!followIncoming) return
+    const tail = lastMessageId
+    const count = deduplicatedMessages.length
+    const baseline = arrivalBaseline.current
+    arrivalBaseline.current = { opening, count, tail }
+    const edge = threadEdge.current
+    // An opening jump, a prepend and an in-place row update are not arrivals.
+    if (!baseline || baseline.opening !== opening || !baseline.tail || baseline.tail === tail ||
+        !deduplicatedMessages.some(row => getMessageId(row) === baseline.tail) || !edge || edge.opening !== opening) return
+    if (decideOnNewMessage({
+      messageCount: count, baselineMessageCount: baseline.count,
+      lastMessageId: tail, baselineLastMessageId: baseline.tail,
+      // The accepted-send path above handles own sends without mistaking another device's row for one.
+      lastMessageIsOutgoing: false, atBottom: edge.atBottom,
+      savedPositionPending: false, directionalHistoryPending: false,
+      windowAtLiveEdge: true, baselineWindowAtLiveEdge: true,
+    }) === 'follow-incoming') {
+      handle.scrollToBottom()
+      measureThreadEdge()
+    }
+  }, [followIncoming, opening, lastMessageId, deduplicatedMessages, handle, measureThreadEdge])
 
   // Virtualization-friendly bulk copy: Cmd/Ctrl+A selects the whole loaded conversation,
   // Shift-click defines a range; copy reconstructs from the in-memory array via the caller's
@@ -912,7 +945,9 @@ export function MessageList<T extends BaseMessage>({
       {/* Scrollable message container - always mounted to preserve scroll position */}
       <div
         ref={setScrollContainerRef}
-        onScroll={isolated ? undefined : handleScroll}
+        onScroll={isolated ? followIncoming ? () => {
+          if (threadEdge.current?.opening === opening && threadEdge.current) measureThreadEdge()
+        } : undefined : handleScroll}
         onWheel={isolated ? undefined : handleWheel}
         className="flex-1 overflow-y-auto overflow-x-hidden px-4 pt-4 pb-0 overscroll-contain"
         style={{ overflowAnchor: 'auto' }}

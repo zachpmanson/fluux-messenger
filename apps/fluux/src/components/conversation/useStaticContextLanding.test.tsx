@@ -53,11 +53,14 @@ describe('useStaticContextLanding', () => {
     expect(row.classList.contains('message-highlight-persistent')).toBe(true)
   })
 
-  it('positions a thread row without adding a persistent highlight', () => {
-    mount({ rowId: 'row-1', key: 'thread-open', highlight: false })
-    runFrames(3)
-
-    expect(scroller.scrollTop).toBe(1000 - 600 / 3)
+  it('measures the thread edge only once the opening jump settles', () => {
+    const onSettled = vi.fn(() => scroller.scrollTop)
+    renderHook(() => useStaticContextLanding({ current: scroller }, { rowId: 'row-1', key: 'thread-open', highlight: false }, onSettled))
+    runFrames(1)
+    expect(onSettled).not.toHaveBeenCalled()
+    runFrames(5)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+    expect(onSettled.mock.results[0].value).toBe(1000 - 600 / 3)
     expect(row.classList.contains('message-highlight-persistent')).toBe(false)
   })
 

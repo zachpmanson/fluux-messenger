@@ -137,6 +137,43 @@ describe('MessageList staticMode — non-virtualized render path (search/preview
     expect(scroller.scrollTop).toBe(120)
   })
 
+  it('follows incoming thread arrivals only when the reader was at the bottom', () => {
+    const [head, older, first, second, third] = createTestMessages(5)
+    const local = (rows: typeof messages, followIncoming = true) => <SharedMessageList
+      conversationId="isolated-incoming"
+      timeline={{ messages: rows }}
+      renderMessage={renderMessage}
+      staticRows={{ preserveOrder: true, localRegionLabel: 'Thread messages', followIncoming }}
+    />
+    const { getByRole, rerender } = render(local([head]))
+    const scroller = getByRole('region', { name: 'Thread messages' })
+    let height = 800
+    Object.defineProperty(scroller, 'scrollHeight', { get: () => height })
+    Object.defineProperty(scroller, 'clientHeight', { value: 200 })
+    const userScroll = (top: number) => {
+      scroller.scrollTop = top
+      fireEvent.scroll(scroller)
+    }
+    userScroll(600)
+    height = 1000
+    rerender(local([head, first]))
+    expect(scroller.scrollTop).toBeGreaterThanOrEqual(800)
+
+    userScroll(200)
+    height = 1200
+    rerender(local([head, first, second]))
+    expect(scroller.scrollTop).toBe(200)
+
+    userScroll(1000)
+    height = 1400
+    rerender(local([older, head, first, second]))
+    expect(scroller.scrollTop).toBe(1000) // This was a prepend, not an arrival.
+    userScroll(1200)
+    height = 1600
+    rerender(local([older, head, first, second, third]))
+    expect(scroller.scrollTop).toBeGreaterThanOrEqual(1400)
+  })
+
   it('keeps Home navigation inside the isolated static preview scroller', () => {
     const { container } = render(
       <MessageList

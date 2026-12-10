@@ -1198,7 +1198,7 @@ export const RoomMessageList = memo(function RoomMessageList({
       conversationId={threadListId}
       handleRef={threadListHandle}
       timeline={{ messages }}
-      staticRows={{ preserveOrder: true, localRegionLabel: t('chat.xmppThread.messages'), landOn: threadLanding, acceptedSendId }}
+      staticRows={{ preserveOrder: true, localRegionLabel: t('chat.xmppThread.messages'), landOn: threadLanding, acceptedSendId, followIncoming: true }}
       renderMessage={renderMessage}
       emptyState={<p className="text-sm text-fluux-muted">{t('chat.xmppThread.empty')}</p>}
     />
