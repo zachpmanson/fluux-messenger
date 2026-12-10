@@ -607,7 +607,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         fireEvent.scroll(scroll)
         fireEvent.scroll(scroll)
         expect(sdk.advanceReadPointer.mock.calls.filter(call => call[2] === true)).toEqual([[firstId, messageRowRef(tail), true]])
-        expect(h.reportViewport.mock.calls.every(call => call[2] !== 'at-edge')).toBe(true)
+        expect(h.reportViewport).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), 'at-edge')
       } finally {
         focus.mockRestore()
       }
