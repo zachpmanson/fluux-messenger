@@ -418,7 +418,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       kind.activate(firstId, threaded)
       const view = kind.mount()
       const opener = within(rowOf(first.id)).getByRole('button', { name: 'chat.xmppThread.open' })
-      expect(within(screen.getByTestId('list')).getAllByRole('button', { name: 'chat.xmppThread.open' })).toHaveLength(3)
+      expect(within(screen.getByTestId('list')).getAllByRole('button', { name: 'chat.xmppThread.open' }).map(button => button.textContent)).toEqual(['2', '1', '2'])
       fireEvent.click(opener)
 
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
@@ -448,6 +448,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       kind.activate(firstId, [...threaded, arrival])
       view.rerender(<View />)
       expect(within(panel).getByText(arrival.body)).toBeInTheDocument()
+      expect(opener).toHaveTextContent('3')
       expect((h.previewListProps as MessageListProps<Message>).staticRows?.landOn?.key).toBe(firstLanding?.key)
       fireEvent.keyDown(close, { key: 'Escape' })
       expect(panel).not.toBeInTheDocument()
