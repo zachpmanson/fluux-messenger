@@ -237,9 +237,13 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   const collapseThreads = useSettingsStore(s => s.collapseThreads)
   const projectionJid = activeRoom?.jid
   const suppressDelayedHeads = activeRoom?.isPrivate === true
+  const readFrontier = useRoomStore(s => collapseThreads && projectionJid ? s.roomMeta.get(projectionJid)?.readPointer : undefined)
+  const collapseGaps = activeHistoryState?.gaps
   const collapsedTimeline = useMemo(() => collapseThreads && projectionJid
-    ? collapseThreadReplies(displayMessages, { type: 'groupchat', jid: projectionJid, suppressDelayedHeads }) : undefined,
-    [collapseThreads, projectionJid, displayMessages, suppressDelayedHeads])
+    ? collapseThreadReplies(displayMessages, { type: 'groupchat', jid: projectionJid, suppressDelayedHeads }, {
+        canonicalRows: activeMessages, readPointer: readFrontier, firstNewRow: firstNewMessageRow, gaps: collapseGaps,
+      }) : undefined,
+    [collapseThreads, projectionJid, displayMessages, activeMessages, suppressDelayedHeads, readFrontier, firstNewMessageRow, collapseGaps])
   const timelineMessages = collapsedTimeline?.messages ?? displayMessages
 
   const thread = useConversationThread<RoomMessage>({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { messageRowRef, type Message, type RoomMessage } from '@fluux/sdk'
+import { makeReadPointer, messageRowRef, type Message, type RoomMessage } from '@fluux/sdk'
 import { messageRowId } from './messageRowIdentity'
 import { collapseThreadReplies, directThreadHead, directThreadKey, explicitThreadSelection, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadHeadId } from './xmppThread'
 
@@ -67,6 +67,8 @@ describe('direct XMPP head lookup', () => {
   })
 })
 
+const alreadyRead = { readPointer: makeReadPointer(row({ timestamp: new Date(1000) }), 'chat') }
+
 describe('collapsed thread timeline', () => {
   it('retains the real head even when a loaded reply sorts before it', () => {
     const head = row()
@@ -76,10 +78,10 @@ describe('collapsed thread timeline', () => {
     const quoted = row({ id: 'quote', replyTo: { id: head.id } })
     const rows = [first, quoted, head, second]
     const scope = { type: 'chat', jid: bob } as const
-    expect(collapseThreadReplies(rows, scope).messages).toEqual([quoted, head])
+    expect(collapseThreadReplies(rows, scope, alreadyRead).messages).toEqual([quoted, head])
     expect(lookup(rows, bob, selection)).toEqual([head, first, second])
     const continuation = [quoted, first, second]
-    expect(collapseThreadReplies(continuation, scope).messages).toBe(continuation)
+    expect(collapseThreadReplies(continuation, scope, alreadyRead).messages).toBe(continuation)
   })
 
   it('keeps protection scopes separate and fails open for missing or colliding heads', () => {
@@ -91,11 +93,11 @@ describe('collapsed thread timeline', () => {
     const other = row({ id: 'different-peer', conversationId: alice, threadId: token })
     const rows = [head, plain, encrypted, other]
     const scope = { type: 'chat', jid: bob } as const
-    expect(collapseThreadReplies(rows, scope).messages).toEqual([head, encrypted, other])
+    expect(collapseThreadReplies(rows, scope, alreadyRead).messages).toEqual([head, encrypted, other])
     const ambiguous = [...rows, { ...head, stanzaId: 'second-archive-id' }]
-    expect(collapseThreadReplies(ambiguous, scope).messages).toBe(ambiguous)
+    expect(collapseThreadReplies(ambiguous, scope, alreadyRead).messages).toBe(ambiguous)
     const failed = [head, { ...plain, deliveryError: { condition: 'service-unavailable' } } as Message]
-    expect(collapseThreadReplies(failed, scope).messages).toBe(failed)
+    expect(collapseThreadReplies(failed, scope, alreadyRead).messages).toBe(failed)
   })
 })
 
@@ -112,7 +114,7 @@ describe('collapsed room projection identities', () => {
     const hidden = roomRow({ id: 'reply', occupantId: 'alice', stanzaId: 'alice-reply', threadId: head.stanzaId })
     const visible = roomRow({ id: 'reply', occupantId: 'bob', stanzaId: 'bob-reply', isPrivate: true, threadId: head.stanzaId })
     const nonThread = roomRow({ id: 'nearby', stanzaId: 'nearby-stanza' })
-    const result = collapseThreadReplies([head, visible, nonThread, hidden], scope)
+    const result = collapseThreadReplies([head, visible, nonThread, hidden], scope, alreadyRead)
     expect(result.messages).toEqual([head, visible, nonThread])
     expect(result.hiddenTarget({ id: hidden.id }, true)).toBeUndefined()
     expect(result.hiddenTarget(messageRowRef(visible), true)).toBeUndefined()
@@ -120,6 +122,33 @@ describe('collapsed room projection identities', () => {
       rowId: messageRowId(hidden), selection: { type: 'groupchat', conversationId: jid, threadId: head.stanzaId },
     })
     expect(result.savedAnchor(messageRowId(hidden)!)).toBe(messageRowId(nonThread))
+  })
+
+  it('prefers the qualified occupant across archive backfill, but does not guess among ties', () => {
+    const head = roomRow()
+    const reply = roomRow({ id: 'reply', occupantId: 'alice', stanzaId: undefined, threadId: head.stanzaId })
+    const unknown = roomRow({ id: reply.id, stanzaId: undefined })
+    const ref = messageRowRef(reply)
+    const enriched = { ...reply, stanzaId: 'backfilled' }
+    expect(collapseThreadReplies([head, unknown, reply], scope, alreadyRead).hiddenTarget(ref)?.rowId).toBe(messageRowId(reply))
+    const projection = collapseThreadReplies([head, unknown, enriched], scope, alreadyRead)
+    expect(projection.hiddenTarget(ref)?.rowId).toBe(messageRowId(enriched))
+    expect(projection.hiddenTarget({ id: reply.id })).toBeUndefined()
+    const twin = { ...enriched, stanzaId: 'other' }
+    expect(collapseThreadReplies([head, unknown, enriched, twin], scope, alreadyRead).hiddenTarget(ref)).toBeUndefined()
+  })
+
+  it('keeps unresolved and same-millisecond replies visible without proven read order', () => {
+    const head = roomRow()
+    const reply = roomRow({ id: 'reply', occupantId: 'alice', stanzaId: 'reply-id', threadId: head.stanzaId })
+    const other = roomRow({ id: 'tail', stanzaId: 'tail-id' })
+    const rows = [head, reply, other]
+    expect(collapseThreadReplies(rows, scope, {}).messages).toBe(rows)
+    const readPointer = makeReadPointer(other, 'room')
+    expect(collapseThreadReplies(rows, scope, { readPointer }).messages).toBe(rows)
+    expect(collapseThreadReplies(rows, scope, {
+      readPointer: { ...makeReadPointer(reply, 'room'), order: { role: 'floor', timestamp: reply.timestamp.getTime() } },
+    }).messages).toBe(rows)
   })
 
   it('keeps interactive polls in the normal timeline without removing them from the pane', () => {
@@ -131,7 +160,7 @@ describe('collapsed room projection identities', () => {
       settings: { allowMultiple: false, hideResultsBeforeVote: false },
     } })
     const rows = [head, reply, poll]
-    expect(collapseThreadReplies(rows, scope).messages).toEqual([head, poll])
+    expect(collapseThreadReplies(rows, scope, alreadyRead).messages).toEqual([head, poll])
     expect(loadedThreadMessages(rows, { type: 'groupchat', conversationId: jid, threadId }, head)).toEqual(rows)
   })
 
@@ -139,9 +168,9 @@ describe('collapsed room projection identities', () => {
     const head = roomRow({ isDelayed: true })
     const reply = roomRow({ id: 'reply', stanzaId: undefined, threadId: head.stanzaId })
     const ambiguous = [head, reply, { ...reply, timestamp: new Date(200) }]
-    expect(collapseThreadReplies(ambiguous, scope).messages).toBe(ambiguous)
+    expect(collapseThreadReplies(ambiguous, scope, alreadyRead).messages).toBe(ambiguous)
     const delayed = [head, reply]
-    expect(collapseThreadReplies(delayed, { ...scope, suppressDelayedHeads: true }).messages).toBe(delayed)
+    expect(collapseThreadReplies(delayed, { ...scope, suppressDelayedHeads: true }, alreadyRead).messages).toBe(delayed)
   })
 })
 

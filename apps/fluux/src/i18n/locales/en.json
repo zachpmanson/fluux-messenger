@@ -611,7 +611,6 @@
     },
     "chat": {
         "xmppThread": {
-        "showNewReplies": "Jump to thread reply",
             "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
             "title": "Thread",
             "open": "Open thread",

@@ -26,7 +26,12 @@ export interface CommitFacts {
   windowAtLiveEdge: boolean | undefined
   isLoadingOlder: boolean | undefined
   isLoadingNewer: boolean | undefined
+  /** Canonical divider, not necessarily an inline placement handle. */
   firstNewMessageId: string | undefined
+  canonicalTailId?: string
+  hiddenCanonicalDivider?: boolean
+  arrivalCount?: number
+  arrivalTailId?: string
   readPointerId: string | undefined
   targetMessageId: string | null | undefined
   staticMode: boolean
@@ -131,7 +136,7 @@ const RULES: readonly Rule[] = [
   },
   {
     kind: 'late-synced-read', phase: 'layout',
-    facts: ['conversationId', 'firstNewMessageId', 'lastMessageId', 'readPointerId', 'staticMode'],
+    facts: ['conversationId', 'firstNewMessageId', 'lastMessageId', 'canonicalTailId', 'readPointerId', 'staticMode'],
     callbacks: ['assumeAtBottom', 'createLiveEdgeExecutor', 'emergencyLiveEdgeWrite'],
   },
   {
@@ -166,7 +171,7 @@ const RULES: readonly Rule[] = [
   {
     kind: 'arrival', phase: 'layout',
     facts: [
-      'conversationId', 'lastMessageId', 'lastMessageIsOutgoing', 'messageCount', 'staticMode',
+      'conversationId', 'lastMessageId', 'lastMessageIsOutgoing', 'messageCount', 'arrivalCount', 'arrivalTailId', 'staticMode',
       'windowAtLiveEdge',
     ],
     callbacks: [

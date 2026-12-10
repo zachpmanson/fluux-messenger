@@ -1,4 +1,5 @@
-import { directThreadHeadId, getResource, getRoomModerationId, isMessageRow, type Message, type MessageRowRef, type RoomMessage } from '@fluux/sdk'
+import { directThreadHeadId, findMessageRowIndex, getResource, getRoomModerationId, makeReadPointer, matchesMessageRowAlias, pointerRowRef, type Message, type MessageRowRef, type ReadPointer, type RoomMessage } from '@fluux/sdk'
+import { gapMarkerPositions } from './gapMarkerPositions'
 import { isSpamModerated } from '@/utils/spamModeration'
 import { messageRowId, messageRowKey, messageRowRefFromRowId } from './messageRowIdentity'
 
@@ -128,6 +129,9 @@ export function indexRoomThreads(messages: readonly ThreadMessage[], roomJid: st
 }
 
 export interface CollapsedThreadTimeline {
+  canonicalRows: readonly ThreadMessage[]
+  /** Eligible, unprojected tail — arrival detection must not react to folding. */
+  arrival: { count: number; rowId: string | undefined; outgoing: boolean }
   /** A canonical handle and exact pane scope, never an alias to the head. */
   hiddenTarget(ref: MessageRowRef, allowWireAlias?: boolean): { selection: ThreadSelection; rowId: string } | undefined
   /** A geometry-only fallback for a saved position whose row is resident but hidden. */
@@ -140,10 +144,43 @@ function eligibleForCollapse(row: ThreadMessage) {
     (row.type === 'chat' || (!row.systemEvent && !isSpamModerated(row)))
 }
 
-/** Project only replies with a unique, eligible and addressable loaded head. Fail open otherwise. */
+/** SDK row-lookup ranks, but refuse tied candidates rather than taking the first. */
+function uniqueRow<T extends ThreadMessage>(messages: readonly T[], ref: MessageRowRef, allowWireAlias = false): T | undefined {
+  const occupantOf = (row: ThreadMessage) => row.type === 'groupchat' ? row.occupantId : undefined
+  const direct = messages.filter(row => row.id === ref.id &&
+    (!ref.stanzaId || row.stanzaId === ref.stanzaId) && (!ref.originId || row.originId === ref.originId) &&
+    (!ref.occupantId || !occupantOf(row) || occupantOf(row) === ref.occupantId))
+  const exact = ref.occupantId ? direct.filter(row => occupantOf(row) === ref.occupantId) : []
+  const candidates = exact.length ? exact : direct.length ? direct : messages.filter(row => matchesMessageRowAlias(row.localRowRef, ref))
+  if (candidates.length) return candidates.length === 1 ? candidates[0] : undefined
+  if (!allowWireAlias || ref.occupantId || ref.stanzaId || ref.originId || ref.unconfirmed !== undefined) return undefined
+  const wire = messages.filter(row => row.stanzaId === ref.id || row.originId === ref.id)
+  return wire.length === 1 ? wire[0] : undefined
+}
+
+/** At a shared millisecond only the uniquely named, exact frontier row is safe to fold. */
+function exactReadRow<T extends ThreadMessage>(rows: readonly T[], pointer: ReadPointer | undefined): T | undefined {
+  if (pointer?.order.role !== 'exact') return undefined
+  const row = uniqueRow(rows, pointerRowRef(pointer))
+  if (!row || row.timestamp.getTime() !== pointer.order.timestamp) return undefined
+  const { tiebreak: saved } = pointer.order
+  const current = makeReadPointer(row, row.type === 'chat' ? 'chat' : 'room').order
+  if (current.role !== 'exact' || current.tiebreak.id !== saved.id) return undefined
+  const key = current.tiebreak
+  return (key.kind === 'chat' ? saved.kind === 'chat' : saved.kind === 'room' &&
+    key.from === saved.from && key.occupantId === saved.occupantId && key.row === saved.row) ? row : undefined
+}
+
+/** Project only already-read replies with a unique, eligible and addressable loaded head. */
 export function collapseThreadReplies<T extends ThreadMessage>(
   messages: T[],
   scope: { type: 'groupchat'; jid: string; suppressDelayedHeads: boolean } | { type: 'chat'; jid: string },
+  { canonicalRows = messages, readPointer, firstNewRow, gaps }: {
+    canonicalRows?: readonly T[]
+    readPointer?: ReadPointer
+    firstNewRow?: MessageRowRef
+    gaps?: readonly { start: number; end?: number }[]
+  },
 ): CollapsedThreadTimeline & { messages: T[] } {
   const heads = scope.type === 'groupchat'
     ? indexRoomThreads(messages, scope.jid, scope.suppressDelayedHeads).heads
@@ -155,8 +192,17 @@ export function collapseThreadReplies<T extends ThreadMessage>(
     if (id) byHandle.set(id, byHandle.has(id) ? null : message)
     if (message.id) clientCounts.set(message.id, (clientCounts.get(message.id) ?? 0) + 1)
   }
+  const readAt = readPointer?.order.timestamp
+  const exactRead = exactReadRow(canonicalRows, readPointer)
+  const divider = firstNewRow && canonicalRows[findMessageRowIndex(canonicalRows, firstNewRow)]
+  // Preserve each actionable gap's host even when it is the only row above the gap.
+  const gapHosts = gaps?.length ? gapMarkerPositions([
+    { messages: [...messages].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime()) },
+  ], gaps) : undefined
   const hidden = new Map<ThreadMessage, { selection: ThreadSelection; rowId: string }>()
   const timeline = messages.filter(message => {
+    if (message === divider || gapHosts?.has(message) ||
+        (message !== exactRead && !(readAt !== undefined && message.timestamp.getTime() < readAt))) return true
     const selection = explicitThreadSelection(message)
     // The static pane does not offer poll voting or closing. Keep the interactive poll in the live list.
     if (!selection || selection.type !== scope.type || selection.conversationId !== scope.jid ||
@@ -171,28 +217,18 @@ export function collapseThreadReplies<T extends ThreadMessage>(
     hidden.set(message, { selection, rowId })
     return false
   })
-  const findUnique = (ref: MessageRowRef, allowWireAlias = false) => {
-    if (!hidden.size) return undefined
-    // Prefer the exact qualified handle, even when a legacy row shares its client id.
-    const qualified = ref.occupantId || ref.stanzaId || ref.originId || ref.unconfirmed !== undefined
-    const exact = qualified && byHandle.get(messageRowId(ref) ?? '')
-    if (exact) return hidden.has(exact) ? exact : undefined
-    // Use resident client/confirmation aliases, but require uniqueness. Never downgrade a qualifier.
-    let candidates = messages.filter(message => isMessageRow(message, ref))
-    if (allowWireAlias && !candidates.length && !qualified) {
-      candidates = messages.filter(message => message.stanzaId === ref.id || message.originId === ref.id)
-    }
-    return candidates.length === 1 && hidden.has(candidates[0]) ? candidates[0] : undefined
-  }
+  const tail = messages.at(-1)
   return {
+    canonicalRows,
+    arrival: { count: messages.length, rowId: tail && messageRowId(tail), outgoing: tail?.isOutgoing ?? false },
     messages: hidden.size ? timeline : messages,
     hiddenTarget(ref, allowWireAlias) {
-      const row = findUnique(ref, allowWireAlias)
+      const row = hidden.size ? uniqueRow(canonicalRows, ref, allowWireAlias) : undefined
       return row && hidden.get(row)
     },
     savedAnchor(rowId) {
-      const row = findUnique(messageRowRefFromRowId(rowId))
-      if (!row) return undefined
+      const row = hidden.size ? uniqueRow(canonicalRows, messageRowRefFromRowId(rowId)) : undefined
+      if (!row || !hidden.has(row)) return undefined
       const index = messages.indexOf(row)
       // Pick the closest surviving predecessor (or the first survivor), never a thread-head alias.
       for (let i = index - 1; i >= 0; i--) {

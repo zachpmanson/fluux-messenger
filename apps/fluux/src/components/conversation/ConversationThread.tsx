@@ -117,22 +117,38 @@ export function ConversationThread({
   const directJid = xmppDirect?.jid
   const storageScope = getStorageScopeJid()
   const hasThreadPane = !!renderXmppList
-  const targetContext = useMemo(() => collapsedTimeline && hasThreadPane ? {
-    projection: collapsedTimeline,
-    openTarget: (selection: ThreadSelection, rowId: string, storeTarget?: string) => {
-      if (covered || selection.conversationId !== id || storageScope !== getStorageScopeJid() ||
-          selection.conversationId !== (selection.type === 'chat' ? directJid : xmppRoomJid)) return false
-      const chat = selection.type === 'chat' ? chatStore.getState() : undefined
-      const room = selection.type === 'groupchat' ? roomStore.getState() : undefined
-      if (id !== (chat?.activeConversationId ?? room?.activeRoomJid)) return false
-      // Around-load completion can precede React's commit of a replacement store request.
-      const latestTarget = chat?.targetMessageId ?? room?.targetMessageId
-      if (storeTarget !== undefined && (latestTarget == null || messageTargetRowId(latestTarget) !== storeTarget)) return false
-      const opener = rootRef.current?.ownerDocument.activeElement
-      openXmppThread(selection, opener instanceof HTMLElement && rootRef.current?.contains(opener) ? opener : null, rowId, true)
-      return true
-    },
-  } : null, [collapsedTimeline, hasThreadPane, covered, id, storageScope, directJid, xmppRoomJid, openXmppThread])
+  const targetContext = useMemo(() => {
+    if (!collapsedTimeline || !hasThreadPane || !id || (id !== directJid && id !== xmppRoomJid)) return null
+    const readScope = () => {
+      if (storageScope !== getStorageScopeJid()) return undefined
+      if (id === directJid) {
+        const chat = chatStore.getState()
+        return chat.activeConversationId === id ? chat : undefined
+      }
+      const room = roomStore.getState()
+      return room.activeRoomJid === id ? room : undefined
+    }
+    const targetOf = (state: ReturnType<typeof readScope>) =>
+      state?.targetMessageId == null ? null : messageTargetRowId(state.targetMessageId)
+    return {
+      projection: collapsedTimeline,
+      // Around-load and user takeover can run before React commits a replacement target.
+      storeTarget: {
+        current: () => targetOf(readScope()),
+        clear: (expected: string) => {
+          const state = readScope()
+          if (state && targetOf(state) === expected) state.setTargetMessageId(null)
+        },
+      },
+      openTarget: (selection: ThreadSelection, rowId: string) => {
+        if (covered || selection.conversationId !== id ||
+            selection.conversationId !== (selection.type === 'chat' ? directJid : xmppRoomJid) || !readScope()) return false
+        const opener = rootRef.current?.ownerDocument.activeElement
+        openXmppThread(selection, opener instanceof HTMLElement && rootRef.current?.contains(opener) ? opener : null, rowId, true)
+        return true
+      },
+    }
+  }, [collapsedTimeline, hasThreadPane, covered, id, storageScope, directJid, xmppRoomJid, openXmppThread])
   const sendProtection = xmppDirect?.sendProtection
   const directThreads = useMemo(() => directJid && xmppMessages
     ? { ...indexDirectThreads(xmppMessages, directJid), sendProtection } : undefined, [directJid, xmppMessages, sendProtection])

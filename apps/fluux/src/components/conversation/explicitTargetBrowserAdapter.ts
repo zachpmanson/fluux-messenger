@@ -36,7 +36,7 @@ export interface ExplicitTargetBrowserAdapterOptions {
   beginLoop: (lease: PositionExecutionLease) => PositionFrameLoop | null
   setMeasuredAtBottom: (atLiveEdge: boolean) => void
   markNotAtBottom: () => void
-  consumeStoreTarget: () => void
+  consumeStoreTarget: (expected: string) => void
   recordProgrammaticWrite: (conversationId: string) => void
   observeGeometry: (conversationId: string, resetInput?: boolean) => number
   log?: (action: string, data?: Record<string, unknown>) => void
@@ -62,7 +62,7 @@ export class ExplicitTargetBrowserAdapter {
         if (this.options.getActiveConversationId() !== ports.conversationId ||
             (ports.consumeStoreTarget && this.options.getStoreTargetMessageId() !== ports.messageReference)) return 'waiting'
         const result = redirect(ports.messageReference, ports.consumeStoreTarget)
-        if (result === 'redirected' && ports.consumeStoreTarget) this.options.consumeStoreTarget()
+        if (result === 'redirected' && ports.consumeStoreTarget) this.options.consumeStoreTarget(ports.messageReference)
         return result
       },
       reachability: (desired, loadAround) => {
@@ -168,7 +168,7 @@ export class ExplicitTargetBrowserAdapter {
           }
         }
 
-        if (ports.consumeStoreTarget) this.options.consumeStoreTarget()
+        if (ports.consumeStoreTarget) this.options.consumeStoreTarget(ports.messageReference)
       },
     }
   }

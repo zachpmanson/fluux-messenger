@@ -163,12 +163,10 @@ export function MessageList<T extends BaseMessage>({
   const staticMode = !!staticRows
   const threadProjection = useContext(CollapsedThreadTimelineContext)
   const collapsed = staticMode ? null : threadProjection
-  const hiddenDivider = useMemo(() => firstNewMessageRow && collapsed?.projection.hiddenTarget(firstNewMessageRow),
-    [collapsed, firstNewMessageRow])
-  const redirectMessageTarget = useMemo<ExplicitTargetRedirect | undefined>(() => collapsed ? (rowId, storeRequest) => {
+  const redirectMessageTarget = useMemo<ExplicitTargetRedirect | undefined>(() => collapsed ? rowId => {
     const target = collapsed.projection.hiddenTarget(messageRowRefFromRowId(rowId), true)
     if (!target) return undefined
-    return collapsed.openTarget(target.selection, target.rowId, storeRequest ? rowId : undefined) ? 'redirected' : 'waiting'
+    return collapsed.openTarget(target.selection, target.rowId) ? 'redirected' : 'waiting'
   } : undefined, [collapsed])
   const getStaticMessageId = staticRows?.getId
   const preserveOrder = staticRows?.preserveOrder
@@ -247,19 +245,23 @@ export function MessageList<T extends BaseMessage>({
   // divider would silently vanish. `findMessageRowIndex` treats an absent
   // occupant-id as no evidence, so the two still meet. Off-slice, the ref's own
   // handle is the best name available and the off-window divider path uses it.
-  const firstNewRowId = useMemo(() => {
-    if (!firstNewMessageRow || hiddenDivider) return undefined
-    const index = findMessageRowIndex(deduplicatedMessages, firstNewMessageRow)
-    return messageRowId(index === -1 ? firstNewMessageRow : deduplicatedMessages[index])
-  }, [deduplicatedMessages, firstNewMessageRow, hiddenDivider])
+  const canonicalRows: readonly BaseMessage[] = collapsed?.projection.canonicalRows ?? deduplicatedMessages
+  const canonicalTail = canonicalRows.at(-1)
+  const canonicalDivider = useMemo(() => {
+    if (!firstNewMessageRow) return undefined
+    return canonicalRows[findMessageRowIndex(canonicalRows, firstNewMessageRow)]
+  }, [canonicalRows, firstNewMessageRow])
+  const canonicalDividerId = firstNewMessageRow && messageRowId(canonicalDivider ?? firstNewMessageRow)
+  const firstNewRowId = collapsed && canonicalDivider && !deduplicatedMessages.some(row => Object.is(row, canonicalDivider))
+    ? undefined : canonicalDividerId
   // Same currency on both sides: `lastMessageId` is a row handle, so the pointer has
   // to be one too or the live-edge comparison in `entryArbitration` never matches for
   // a room whose messages carry an XEP-0421 occupant-id.
   const readPointerId = useMemo(() => {
     if (!readPointerRow) return undefined
-    const index = findMessageRowIndex(deduplicatedMessages, readPointerRow)
-    return messageRowId(index === -1 ? readPointerRow : deduplicatedMessages[index])
-  }, [deduplicatedMessages, readPointerRow])
+    const index = findMessageRowIndex(canonicalRows, readPointerRow)
+    return messageRowId(index === -1 ? readPointerRow : canonicalRows[index])
+  }, [canonicalRows, readPointerRow])
   // Signature of every in-place row-height change across the window — a reaction, a link-preview or
   // attachment fastening, a correction, a retraction. Drives an instant bottom re-pin while the
   // reader is sticked to the bottom, so the growth is absorbed above (previous messages scroll up)
@@ -589,6 +591,11 @@ export function MessageList<T extends BaseMessage>({
     firstMessageId,
     residentRowIndex: (rowId) => findResidentRowIndex(deduplicatedMessages, rowId),
     firstNewMessageId: firstNewRowId,
+    canonicalTimeline: collapsed ? {
+      dividerId: canonicalDividerId,
+      tailId: canonicalTail && messageRowId(canonicalTail),
+      arrival: collapsed.projection.arrival,
+    } : undefined,
     readPointerId,
     clearFirstNewMessageId,
     targetMessageId,
@@ -596,6 +603,7 @@ export function MessageList<T extends BaseMessage>({
     onLiveEdgeMeasured,
     readEvidenceSuspended: liveEdgeEvidenceSuspended,
     redirectMessageTarget,
+    scopedStoreTarget: collapsed?.storeTarget,
     projectSavedAnchor: collapsed?.projection.savedAnchor,
     onScrollToTop,
     onLoadAround,
@@ -1113,18 +1121,6 @@ export function MessageList<T extends BaseMessage>({
         count={dividerCount ?? 0}
         onJump={scrollToMarker}
       />
-
-      {/* The canonical unread boundary is in the pane, not at the older head or at the next row. */}
-      {hiddenDivider && (
-        <div className="shrink-0 px-4 pb-2">
-          <button type="button" className="text-sm text-fluux-brand hover:underline"
-            onClick={() => requestMessageTarget(messageRowRefFromRowId(hiddenDivider.rowId))}>
-            {t('chat.xmppThread.showNewReplies')} · {dividerCount
-              ? t('chat.newMessagesCount', { count: dividerCount, displayCount: formatUnreadCount(dividerCount) })
-              : t('chat.newMessages')}
-          </button>
-        </div>
-      )}
 
       {/* Typing indicator — a band BELOW the scrollport, not inside the scroll content and not an
           overlay on top of it.

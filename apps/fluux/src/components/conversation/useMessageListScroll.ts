@@ -176,7 +176,14 @@ export interface UseMessageListScrollOptions {
    * live-edge arrival that evicted that row.
    */
   residentRowIndex?: (rowId: string) => number
-  firstNewMessageId?: string  // Row handle of the first unread message (for new message marker)
+  firstNewMessageId?: string  // Placement handle of the first unread message
+  /** The unprojected timeline supplies read/arrival facts, not placement. */
+  canonicalTimeline?: {
+    dividerId: string | undefined
+    tailId: string | undefined
+    arrival: { count: number; rowId: string | undefined; outgoing: boolean }
+  }
+  scopedStoreTarget?: { current: () => string | null; clear: (expected: string) => void }
   /** Row handle of the furthest read message, including XEP-0490 sync. */
   readPointerId?: string
   targetMessageId?: string | MessageRowRef | null  // ID of a message to scroll to (e.g., from activity log click)
@@ -307,8 +314,8 @@ export interface UseMessageListScrollResult {
 
 interface LiveValues {
   conversationId: string
-  messageCount: number
-  lastMessageId: string | undefined
+  arrivalCount: number
+  arrivalTailId: string | undefined
   windowAtLiveEdge: boolean
   window: { messageCount: number; firstMessageId: string | undefined; windowAtLiveEdge: boolean | undefined }
   virtualizer: MessageVirtualizer | undefined
@@ -361,6 +368,8 @@ export function useMessageListScroll({
   firstMessageId,
   residentRowIndex,
   firstNewMessageId,
+  canonicalTimeline,
+  scopedStoreTarget,
   readPointerId,
   clearFirstNewMessageId,
   targetMessageId: targetMessageReference,
@@ -387,6 +396,9 @@ export function useMessageListScroll({
   projectSavedAnchor,
   onInteractionEnd,
 }: UseMessageListScrollOptions): UseMessageListScrollResult {
+  const canonicalDividerId = canonicalTimeline ? canonicalTimeline.dividerId : firstNewMessageId
+  const canonicalTailId = canonicalTimeline ? canonicalTimeline.tailId : lastMessageId
+  const hiddenCanonicalDivider = canonicalDividerId !== undefined && !firstNewMessageId
   const targetMessageId = targetMessageReference == null ? targetMessageReference : messageTargetRowId(targetMessageReference)
 
   // ==========================================================================
@@ -405,8 +417,8 @@ export function useMessageListScroll({
   const liveRef = useRef<LiveValues | null>(null)
   const live = (liveRef.current ??= {
     conversationId,
-    messageCount,
-    lastMessageId,
+    arrivalCount: canonicalTimeline?.arrival.count ?? messageCount,
+    arrivalTailId: canonicalTimeline ? canonicalTimeline.arrival.rowId : lastMessageId,
     windowAtLiveEdge: windowAtLiveEdge !== false,
     window: { messageCount, firstMessageId, windowAtLiveEdge },
     virtualizer,
@@ -424,8 +436,8 @@ export function useMessageListScroll({
   // Synchronous with the render, before any effect: a layout effect must see THIS render's
   // virtualizer (updated indexById after a prepend), not latestRef's, which updates after paint.
   live.conversationId = conversationId
-  live.messageCount = messageCount
-  live.lastMessageId = lastMessageId
+  live.arrivalCount = canonicalTimeline?.arrival.count ?? messageCount
+  live.arrivalTailId = canonicalTimeline ? canonicalTimeline.arrival.rowId : lastMessageId
   live.windowAtLiveEdge = windowAtLiveEdge !== false
   // The resident window as it is NOW, for reachability probes that run outside the render that
   // created them: an executor stored by the controller and consulted a frame later must not describe
@@ -559,8 +571,8 @@ export function useMessageListScroll({
    */
   const rebaseArrivalBaseline = useCallback(() => {
     engine.arrival.rebase({
-      count: live.messageCount,
-      lastMessageId: live.lastMessageId,
+      count: live.arrivalCount,
+      lastMessageId: live.arrivalTailId,
       windowAtLiveEdge: live.windowAtLiveEdge,
     })
   }, [])
@@ -571,7 +583,7 @@ export function useMessageListScroll({
    * genuinely arrived while the prepend was landing.
    */
   const rebaseArrivalCountAfterPrepend = useCallback(() => {
-    engine.arrival.rebaseCountOnly(live.messageCount)
+    engine.arrival.rebaseCountOnly(live.arrivalCount)
   }, [])
 
   const assumeAtBottom = useCallback(() => { isAtBottomRef.current = true }, [isAtBottomRef])
@@ -854,6 +866,7 @@ export function useMessageListScroll({
       getLoadAround: () => live.onLoadAround,
       getStoreTargetMessageId: () => live.targetMessageId,
       redirectMessageTarget,
+      scopedStoreTarget,
       projectSavedAnchor,
       consumeStoreTarget: () => live.onTargetMessageConsumed?.(),
       observeGeometry: (id, resetInput) => {
@@ -909,12 +922,13 @@ export function useMessageListScroll({
     const controller = positioningControllerRef.current
     if (!controller) return false
     if (reconcileInteractionHold()) return true
+    if (hiddenCanonicalDivider) return false
     return controller.reconcileLiveEdge({
       conversationId,
       executor: createLiveEdgeExecutor(trigger),
       rearmEligibleFromGeometry,
     })
-  }, [conversationId, createLiveEdgeExecutor, reconcileInteractionHold])
+  }, [conversationId, createLiveEdgeExecutor, reconcileInteractionHold, hiddenCanonicalDivider])
   live.reconcileLiveEdge = reconcileLiveEdge
 
   const reconcileMessageTargetAfterResize = useCallback(() => {
@@ -1728,6 +1742,12 @@ export function useMessageListScroll({
   // EFFECT: Conversation switch
   // ==========================================================================
 
+  const hasExplicitJump = () => Boolean(
+    (scopedStoreTarget ? scopedStoreTarget.current() : targetMessageId) ||
+    (positioningControllerRef.current?.ownsMessageTarget() &&
+      positioningControllerRef.current?.hasPendingNavigation(conversationId)),
+  )
+
   const enterConversation = () => {
     const scroller = scrollerRef.current
     if (!scroller) return
@@ -1825,9 +1845,9 @@ export function useMessageListScroll({
       const arbitration = arbitrateEntry({
         persistedAction: action,
         savedReadPositionId,
-        firstUnreadMessageId: firstNewMessageId,
+        firstUnreadMessageId: canonicalDividerId,
         readPointerId,
-        lastMessageId,
+        lastMessageId: canonicalTailId,
         targetMessageId,
       })
       const syncedLiveEdge = arbitration.syncedLiveEdgeSupersedes
@@ -1878,7 +1898,9 @@ export function useMessageListScroll({
         }),
       })
 
-      if (arbitration.branch === 'saved-position') {
+      // No renderable divider (or a newer explicit destination): don't substitute the edge.
+      const deferEntry = canonicalTimeline && (hasExplicitJump() || hiddenCanonicalDivider)
+      if (!deferEntry && arbitration.branch === 'saved-position') {
         assumeAwayFromBottom()
         const request = entryExecutionFacts
           ? positioningControllerRef.current?.beginSavedPositionEntry({
@@ -1894,7 +1916,7 @@ export function useMessageListScroll({
           assumeAtBottom()
           emergencyLiveEdgeWrite()
         }
-      } else if (arbitration.branch === 'unread-marker') {
+      } else if (!deferEntry && arbitration.branch === 'unread-marker') {
         // Has unread messages — position the first-unread marker ~1/3 down from the top so the
         // user reads forward from where they left off. Mark NOT at bottom up front (mirrors the
         // targetMessageId branch) so the content-growth ResizeObserver doesn't auto-pin to the
@@ -1915,7 +1937,7 @@ export function useMessageListScroll({
           assumeAtBottom()
           emergencyLiveEdgeWrite()
         }
-      } else if (arbitration.branch === 'defer-to-target') {
+      } else if (deferEntry || arbitration.branch === 'defer-to-target') {
         // Has a target message to scroll to — skip scroll-to-bottom.
         // The targetMessageId effect will handle scrolling.
         // Mark as NOT at bottom so the ResizeObserver doesn't auto-scroll
@@ -1967,7 +1989,9 @@ export function useMessageListScroll({
   // Zero-unread twin of the divider-clear settle below. The old local position may be restored
   // before MAM resolves the other device's pointer to the newest downloaded row; with no divider,
   // observing that pointer transition is the only signal that the restore became obsolete.
-  const lateSyncedRead = () => {
+  const lateSyncedRead = (previous: CommitFacts | null) => {
+    if (canonicalTimeline && (hasExplicitJump() || previous?.hiddenCanonicalDivider ||
+        (previous && previous.messageCount > messageCount))) return
     const pending = flow.pendingSyncedLiveEdge
     if (
       !shouldSupersedeWithLateSyncedLiveEdge({
@@ -1976,9 +2000,9 @@ export function useMessageListScroll({
         staticMode,
         hasGenuineInput:
           engine.session.hasGenuineInput(conversationId) ?? false,
-        firstUnreadMessageId: firstNewMessageId,
+        firstUnreadMessageId: canonicalDividerId,
         readPointerId,
-        lastMessageId,
+        lastMessageId: canonicalTailId,
         armedSavedReadPositionId: pending?.savedReadPositionId,
       })
     ) {
@@ -2016,12 +2040,16 @@ export function useMessageListScroll({
   //  - only while the settle window is open (the user hasn't scrolled since entry),
   //  - never in static/preview mode.
   // The newer live-edge generation supersedes the stale marker execution.
-  const settleDivider = (prev: { sameConversation: boolean; previousDivider: string | undefined }) => {
+  const settleDivider = (prev: { sameConversation: boolean; previousDivider: string | undefined }, previous: CommitFacts | null) => {
+    // A projection change doesn't create a read transition. Don't follow the edge when the
+    // former divider had no placement or folding is already removing rows in this commit.
+    if (canonicalTimeline && (hasExplicitJump() || !canonicalTailId || readPointerId !== canonicalTailId ||
+        previous?.hiddenCanonicalDivider || (previous && previous.messageCount > messageCount))) return
     const decision = decideMdsSettle({
       staticMode,
       sameConversation: prev.sameConversation,
       previousDivider: prev.previousDivider,
-      currentDivider: firstNewMessageId,
+      currentDivider: canonicalDividerId,
       hasGenuineInput: positioningControllerRef.current?.hasInteractionPosition() ||
         (engine.session.hasGenuineInput(conversationId) ?? false),
     })
@@ -2066,6 +2094,7 @@ export function useMessageListScroll({
   // Pending live-edge entry/recenter work resumes when cache rows or the sliding window changes.
   // Settled follow-live requests are not restarted here; content stimuli call reconcileLiveEdge.
   const refreshLiveEdge = () => {
+    if (canonicalTimeline && (hiddenCanonicalDivider || hasExplicitJump())) return
     positioningControllerRef.current?.refreshLiveEdge({
       conversationId,
       executor: createLiveEdgeExecutor('refresh'),
@@ -2309,12 +2338,19 @@ export function useMessageListScroll({
 
     const atBottom = isAtBottomRef.current
     const baseline = engine.arrival.read()
+    const { arrivalCount, arrivalTailId } = live
+    const outgoing = canonicalTimeline?.arrival.outgoing ?? lastMessageIsOutgoing
+    if (canonicalTimeline && (hiddenCanonicalDivider || hasExplicitJump() ||
+        (arrivalCount === baseline.count && arrivalTailId === baseline.lastMessageId))) {
+      rebaseArrivalBaseline()
+      return
+    }
     const decision = decideOnNewMessage({
-      messageCount,
+      messageCount: arrivalCount,
       baselineMessageCount: baseline.count,
-      lastMessageId,
+      lastMessageId: arrivalTailId,
       baselineLastMessageId: baseline.lastMessageId,
-      lastMessageIsOutgoing,
+      lastMessageIsOutgoing: outgoing,
       atBottom,
       savedPositionPending: !!positioningControllerRef.current?.isSavedPositionPending(conversationId),
       directionalHistoryPending:
@@ -2605,11 +2641,15 @@ export function useMessageListScroll({
     windowAtLiveEdge,
     isLoadingOlder,
     isLoadingNewer,
-    firstNewMessageId,
+    firstNewMessageId: canonicalDividerId,
+    canonicalTailId,
+    hiddenCanonicalDivider,
+    arrivalCount: live.arrivalCount,
+    arrivalTailId: live.arrivalTailId,
     readPointerId,
     targetMessageId,
     staticMode,
-    lastMessageIsOutgoing,
+    lastMessageIsOutgoing: canonicalTimeline?.arrival.outgoing ?? lastMessageIsOutgoing,
     hasTypingIndicator,
     rowGrowthSignature,
     callbacks: {
@@ -2633,11 +2673,11 @@ export function useMessageListScroll({
     },
   }
 
-  const runLayoutEvent = (event: CommitEvent) => {
+  const runLayoutEvent = (event: CommitEvent, previous: CommitFacts | null) => {
     switch (event.kind) {
       case 'enter-conversation': return enterConversation()
-      case 'late-synced-read': return lateSyncedRead()
-      case 'settle-divider': return settleDivider(event)
+      case 'late-synced-read': return lateSyncedRead(previous)
+      case 'settle-divider': return settleDivider(event, previous)
       case 'refresh-saved-position': return refreshSavedPosition()
       case 'refresh-live-edge': return refreshLiveEdge()
       case 'restore-directional-window': return restoreDirectionalWindow()
@@ -2661,10 +2701,12 @@ export function useMessageListScroll({
   }
 
   useLayoutEffect(() => {
-    const events = planCommit(flow.previousFacts, facts)
+    const previous = flow.previousFacts
+    if (hiddenCanonicalDivider) positioningControllerRef.current?.dropUnreadMarkerPlacement(conversationId)
+    const events = planCommit(previous, facts)
     flow.previousFacts = facts
     flow.passiveEvents = passiveEvents(events)
-    for (const event of layoutEvents(events)) runLayoutEvent(event)
+    for (const event of layoutEvents(events)) runLayoutEvent(event, previous)
   })
 
   const wasReadEvidenceSuspended = useRef(false)

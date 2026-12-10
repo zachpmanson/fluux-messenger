@@ -112,9 +112,13 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
 
   const collapseThreads = useSettingsStore(s => s.collapseThreads)
   const projectionJid = activeConversation?.type === 'chat' ? activeConversation.id : undefined
+  const readFrontier = useChatStore(s => collapseThreads && projectionJid ? s.conversationMeta.get(projectionJid)?.readPointer : undefined)
+  const collapseGaps = activeHistoryState?.gaps
   const collapsedTimeline = useMemo(() => collapseThreads && projectionJid
-    ? collapseThreadReplies(activeMessages, { type: 'chat', jid: projectionJid }) : undefined,
-    [collapseThreads, projectionJid, activeMessages])
+    ? collapseThreadReplies(activeMessages, { type: 'chat', jid: projectionJid }, {
+        readPointer: readFrontier, firstNewRow: firstNewMessageRow, gaps: collapseGaps,
+      }) : undefined,
+    [collapseThreads, projectionJid, activeMessages, readFrontier, firstNewMessageRow, collapseGaps])
   const timelineMessages = collapsedTimeline?.messages ?? activeMessages
 
   const thread = useConversationThread<Message>({
