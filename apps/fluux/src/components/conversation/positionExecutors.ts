@@ -255,6 +255,8 @@ export type ExplicitTargetFrameResult =
     }
 
 export interface ExplicitTargetExecutor {
+  /** A known local target can land in another pane, or wait without fetching its loaded row. */
+  tryRedirect?: () => 'redirected' | 'waiting' | undefined
   reachability: (
     desired: ExplicitTargetRequest['desired'],
     loadAround: SavedPositionLoadAroundStatus,

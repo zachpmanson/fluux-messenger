@@ -79,10 +79,11 @@ import { VirtualRowSizeHistory } from './virtualRowGrowth'
 import { Loader2, ChevronUp, ChevronDown, MessageCircle } from 'lucide-react'
 import { Tooltip } from '../Tooltip'
 import { MessageSelectionBar } from './MessageSelectionBar'
-import { findResidentRowIndex, lastVisibleRowId, messageRowId, messageRowKey, messageRowKeys, messageRowReceipt } from './messageRowIdentity'
+import { findResidentRowIndex, lastVisibleRowId, messageRowId, messageRowKey, messageRowKeys, messageRowReceipt, messageRowRefFromRowId } from './messageRowIdentity'
 import { useArrivalJump } from './useArrivalJump'
 import { ForwardMessageProvider } from './forwardMessageContext'
-import { ThreadUnderlayCoveredContext } from './threadUnderlayContext'
+import { CollapsedThreadTimelineContext, ThreadUnderlayCoveredContext } from './threadUnderlayContext'
+import type { ExplicitTargetRedirect } from './explicitTargetBrowserAdapter'
 
 // Selection is row-identified; an id-less row falls back to its client id.
 const EMPTY_TYPING_USERS: string[] = []
@@ -160,6 +161,15 @@ export function MessageList<T extends BaseMessage>({
   const typingUsers = typing?.users ?? EMPTY_TYPING_USERS
   const formatTypingUser = typing?.format
   const staticMode = !!staticRows
+  const threadProjection = useContext(CollapsedThreadTimelineContext)
+  const collapsed = staticMode ? null : threadProjection
+  const hiddenDivider = useMemo(() => firstNewMessageRow && collapsed?.projection.hiddenTarget(firstNewMessageRow),
+    [collapsed, firstNewMessageRow])
+  const redirectMessageTarget = useMemo<ExplicitTargetRedirect | undefined>(() => collapsed ? (rowId, storeRequest) => {
+    const target = collapsed.projection.hiddenTarget(messageRowRefFromRowId(rowId), true)
+    if (!target) return undefined
+    return collapsed.openTarget(target.selection, target.rowId, storeRequest ? rowId : undefined) ? 'redirected' : 'waiting'
+  } : undefined, [collapsed])
   const getStaticMessageId = staticRows?.getId
   const preserveOrder = staticRows?.preserveOrder
   const localRegionLabel = staticRows?.localRegionLabel
@@ -238,10 +248,10 @@ export function MessageList<T extends BaseMessage>({
   // occupant-id as no evidence, so the two still meet. Off-slice, the ref's own
   // handle is the best name available and the off-window divider path uses it.
   const firstNewRowId = useMemo(() => {
-    if (!firstNewMessageRow) return undefined
+    if (!firstNewMessageRow || hiddenDivider) return undefined
     const index = findMessageRowIndex(deduplicatedMessages, firstNewMessageRow)
     return messageRowId(index === -1 ? firstNewMessageRow : deduplicatedMessages[index])
-  }, [deduplicatedMessages, firstNewMessageRow])
+  }, [deduplicatedMessages, firstNewMessageRow, hiddenDivider])
   // Same currency on both sides: `lastMessageId` is a row handle, so the pointer has
   // to be one too or the live-edge comparison in `entryArbitration` never matches for
   // a room whose messages carry an XEP-0421 occupant-id.
@@ -544,6 +554,7 @@ export function MessageList<T extends BaseMessage>({
   )
 
   const readEvidenceSuspended = useContext(ThreadUnderlayCoveredContext)
+  const liveEdgeEvidenceSuspended = readEvidenceSuspended || !!collapsed
   const typingBandRef = useRef<HTMLDivElement>(null)
   const cancelInteractionRef = useRef<() => void>(() => {})
   const {
@@ -583,7 +594,9 @@ export function MessageList<T extends BaseMessage>({
     targetMessageId,
     onTargetMessageConsumed,
     onLiveEdgeMeasured,
-    readEvidenceSuspended,
+    readEvidenceSuspended: liveEdgeEvidenceSuspended,
+    redirectMessageTarget,
+    projectSavedAnchor: collapsed?.projection.savedAnchor,
     onScrollToTop,
     onLoadAround,
     isLoadingOlder,
@@ -639,12 +652,12 @@ export function MessageList<T extends BaseMessage>({
   // find-on-page at the layout level) and ChatLayout's Escape handler.
   const handleLatestRef = useRef({
     requestMessageTarget, scrollToBottom, observeKeyboardNavigation, isAtBottom,
-    assumeAwayFromBottomForKeyboard, conversationId, readEvidenceSuspended,
+    assumeAwayFromBottomForKeyboard, conversationId, readEvidenceSuspended: liveEdgeEvidenceSuspended,
   })
   useLayoutEffect(() => {
     handleLatestRef.current = {
       requestMessageTarget, scrollToBottom, observeKeyboardNavigation, isAtBottom,
-      assumeAwayFromBottomForKeyboard, conversationId, readEvidenceSuspended,
+      assumeAwayFromBottomForKeyboard, conversationId, readEvidenceSuspended: liveEdgeEvidenceSuspended,
     }
   })
   const handle = useMemo((): MessageListHandle => ({
@@ -1100,6 +1113,18 @@ export function MessageList<T extends BaseMessage>({
         count={dividerCount ?? 0}
         onJump={scrollToMarker}
       />
+
+      {/* The canonical unread boundary is in the pane, not at the older head or at the next row. */}
+      {hiddenDivider && (
+        <div className="shrink-0 px-4 pb-2">
+          <button type="button" className="text-sm text-fluux-brand hover:underline"
+            onClick={() => requestMessageTarget(messageRowRefFromRowId(hiddenDivider.rowId))}>
+            {t('chat.xmppThread.showNewReplies')} · {dividerCount
+              ? t('chat.newMessagesCount', { count: dividerCount, displayCount: formatUnreadCount(dividerCount) })
+              : t('chat.newMessages')}
+          </button>
+        </div>
+      )}
 
       {/* Typing indicator — a band BELOW the scrollport, not inside the scroll content and not an
           overlay on top of it.

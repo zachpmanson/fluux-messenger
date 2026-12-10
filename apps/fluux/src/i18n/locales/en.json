@@ -611,6 +611,7 @@
     },
     "chat": {
         "xmppThread": {
+        "showNewReplies": "Jump to thread reply",
             "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
             "title": "Thread",
             "open": "Open thread",
@@ -1251,6 +1252,8 @@
         "compact": "Compact",
         "densityComfortableDescription": "Roomy spacing, larger avatars.",
         "densityCompactDescription": "Tighter spacing so more fits on screen.",
+        "collapseThreads": "Collapse thread replies",
+        "collapseThreadsDescription": "Keep replies in the thread pane when its first message is available. Applies to rooms and direct messages.",
         "collapseLongMessages": "Collapse long messages",
         "collapseLongMessagesDescription": "Show the start of long messages with a \"Show more\" button. Turn this off to always show the full message.",
         "contactStatusMessage": "Show status messages",

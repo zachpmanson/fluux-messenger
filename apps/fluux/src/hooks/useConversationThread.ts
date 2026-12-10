@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useMemo, useImperativeHandle, type RefObject } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useImperativeHandle, type RefObject } from 'react'
 import type { GapInterval, Message, MessageRowRef, RoomMessage, ViewportEvidenceKey } from '@fluux/sdk'
 import { currentViewportGeneration, getStorageScopeJid, reportViewport } from '@fluux/sdk'
 import { useFileUpload, useLinkPreview, useTypeToFocus, useMode, useMessageSelection, useDragAndDrop } from '@/hooks'
@@ -11,6 +11,7 @@ import type { MessageComposerHandle } from '@/components/MessageComposer'
 import { findLastEditableMessage } from '@/utils/messageUtils'
 import { useExpandedMessagesStore } from '@/stores/expandedMessagesStore'
 import { easterEggMentionStore } from '@/stores/easterEggMentionStore'
+import { useSettingsStore } from '@/stores/settingsStore'
 
 type ThreadMessage = Message | RoomMessage
 
@@ -20,6 +21,7 @@ export interface ConversationThreadSource<M extends ThreadMessage> {
   kind: 'chat' | 'room'
   /** The conversation id (the room's address for a room); undefined while none is open. */
   id: string | undefined
+  supportsThreadCollapse: boolean
   /** The rows the list, find on page, keyboard selection and the last row show. */
   displayMessages: M[]
   /** Every loaded message, including rows a view hides: the last editable message comes from here. */
@@ -59,7 +61,7 @@ const VIEWPORT_LIST_KIND = { chat: 'conversation', room: 'room' } as const
  */
 export function useConversationThread<M extends ThreadMessage>(source: ConversationThreadSource<M>) {
   const {
-    kind, id, displayMessages, allMessages, readAllMessages, fetchOlderHistory, isLoadingOlder, isHistoryComplete, historyGaps, archiveAvailable, windowAtLiveEdge, recenterToLatest,
+    kind, id, supportsThreadCollapse, displayMessages, allMessages, readAllMessages, fetchOlderHistory, isLoadingOlder, isHistoryComplete, historyGaps, archiveAvailable, windowAtLiveEdge, recenterToLatest,
     clearFirstNewMessageId, advanceReadPointer, setTargetMessageId, triggerAnimation, activeAnimation, clearAnimation,
     onSearchInConversation, onShowSavedInConversation, findOnPageRef,
   } = source
@@ -129,7 +131,9 @@ export function useConversationThread<M extends ThreadMessage>(source: Conversat
   // The list's command handle (keyboard navigation, hover scoping). The hook also publishes
   // whether the viewport shows the newest message, so the global focus handler can tell a
   // reader looking at it from a view merely parked at the live edge.
-  const listHandleRef = useMessageListHandle(VIEWPORT_LIST_KIND[kind], id)
+  // Focus may fire before the first hidden arrival (or the preference toggle) commits a render.
+  const blockFocusRead = useCallback(() => supportsThreadCollapse && useSettingsStore.getState().collapseThreads, [supportsThreadCollapse])
+  const listHandleRef = useMessageListHandle(VIEWPORT_LIST_KIND[kind], id, blockFocusRead)
 
   // Clears the send highlight 400 ms after a send
   const handleMessageIdSent = useCallback((messageId: string) => {
@@ -208,9 +212,10 @@ export function useConversationThread<M extends ThreadMessage>(source: Conversat
   // generation and reports measured geometry. The key has no time-varying data, so it keeps one
   // identity per conversation; the generation is an activation value, read on EVERY render so a
   // same-conversation reactivation is picked up instead of echoing a stale token forever.
+  const accountScope = getStorageScopeJid() ?? ''
   const viewportEvidenceKey: ViewportEvidenceKey | null = useMemo(
-    () => (id ? { kind, entityId: id, accountScope: getStorageScopeJid() ?? '' } : null),
-    [kind, id],
+    () => (id ? { kind, entityId: id, accountScope } : null),
+    [kind, id, accountScope],
   )
   const viewportGeneration = viewportEvidenceKey ? currentViewportGeneration(viewportEvidenceKey) : 0
   // Never read the generation INSIDE this callback: closing over this render's token is what
@@ -218,10 +223,20 @@ export function useConversationThread<M extends ThreadMessage>(source: Conversat
   const reportLiveEdge = useCallback(
     (atEdge: boolean) => {
       if (!viewportEvidenceKey) return
-      reportViewport(viewportEvidenceKey, viewportGeneration, atEdge ? 'at-edge' : 'away')
+      reportViewport(viewportEvidenceKey, viewportGeneration, atEdge && !blockFocusRead() ? 'at-edge' : 'away')
     },
-    [viewportEvidenceKey, viewportGeneration],
+    [viewportEvidenceKey, viewportGeneration, blockFocusRead],
   )
+
+  // The SDK uses the *previous* edge report synchronously on ingress. A hidden reply can arrive
+  // before React renders its projection, so opt-in timelines never offer speculative edge evidence.
+  useLayoutEffect(() => {
+    if (!viewportEvidenceKey || !supportsThreadCollapse) return
+    if (blockFocusRead()) reportLiveEdge(false)
+    return useSettingsStore.subscribe((state, previous) => {
+      if (state.collapseThreads && !previous.collapseThreads) reportLiveEdge(false)
+    })
+  }, [reportLiveEdge, viewportEvidenceKey, supportsThreadCollapse, blockFocusRead])
 
   const handleReplayEasterEgg = useCallback(
     (animation: string, senderName: string) => { if (id) triggerAnimation(id, animation, senderName) },

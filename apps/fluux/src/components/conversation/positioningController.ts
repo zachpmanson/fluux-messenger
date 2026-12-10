@@ -734,6 +734,12 @@ export class PositioningController {
     return true
   }
 
+  /** Recheck a pending local or store target after the projection commits, even at equal counts. */
+  refreshExplicitTargetProjection(): void {
+    const run = this.runner.slot('explicit-target')
+    if (run?.purpose === 'navigation') driveExplicitTarget(this.runner, run)
+  }
+
   /** Reapply a settled target when viewport geometry changes, without acquiring follow-live. */
   reconcileMessageTargetAfterResize(input: {
     conversationId: string

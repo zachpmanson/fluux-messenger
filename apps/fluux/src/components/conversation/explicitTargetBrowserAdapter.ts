@@ -32,6 +32,7 @@ export interface ExplicitTargetBrowserAdapterOptions {
   getPassiveContext: () => ExplicitTargetPassiveContext
   getActiveConversationId: () => string
   getStoreTargetMessageId: () => string | null | undefined
+  getTargetRedirect?: () => ExplicitTargetRedirect | undefined
   beginLoop: (lease: PositionExecutionLease) => PositionFrameLoop | null
   setMeasuredAtBottom: (atLiveEdge: boolean) => void
   markNotAtBottom: () => void
@@ -48,11 +49,22 @@ export interface ExplicitTargetBrowserPorts {
   loadAround?: ExplicitTargetExecutor['loadAround']
 }
 
+export type ExplicitTargetRedirect = (rowId: string, storeRequest: boolean) => ReturnType<NonNullable<ExplicitTargetExecutor['tryRedirect']>>
+
 export class ExplicitTargetBrowserAdapter {
   constructor(private readonly options: ExplicitTargetBrowserAdapterOptions) {}
 
   createExecutor(ports: ExplicitTargetBrowserPorts): ExplicitTargetExecutor {
     return {
+      tryRedirect: () => {
+        const redirect = this.options.getTargetRedirect?.()
+        if (!redirect) return undefined
+        if (this.options.getActiveConversationId() !== ports.conversationId ||
+            (ports.consumeStoreTarget && this.options.getStoreTargetMessageId() !== ports.messageReference)) return 'waiting'
+        const result = redirect(ports.messageReference, ports.consumeStoreTarget)
+        if (result === 'redirected' && ports.consumeStoreTarget) this.options.consumeStoreTarget()
+        return result
+      },
       reachability: (desired, loadAround) => {
         const scroller = this.options.getScroller()
         const virtualizer = this.options.getVirtualizer()

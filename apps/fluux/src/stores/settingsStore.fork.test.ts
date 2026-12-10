@@ -23,6 +23,7 @@ describe('fork settings after restacking', () => {
     ['showStatusMessage', 'setShowStatusMessage', 'fluux-status-message'],
     ['sendReadReceipts', 'setSendReadReceipts', 'fluux-send-read-receipts'],
     ['collapseLongMessages', 'setCollapseLongMessages', 'fluux-collapse-long'],
+    ['collapseThreads', 'setCollapseThreads', 'fluux-collapse-threads'],
     ['showInChatReactionNotifications', 'setShowInChatReactionNotifications', 'fluux-in-chat-reaction-notifications'],
   ] as const)('persists %s independently of upstream settings', (field, setter, storageKey) => {
     const upstream = {
@@ -65,6 +66,8 @@ describe('fork settings after restacking', () => {
     first.getState().setSlashCommandsEnabled(true)
     first.getState().setShowStatusMessage(true)
     first.getState().setSendReadReceipts(true)
+    expect(first.getState().collapseThreads).toBe(false)
+    first.getState().setCollapseThreads(true)
     first.getState().setCollapseLongMessages(true)
     first.getState().setShowInChatReactionNotifications(true)
     first.getState().setAvatarShape('circle')
@@ -72,7 +75,7 @@ describe('fork settings after restacking', () => {
     const second = (await import('./settingsStore')).useSettingsStore
     expect(second.getState()).toMatchObject({
       markdownEnabled: true, slashCommandsEnabled: true, showStatusMessage: true,
-      sendReadReceipts: true, collapseLongMessages: true, showInChatReactionNotifications: true,
+      sendReadReceipts: true, collapseLongMessages: true, collapseThreads: true, showInChatReactionNotifications: true,
       avatarShape: 'circle', readingWidth: 800, readingWidthEnabled: true,
     })
   })

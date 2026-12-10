@@ -28,7 +28,7 @@ import { useMentionReferences } from './composer/useMentionReferences'
 import { RoomComposer, type RoomComposerProps } from './composer/RoomComposer'
 import { usesMobileEnterKey } from './composer/mobileEnter'
 import { createRoomThreadDrafts, type RoomThreadDrafts } from './conversation/roomThreadDrafts'
-import { resolveRoomThreadReply, type RoomThreadReplyTarget, type RoomThreadSelection } from './conversation/xmppThread'
+import { collapseThreadReplies, resolveRoomThreadReply, type RoomThreadReplyTarget, type RoomThreadSelection } from './conversation/xmppThread'
 import { ConversationThread } from './conversation/ConversationThread'
 import { ResizableRightPanel } from './conversation/ResizableRightPanel'
 import { useConversationThread } from '@/hooks/useConversationThread'
@@ -234,11 +234,20 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   }, [activeRoomJid])
 
 
+  const collapseThreads = useSettingsStore(s => s.collapseThreads)
+  const projectionJid = activeRoom?.jid
+  const suppressDelayedHeads = activeRoom?.isPrivate === true
+  const collapsedTimeline = useMemo(() => collapseThreads && projectionJid
+    ? collapseThreadReplies(displayMessages, { type: 'groupchat', jid: projectionJid, suppressDelayedHeads }) : undefined,
+    [collapseThreads, projectionJid, displayMessages, suppressDelayedHeads])
+  const timelineMessages = collapsedTimeline?.messages ?? displayMessages
+
   const thread = useConversationThread<RoomMessage>({
     kind: 'room',
+    supportsThreadCollapse: true,
     id: activeRoom?.jid,
     // The list, find, selection and last row skip ignored and spam rows; the last editable message does not
-    displayMessages,
+    displayMessages: timelineMessages,
     allMessages: activeMessages,
     readAllMessages: readActiveRoomMessages,
     fetchOlderHistory,
@@ -403,6 +412,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
         mediaAutoLoad={mediaAutoLoad}
         rootClassName="flex flex-1 min-h-0 relative"
         xmppMessages={displayMessages}
+        collapsedTimeline={collapsedTimeline}
         renderXmppList={(messages, listId, landOn, selection, acceptedSendId) => (
           <RoomMessageList
             threadListId={listId}
@@ -517,7 +527,8 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
               <RoomMessageList
                 {...thread.listProps}
                 peerReadMarkers={peerReadMarkers}
-                messages={displayMessages}
+                messages={timelineMessages}
+                residentMessages={displayMessages}
                 identityMessages={activeMessages}
                 loadedMessageCount={activeMessages.length}
                 messageIngressVersion={activeMessageIngressVersion}
@@ -817,6 +828,7 @@ export const RoomMessageList = memo(function RoomMessageList({
   threadListId,
   threadLanding,
   acceptedSendId,
+  residentMessages = messages,
   identityMessages = messages,
   loadedMessageCount: suppliedLoadedMessageCount,
   messageIngressVersion,
@@ -879,6 +891,7 @@ export const RoomMessageList = memo(function RoomMessageList({
   threadListId?: string
   threadLanding?: StaticContextLanding
   acceptedSendId?: string
+  residentMessages?: readonly RoomMessage[]
   identityMessages?: readonly RoomMessage[]
   loadedMessageCount?: number
   messageIngressVersion?: number
@@ -965,8 +978,8 @@ export const RoomMessageList = memo(function RoomMessageList({
   // poll that closed, so it stays reactive without re-rendering unrelated rows.
   const closedPollIds = useMemo(() => {
     const ids = new Set<string>()
-    const polls = messages.filter(message => message.poll)
-    for (const msg of messages) {
+    const polls = residentMessages.filter(message => message.poll)
+    for (const msg of residentMessages) {
       if (msg.pollClosed?.pollMessageId) {
         const authorPolls = polls.filter(poll => poll.occupantId && msg.occupantId
           ? poll.occupantId === msg.occupantId : poll.from === msg.from)
@@ -976,11 +989,11 @@ export const RoomMessageList = memo(function RoomMessageList({
       }
     }
     return ids
-  }, [messages])
+  }, [residentMessages])
 
   // Resolve reply identities once per resident message window. The lookup
   // includes stanza/origin aliases, matching reply resolution elsewhere.
-  const messagesById = useMemo(() => createMessageLookup(messages), [messages])
+  const messagesById = useMemo(() => createMessageLookup(residentMessages), [residentMessages])
 
   const [previousMentionColors, setPreviousMentionColors] = useState<ReadonlyMap<string, string>>()
   const identityKey = JSON.stringify([getStorageScopeJid(), room.jid])

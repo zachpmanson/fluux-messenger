@@ -49,7 +49,7 @@ import {
   DirectionalHistoryWindowCoordinator,
   type DirectionalHistoryRequestFacts,
 } from './directionalHistoryWindowCoordinator'
-import { TARGET_HIGHLIGHT_MS } from './explicitTargetBrowserAdapter'
+import { TARGET_HIGHLIGHT_MS, type ExplicitTargetRedirect } from './explicitTargetBrowserAdapter'
 import { decideOnNewMessage } from './newMessageDecision'
 import { createArrivalBaseline } from './arrivalBaseline'
 import { useScrollExecutors } from './useScrollExecutors'
@@ -253,6 +253,8 @@ export interface UseMessageListScrollOptions {
   onLiveEdgeMeasured?: (atEdge: boolean) => void
   /** Withhold read evidence, without changing the positioning controller. */
   readEvidenceSuspended?: boolean
+  redirectMessageTarget?: ExplicitTargetRedirect
+  projectSavedAnchor?: (rowId: string) => string | undefined
   onInteractionEnd?: () => void
 }
 
@@ -381,6 +383,8 @@ export function useMessageListScroll({
   virtualizer,
   onLiveEdgeMeasured,
   readEvidenceSuspended = false,
+  redirectMessageTarget,
+  projectSavedAnchor,
   onInteractionEnd,
 }: UseMessageListScrollOptions): UseMessageListScrollResult {
   const targetMessageId = targetMessageReference == null ? targetMessageReference : messageTargetRowId(targetMessageReference)
@@ -849,6 +853,8 @@ export function useMessageListScroll({
       isLoadingOlder: () => live.isLoadingOlder,
       getLoadAround: () => live.onLoadAround,
       getStoreTargetMessageId: () => live.targetMessageId,
+      redirectMessageTarget,
+      projectSavedAnchor,
       consumeStoreTarget: () => live.onTargetMessageConsumed?.(),
       observeGeometry: (id, resetInput) => {
         if (resetInput) cancelMediaBatch()
@@ -2687,6 +2693,10 @@ export function useMessageListScroll({
     flow.passiveEvents = []
     for (const event of events) runPassiveEvent(event)
   })
+
+  useEffect(() => {
+    if (redirectMessageTarget) positioningControllerRef.current?.refreshExplicitTargetProjection()
+  }, [redirectMessageTarget])
 
   // ==========================================================================
   // RETURN

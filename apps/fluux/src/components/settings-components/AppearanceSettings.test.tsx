@@ -50,6 +50,19 @@ beforeEach(() => {
 })
 
 describe('AppearanceSettings', () => {
+  it('toggles collapse thread replies without changing long-message collapsing', () => {
+    const state = useSettingsStore.getState()
+    expect(state.collapseThreads).toBe(false)
+    render(<AppearanceSettings />)
+    const toggle = screen.getByRole('switch', { name: 'settings.collapseThreads' })
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+    expect(toggle).toBeChecked()
+    expect(useSettingsStore.getState().collapseLongMessages).toBe(state.collapseLongMessages)
+    fireEvent.click(toggle)
+    expect(toggle).not.toBeChecked()
+  })
+
   it('does not offer conversation width controls', () => {
     useSettingsStore.setState({ readingWidthEnabled: true })
     render(<AppearanceSettings />)

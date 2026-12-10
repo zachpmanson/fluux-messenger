@@ -1,6 +1,6 @@
-import { directThreadHeadId, getResource, getRoomModerationId, type Message, type RoomMessage } from '@fluux/sdk'
+import { directThreadHeadId, getResource, getRoomModerationId, isMessageRow, type Message, type MessageRowRef, type RoomMessage } from '@fluux/sdk'
 import { isSpamModerated } from '@/utils/spamModeration'
-import { messageRowKey } from './messageRowIdentity'
+import { messageRowId, messageRowKey, messageRowRefFromRowId } from './messageRowIdentity'
 
 export type ThreadMessage = Message | RoomMessage
 export type ThreadProtection = 'cleartext' | 'encrypted'
@@ -125,6 +125,82 @@ export function indexRoomThreads(messages: readonly ThreadMessage[], roomJid: st
   }
   for (const [key, head] of heads) if (head && tokens.has(key)) rows.add(key, head)
   return { heads, tokens, count: rows.count, suppressDelayedHeads }
+}
+
+export interface CollapsedThreadTimeline {
+  /** A canonical handle and exact pane scope, never an alias to the head. */
+  hiddenTarget(ref: MessageRowRef, allowWireAlias?: boolean): { selection: ThreadSelection; rowId: string } | undefined
+  /** A geometry-only fallback for a saved position whose row is resident but hidden. */
+  savedAnchor(rowId: string): string | undefined
+}
+
+function eligibleForCollapse(row: ThreadMessage) {
+  return !row.isRetracted && !row.deliveryError && !row.unsupportedEncryption &&
+    (!row.contentAvailability || row.contentAvailability.state === 'ready') &&
+    (row.type === 'chat' || (!row.systemEvent && !isSpamModerated(row)))
+}
+
+/** Project only replies with a unique, eligible and addressable loaded head. Fail open otherwise. */
+export function collapseThreadReplies<T extends ThreadMessage>(
+  messages: T[],
+  scope: { type: 'groupchat'; jid: string; suppressDelayedHeads: boolean } | { type: 'chat'; jid: string },
+): CollapsedThreadTimeline & { messages: T[] } {
+  const heads = scope.type === 'groupchat'
+    ? indexRoomThreads(messages, scope.jid, scope.suppressDelayedHeads).heads
+    : indexDirectThreads(messages, scope.jid).heads
+  const byHandle = new Map<string, T | null>()
+  const clientCounts = new Map<string, number>()
+  for (const message of messages) {
+    const id = messageRowId(message)
+    if (id) byHandle.set(id, byHandle.has(id) ? null : message)
+    if (message.id) clientCounts.set(message.id, (clientCounts.get(message.id) ?? 0) + 1)
+  }
+  const hidden = new Map<ThreadMessage, { selection: ThreadSelection; rowId: string }>()
+  const timeline = messages.filter(message => {
+    const selection = explicitThreadSelection(message)
+    // The static pane does not offer poll voting or closing. Keep the interactive poll in the live list.
+    if (!selection || selection.type !== scope.type || selection.conversationId !== scope.jid ||
+        message.poll || !eligibleForCollapse(message)) return true
+    const head = heads.get(selection.type === 'chat' ? directThreadKey(selection) : selection.threadId)
+    const rowId = messageRowId(message)
+    const headId = head && messageRowId(head)
+    if (!rowId || byHandle.get(rowId) !== message || !head || !headId || byHandle.get(headId) !== head ||
+        !eligibleForCollapse(head)) return true
+    const ref = messageRowRefFromRowId(rowId)
+    if (!ref.occupantId && !ref.stanzaId && !ref.originId && clientCounts.get(ref.id) !== 1) return true
+    hidden.set(message, { selection, rowId })
+    return false
+  })
+  const findUnique = (ref: MessageRowRef, allowWireAlias = false) => {
+    if (!hidden.size) return undefined
+    // Prefer the exact qualified handle, even when a legacy row shares its client id.
+    const qualified = ref.occupantId || ref.stanzaId || ref.originId || ref.unconfirmed !== undefined
+    const exact = qualified && byHandle.get(messageRowId(ref) ?? '')
+    if (exact) return hidden.has(exact) ? exact : undefined
+    // Use resident client/confirmation aliases, but require uniqueness. Never downgrade a qualifier.
+    let candidates = messages.filter(message => isMessageRow(message, ref))
+    if (allowWireAlias && !candidates.length && !qualified) {
+      candidates = messages.filter(message => message.stanzaId === ref.id || message.originId === ref.id)
+    }
+    return candidates.length === 1 && hidden.has(candidates[0]) ? candidates[0] : undefined
+  }
+  return {
+    messages: hidden.size ? timeline : messages,
+    hiddenTarget(ref, allowWireAlias) {
+      const row = findUnique(ref, allowWireAlias)
+      return row && hidden.get(row)
+    },
+    savedAnchor(rowId) {
+      const row = findUnique(messageRowRefFromRowId(rowId))
+      if (!row) return undefined
+      const index = messages.indexOf(row)
+      // Pick the closest surviving predecessor (or the first survivor), never a thread-head alias.
+      for (let i = index - 1; i >= 0; i--) {
+        if (!hidden.has(messages[i])) return messageRowId(messages[i])
+      }
+      return timeline[0] && messageRowId(timeline[0])
+    },
+  }
 }
 
 export function loadedThreadMessages(messages: readonly ThreadMessage[], selection: ThreadSelection, head?: ThreadMessage | null) {

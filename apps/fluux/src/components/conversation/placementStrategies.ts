@@ -744,7 +744,7 @@ export function startExplicitTargetRun(
 }
 
 export function driveExplicitTarget(r: Runner, run: ExplicitRun): void {
-  if (!r.isCurrent(run) || run.loop) return
+  if (!r.isCurrent(run) || redirectExplicitTarget(r, run) || run.loop) return
   const loadAround = r.loadAroundStatus(run)
   const reachability = r.probe<ReachabilityFacts | null>(
     conversationOf(run),
@@ -770,6 +770,13 @@ export function driveExplicitTarget(r: Runner, run: ExplicitRun): void {
     // window refresh can make it reachable.
     r.advance(run, TARGET_NOT_INDEXED)
   }
+}
+
+function redirectExplicitTarget(r: Runner, run: ExplicitRun): boolean {
+  if (run.purpose !== 'navigation' || !run.executor.tryRedirect) return false
+  const redirect = r.probe(conversationOf(run), 'explicit-target-redirect', undefined, run.executor.tryRedirect)
+  if (redirect === 'redirected') finishExplicitTarget(r, run, true)
+  return redirect !== undefined
 }
 
 function startExplicitTargetLoop(r: Runner, run: ExplicitRun): void {

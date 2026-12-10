@@ -19,13 +19,16 @@ import { useFocusZones } from '@/hooks/useFocusZones'
 import { setPlatformForTesting } from '@/platform'
 import type { ComposerInputElement } from './composer/composerInput'
 import { formatLocalizedDate } from '@/utils/dateFormat'
-import { DirectThreadWriteUncertainError, E2EEManager, InMemoryStorageBackend, RoomThreadSendUnconfirmedError, directThreadHeadId, type ContactIdentity, type Message, type RoomMessage, type Room } from '@fluux/sdk'
+import { DirectThreadWriteUncertainError, E2EEManager, InMemoryStorageBackend, RoomThreadSendUnconfirmedError, directThreadHeadId, messageRowRef, type ContactIdentity, type Message, type RoomMessage, type Room } from '@fluux/sdk'
 import { createRoomThreadDrafts } from './conversation/roomThreadDrafts'
 import type { ConversationEncryptionState } from '@/hooks/useConversationEncryptionState'
 import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import type { MessageListProps } from './conversation/MessageList'
 import { messageRowId } from './conversation/messageRowIdentity'
 import { ThreadUnderlayCoveredContext } from './conversation/threadUnderlayContext'
+import { scrollStateManager } from '@/utils/scrollStateManager'
+import { isViewportAtBottom } from '@/utils/viewportAtBottom'
+import { useSettingsStore } from '@/stores/settingsStore'
 import { easterEggMentionStore } from '@/stores/easterEggMentionStore'
 import { ChatView } from './ChatView'
 import { RoomView } from './RoomView'
@@ -39,6 +42,8 @@ const h = vi.hoisted(() => ({
   account: 'me@example.com',
   connectionStatus: 'online',
   listProps: null as unknown,
+  realTimeline: false,
+  getStoreTarget: undefined as undefined | (() => unknown),
   previewListProps: null as unknown,
   composerProps: null as null | Record<string, unknown>,
   headerProps: null as null | Record<string, unknown>,
@@ -101,6 +106,12 @@ vi.mock('@fluux/sdk/stores', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@fluux/sdk/stores')>()
   return {
     ...actual,
+    chatStore: {
+      ...actual.chatStore,
+      getState: () => ({ ...actual.chatStore.getState(),
+        activeConversationId: (h.chat?.activeConversation as { id: string } | undefined)?.id,
+        targetMessageId: h.getStoreTarget ? h.getStoreTarget() : h.chat?.targetMessageId }),
+    },
     connectionStore: {
       ...actual.connectionStore,
       getState: () => ({ ...actual.connectionStore.getState(), status: h.connectionStatus }),
@@ -112,6 +123,7 @@ vi.mock('@fluux/sdk/stores', async (importOriginal) => {
     roomStore: {
       getState: () => ({
         triggerAnimation: h.triggerAnimation, setTargetMessageId: h.setTargetMessageId,
+        activeRoomJid: (h.roomObject as Room | undefined)?.jid, targetMessageId: h.getStoreTarget ? h.getStoreTarget() : h.room?.targetMessageId,
         activeRoom: () => h.roomObject, activeMessages: () => (h.room as { activeMessages: unknown[] }).activeMessages,
         messages: new Map(h.roomObject ? [[(h.roomObject as Room).jid, h.room?.activeMessages]] : []), getRoom: () => h.roomObject, getDraft: () => '', setDraft: () => {}, clearDraft: () => {}, clearFirstNewMessageId: () => {}, dismissPoll: () => {},
       }),
@@ -170,6 +182,7 @@ vi.mock('./conversation/MessageList', async (importOriginal) => {
         return <actual.MessageList {...props} />
       }
       h.listProps = props
+      if (h.realTimeline) return <div data-testid="list"><actual.MessageList {...props} /></div>
       const rows = props.timeline.messages
       return (
         <div data-testid="list" data-read-suspended={covered}>
@@ -379,6 +392,9 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     h.referencedRoomRow = undefined
     baseActive.sendMessage.mockReset()
     h.listProps = null
+    h.realTimeline = false
+    h.getStoreTarget = undefined
+    useSettingsStore.setState({ collapseThreads: false })
     h.previewListProps = null
     h.composerProps = null
     h.headerProps = null
@@ -401,11 +417,145 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     URL.revokeObjectURL = vi.fn()
   })
 
-  afterEach(() => { vi.useRealTimers() })
+  afterEach(() => {
+    useSettingsStore.setState({ collapseThreads: false })
+    vi.useRealTimers()
+  })
 
   describe('explicit XMPP threads', () => {
     const panelRows = (panel: HTMLElement) => [...panel.querySelectorAll<HTMLElement>('[data-message-row-id]')]
     const panelBodies = (panel: HTMLElement) => panelRows(panel).map(row => row.querySelector('[data-message-body]')?.getAttribute('data-message-body'))
+
+    const collapseFixture = () => {
+      const head = kind.name === 'room' ? roomMessage('head', { stanzaId: 'room-head' }) : chatMessage('head')
+      const roomToken = head.type === 'groupchat' ? head.stanzaId! : directThreadHeadId(head)!
+      const replyOptions = { threadId: roomToken, timestamp: new Date(head.timestamp.getTime() + 1000) }
+      const hidden = kind.name === 'room'
+        ? roomMessage('hidden', { ...replyOptions, occupantId: 'exact-occupant', stanzaId: 'room-reply' })
+        : chatMessage('hidden', replyOptions)
+      return { head, hidden, ref: messageRowRef(hidden) }
+    }
+
+    it('projects only the live list, keeps the loaded count and opens exact hidden targets', async () => {
+      h.realTimeline = true
+      const { head, hidden, ref } = collapseFixture()
+      const loaded = [head, hidden]
+      kind.activate(firstId, loaded)
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      Object.assign(active, { firstNewMessageRow: ref, firstNewMessageCount: 1, readPointerRow: messageRowRef(head) })
+      const view = kind.mount()
+      expect(listProps().timeline.messages).toBe(loaded)
+      expect(within(screen.getByTestId('list')).getByText(hidden.body)).toBeInTheDocument()
+      act(() => useSettingsStore.getState().setCollapseThreads(true))
+      expect(within(screen.getByTestId('list')).queryByText(hidden.body)).toBeNull()
+      expect(listProps().readMarkers?.firstNewRow).toBe(ref)
+      expect(listProps().readMarkers?.readPointerRow).toEqual(messageRowRef(head))
+      const opener = within(screen.getByTestId('list')).getByRole('button', { name: 'chat.xmppThread.open' })
+      expect(opener).toHaveTextContent('2')
+      fireEvent.click(opener)
+      let panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      expect(panelBodies(panel)).toEqual([head.body, hidden.body])
+      expect((h.previewListProps as MessageListProps<Message>).staticRows?.landOn?.highlight).toBe(false)
+      fireEvent.click(within(panel).getByRole('button', { name: 'common.close' }))
+
+      fireEvent.click(screen.getByRole('button', { name: /chat.xmppThread.showNewReplies/ }))
+      panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      await waitFor(() => expect(panelRows(panel)[1]).toHaveClass('message-highlight-persistent'))
+      expect(panelRows(panel)[1]).toHaveAttribute('data-message-row-id', messageRowId(hidden))
+      expect(baseActive.loadMessagesAround).not.toHaveBeenCalled()
+      expect(sdk.clearFirstNewMessageId).not.toHaveBeenCalled()
+      expect(sdk.advanceReadPointer).not.toHaveBeenCalledWith(firstId, ref)
+      act(() => useSettingsStore.getState().setCollapseThreads(false))
+      expect(listProps().timeline.messages).toBe(loaded)
+      expect(within(screen.getByTestId('list')).getByText(hidden.body)).toBeInTheDocument()
+      view.unmount()
+    })
+
+    it('rechecks the store target against newly loaded hidden rows even at the same projected count', async () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden, ref } = collapseFixture()
+      kind.activate(firstId, [head])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      let resolveAround!: () => void
+      const around = vi.fn((_ref: unknown, _signal?: AbortSignal) => new Promise<void>(resolve => { resolveAround = resolve }))
+      const consume = vi.fn(() => { active.targetMessageId = undefined })
+      Object.assign(active, { targetMessageId: ref, loadMessagesAround: around, clearTargetMessageId: consume })
+      const view = kind.mount()
+      await waitFor(() => expect(around).toHaveBeenCalledTimes(1))
+      expect(around.mock.calls[0]).toEqual(expect.arrayContaining([ref]))
+      expect(screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })).toBeNull()
+      active.activeMessages = [head, hidden]
+      const View = kind.name === 'chat' ? ChatView : RoomView
+      view.rerender(<View />)
+      await act(async () => resolveAround())
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      expect((h.previewListProps as MessageListProps<Message>).staticRows?.landOn).toMatchObject({ rowId: messageRowId(hidden), highlight: true })
+      expect(panelBodies(panel)).toEqual([head.body, hidden.body])
+      expect(consume).toHaveBeenCalledTimes(1)
+      expect(around).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not open or consume a hidden store request superseded before its render', async () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden, ref } = collapseFixture()
+      kind.activate(firstId, [head, hidden])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      const consume = vi.fn()
+      Object.assign(active, { targetMessageId: ref, clearTargetMessageId: consume })
+      h.getStoreTarget = () => 'a-new-request'
+      kind.mount()
+      await act(async () => {})
+      expect(screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })).toBeNull()
+      expect(consume).not.toHaveBeenCalled()
+      expect(baseActive.loadMessagesAround).not.toHaveBeenCalled()
+    })
+
+    it('restores a saved but now-hidden anchor locally without loading history', async () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden, ref } = collapseFixture()
+      kind.activate(firstId, [head, hidden])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      active.readPointerRow = ref
+      scrollStateManager.enterConversation(firstId, 2)
+      scrollStateManager.leaveConversation(firstId, 100, 900, 300, { messageId: messageRowId(hidden)!, fraction: 0.5 })
+      const view = kind.mount()
+      await act(async () => {})
+      expect(baseActive.loadMessagesAround).not.toHaveBeenCalled()
+      expect(listProps().readMarkers?.readPointerRow).toBe(ref)
+      expect(screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })).toBeNull()
+      view.unmount()
+      scrollStateManager.clearSavedScrollState(firstId)
+    })
+
+    it('revokes cached edge evidence synchronously before the first hidden arrival and keeps onSeen', () => {
+      const { head, hidden } = collapseFixture()
+      kind.activate(firstId, [head])
+      const view = kind.mount()
+      const markers = listProps().readMarkers!
+      const registered = kind.name === 'chat' ? 'conversation' : 'room'
+      const handle = listProps().handleRef as { current: { isAtBottom: () => boolean } | null }
+      handle.current = { isAtBottom: () => true }
+      markers.onLiveEdgeMeasured!(true)
+      expect(h.reportViewport).toHaveBeenLastCalledWith(expect.objectContaining({ entityId: firstId }), 7, 'at-edge')
+      expect(isViewportAtBottom(registered, firstId)).toBe(true)
+      act(() => {
+        useSettingsStore.getState().setCollapseThreads(true)
+        // No React commit or list geometry change yet. This is the cached answer SDK ingress
+        // and the focus registry would consult now, before the next projected render.
+        expect(h.reportViewport).toHaveBeenLastCalledWith(expect.objectContaining({ entityId: firstId }), 7, 'away')
+        expect(isViewportAtBottom(registered, firstId)).toBe(false)
+        kind.activate(firstId, [head, hidden])
+      })
+      expect(listProps().timeline.messages).toEqual([head])
+      markers.onLiveEdgeMeasured!(true)
+      expect(h.reportViewport).toHaveBeenLastCalledWith(expect.objectContaining({ entityId: firstId }), 7, 'away')
+      listProps().readMarkers!.onSeen!(messageRowId(head)!)
+      expect(sdk.advanceReadPointer).toHaveBeenCalledWith(firstId, messageRowRef(head))
+      view.unmount()
+    })
 
     it('shows exact matches in timeline order and leaves the original rows in place', () => {
       const [first, second, third] = kind.messages()

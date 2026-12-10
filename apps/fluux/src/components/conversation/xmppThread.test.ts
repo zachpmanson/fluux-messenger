@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Message, RoomMessage } from '@fluux/sdk'
-import { directThreadHead, directThreadKey, explicitThreadSelection, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadHeadId } from './xmppThread'
+import { messageRowRef, type Message, type RoomMessage } from '@fluux/sdk'
+import { messageRowId } from './messageRowIdentity'
+import { collapseThreadReplies, directThreadHead, directThreadKey, explicitThreadSelection, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadHeadId } from './xmppThread'
 
 const alice = 'alice@example.org'
 const bob = 'bob@example.org'
@@ -63,6 +64,84 @@ describe('direct XMPP head lookup', () => {
     expect(lookup(rows, bob, selection)).toEqual([protectedHead, protectedReply])
     expect(lookup(rows, bob, directThreadHead(plainHead, bob)!)).toEqual([plainHead, cleartext])
     expect(explicitThreadSelection(forgedOuter)).toBeUndefined()
+  })
+})
+
+describe('collapsed thread timeline', () => {
+  it('retains the real head even when a loaded reply sorts before it', () => {
+    const head = row()
+    const selection = directThreadHead(head, bob)!
+    const first = row({ id: 'first', threadId: selection.threadId })
+    const second = row({ id: 'second', threadId: selection.threadId })
+    const quoted = row({ id: 'quote', replyTo: { id: head.id } })
+    const rows = [first, quoted, head, second]
+    const scope = { type: 'chat', jid: bob } as const
+    expect(collapseThreadReplies(rows, scope).messages).toEqual([quoted, head])
+    expect(lookup(rows, bob, selection)).toEqual([head, first, second])
+    const continuation = [quoted, first, second]
+    expect(collapseThreadReplies(continuation, scope).messages).toBe(continuation)
+  })
+
+  it('keeps protection scopes separate and fails open for missing or colliding heads', () => {
+    const head = row()
+    const token = directThreadHead(head, bob)!.threadId
+    const plain = row({ id: 'plain', threadId: token })
+    const encrypted = row({ id: 'encrypted', threadId: token, threadIsProtected: true,
+      securityContext: { protocolId: 'openpgp', trust: 'verified' } })
+    const other = row({ id: 'different-peer', conversationId: alice, threadId: token })
+    const rows = [head, plain, encrypted, other]
+    const scope = { type: 'chat', jid: bob } as const
+    expect(collapseThreadReplies(rows, scope).messages).toEqual([head, encrypted, other])
+    const ambiguous = [...rows, { ...head, stanzaId: 'second-archive-id' }]
+    expect(collapseThreadReplies(ambiguous, scope).messages).toBe(ambiguous)
+    const failed = [head, { ...plain, deliveryError: { condition: 'service-unavailable' } } as Message]
+    expect(collapseThreadReplies(failed, scope).messages).toBe(failed)
+  })
+})
+
+describe('collapsed room projection identities', () => {
+  const jid = 'studio@conference.example.org'
+  const roomRow = (fields: Partial<RoomMessage> = {}): RoomMessage => ({
+    type: 'groupchat', roomJid: jid, from: jid + '/nick', nick: 'nick', id: 'head', stanzaId: 'server-head', originId: undefined, occupantId: undefined,
+    body: 'body', timestamp: new Date(100), isOutgoing: false, ...fields,
+  })
+  const scope = { type: 'groupchat', jid, suppressDelayedHeads: false } as const
+
+  it('routes exact occupant-qualified targets, not a reused raw id; preserves whispers', () => {
+    const head = roomRow()
+    const hidden = roomRow({ id: 'reply', occupantId: 'alice', stanzaId: 'alice-reply', threadId: head.stanzaId })
+    const visible = roomRow({ id: 'reply', occupantId: 'bob', stanzaId: 'bob-reply', isPrivate: true, threadId: head.stanzaId })
+    const nonThread = roomRow({ id: 'nearby', stanzaId: 'nearby-stanza' })
+    const result = collapseThreadReplies([head, visible, nonThread, hidden], scope)
+    expect(result.messages).toEqual([head, visible, nonThread])
+    expect(result.hiddenTarget({ id: hidden.id }, true)).toBeUndefined()
+    expect(result.hiddenTarget(messageRowRef(visible), true)).toBeUndefined()
+    expect(result.hiddenTarget(messageRowRef(hidden), true)).toEqual({
+      rowId: messageRowId(hidden), selection: { type: 'groupchat', conversationId: jid, threadId: head.stanzaId },
+    })
+    expect(result.savedAnchor(messageRowId(hidden)!)).toBe(messageRowId(nonThread))
+  })
+
+  it('keeps interactive polls in the normal timeline without removing them from the pane', () => {
+    const head = roomRow()
+    const threadId = head.stanzaId!
+    const reply = roomRow({ id: 'ordinary-reply', stanzaId: 'reply-stanza', threadId })
+    const poll = roomRow({ id: 'poll', stanzaId: 'poll-stanza', threadId, poll: {
+      title: 'Pick a time', options: [{ emoji: '1️⃣', label: 'Now' }, { emoji: '2️⃣', label: 'Later' }],
+      settings: { allowMultiple: false, hideResultsBeforeVote: false },
+    } })
+    const rows = [head, reply, poll]
+    expect(collapseThreadReplies(rows, scope).messages).toEqual([head, poll])
+    expect(loadedThreadMessages(rows, { type: 'groupchat', conversationId: jid, threadId }, head)).toEqual(rows)
+  })
+
+  it('does not hide a repeated unaddressable handle or replies to a withheld delayed head', () => {
+    const head = roomRow({ isDelayed: true })
+    const reply = roomRow({ id: 'reply', stanzaId: undefined, threadId: head.stanzaId })
+    const ambiguous = [head, reply, { ...reply, timestamp: new Date(200) }]
+    expect(collapseThreadReplies(ambiguous, scope).messages).toBe(ambiguous)
+    const delayed = [head, reply]
+    expect(collapseThreadReplies(delayed, { ...scope, suppressDelayedHeads: true }).messages).toBe(delayed)
   })
 })
 

@@ -40,7 +40,7 @@ import { SavedPositionBrowserAdapter } from './savedPositionBrowserAdapter'
 import type { MessageRowRef } from '@fluux/sdk'
 import { messageRowRefFromRowId } from './messageRowIdentity'
 import { UnreadMarkerBrowserAdapter } from './unreadMarkerBrowserAdapter'
-import { ExplicitTargetBrowserAdapter } from './explicitTargetBrowserAdapter'
+import { ExplicitTargetBrowserAdapter, type ExplicitTargetRedirect } from './explicitTargetBrowserAdapter'
 import { LiveEdgeBrowserAdapter } from './liveEdgeBrowserAdapter'
 import {
   AnchorPreservationBrowserAdapter,
@@ -101,6 +101,8 @@ export interface ScrollExecutorPorts {
     | ((anchorRow: MessageRowRef, signal?: AbortSignal) => Promise<unknown> | void)
     | undefined
   getStoreTargetMessageId: () => string | null | undefined
+  redirectMessageTarget?: ExplicitTargetRedirect
+  projectSavedAnchor?: (rowId: string) => string | undefined
   consumeStoreTarget: () => void
   recordProgrammaticWrite: (conversationId: string, at: number) => void
   refreshScrollToBottomFab: () => void
@@ -426,6 +428,7 @@ export function useScrollExecutors({
       }),
       beginLoop: (lease) => beginControllerFrameLoop('restore-anchor', lease),
       anchorAdapter: getBottomFractionAnchorBrowser(),
+      projectAnchor: (id) => portsRef.current.projectSavedAnchor?.(id),
     })
     return browser.createExecutor({
       liveEdge: createLiveEdgeExecutor('restore-fallback'),
@@ -534,6 +537,7 @@ export function useScrollExecutors({
         portsRef.current.getActiveConversationId(),
       getStoreTargetMessageId: () =>
         portsRef.current.getStoreTargetMessageId(),
+      getTargetRedirect: () => portsRef.current.redirectMessageTarget,
       beginLoop: (lease) => beginControllerFrameLoop('target', lease),
       setMeasuredAtBottom,
       markNotAtBottom: () => { isAtBottomRef.current = false },
