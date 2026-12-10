@@ -2,6 +2,7 @@ export type AvatarShape = 'circle' | 'square'
 import { create } from 'zustand'
 import { persistPushSoundEnabled, SOUND_KEY, SOUND_CHANGED_AT_KEY } from '../utils/pushSoundPreference'
 import type { ArchivingDefault } from '@fluux/sdk'
+import { DEFAULT_QUICK_REACTIONS, isQuickReaction, isQuickReactions, type QuickReactionSlot, type QuickReactions } from '../utils/quickReactions'
 
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type TimeFormat = '12h' | '24h' | 'auto'
@@ -72,6 +73,9 @@ interface SettingsState {
   clearArchiveOverride: (account: string) => void
   replyToLatest: boolean
   setReplyToLatest: (enabled: boolean) => void
+  quickReactions: QuickReactions
+  setQuickReaction: (slot: QuickReactionSlot, emoji: string) => void
+  resetQuickReactions: () => void
 }
 
 export interface ArchiveOverride {
@@ -98,6 +102,19 @@ const KEEP_IN_TRAY_KEY = 'fluux-keep-in-tray'
 const ARCHIVE_OVERRIDES_KEY = 'fluux-archive-overrides'
 const COLLAPSE_LONG_KEY = 'fluux-collapse-long'
 const REPLY_TO_LATEST_KEY = 'fluux-reply-to-latest'
+const QUICK_REACTIONS_KEY = 'fluux-quick-reactions'
+
+function getInitialQuickReactions(): QuickReactions {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(QUICK_REACTIONS_KEY) ?? 'null')
+    if (isQuickReactions(value)) return value
+  } catch { /* storage unavailable or malformed */ }
+  return DEFAULT_QUICK_REACTIONS
+}
+
+function saveQuickReactions(reactions: QuickReactions) {
+  try { localStorage.setItem(QUICK_REACTIONS_KEY, JSON.stringify(reactions)) } catch { /* storage unavailable */ }
+}
 
 function getInitialReplyToLatest(): boolean {
   try {
@@ -489,6 +506,25 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setReplyToLatest: (enabled) => {
     try { localStorage.setItem(REPLY_TO_LATEST_KEY, String(enabled)) } catch { /* localStorage not available */ }
     set({ replyToLatest: enabled })
+  },
+
+  quickReactions: getInitialQuickReactions(),
+
+  setQuickReaction: (slot, emoji) => {
+    if ((slot !== 0 && slot !== 1 && slot !== 2) || !isQuickReaction(emoji)) return
+    const current = get().quickReactions
+    if (current[slot] === emoji) return
+    const quickReactions: [string, string, string] = [...current]
+    const previousSlot = current.indexOf(emoji)
+    if (previousSlot >= 0) quickReactions[previousSlot] = current[slot]
+    quickReactions[slot] = emoji
+    saveQuickReactions(quickReactions)
+    set({ quickReactions })
+  },
+
+  resetQuickReactions: () => {
+    saveQuickReactions(DEFAULT_QUICK_REACTIONS)
+    set({ quickReactions: DEFAULT_QUICK_REACTIONS })
   },
 
   archiveOverrides: getInitialArchiveOverrides(),

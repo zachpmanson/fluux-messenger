@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { act, render, screen, fireEvent } from '@testing-library/react'
+import { useSettingsStore } from '@/stores/settingsStore'
 import { MessageToolbar } from './MessageToolbar'
 
 // Mock i18next
@@ -78,6 +79,19 @@ describe('MessageToolbar', () => {
       expect(screen.getByLabelText('React with 👍')).toBeInTheDocument()
       expect(screen.getByLabelText('React with ❤️')).toBeInTheDocument()
       expect(screen.getByLabelText('React with 😂')).toBeInTheDocument()
+    })
+
+    it('updates the shared shortcuts without remounting the thread toolbar', () => {
+      const onReaction = vi.fn()
+      render(<MessageToolbar {...defaultProps} onReaction={onReaction} threadPanel touchOpen />)
+      try {
+        act(() => useSettingsStore.getState().setQuickReaction(0, '🎉'))
+        expect(screen.queryByLabelText('React with 👍')).toBeNull()
+        fireEvent.click(screen.getByLabelText('React with 🎉'))
+        expect(onReaction).toHaveBeenCalledExactlyOnceWith('🎉')
+      } finally {
+        act(() => useSettingsStore.getState().resetQuickReactions())
+      }
     })
 
     it('should render more reactions button', () => {

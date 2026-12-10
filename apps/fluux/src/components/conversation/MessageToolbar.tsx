@@ -6,10 +6,8 @@ import { SmilePlus, Pencil, Forward, MessagesSquare, MoreHorizontal, Reply, Tras
 import { useClickOutside } from '@/hooks'
 import { Tooltip } from '../Tooltip'
 import { ReactionBurst } from './ReactionBurst'
-
-// Quick reaction emojis shown directly in toolbar (also reused by the touch
-// MessageActionSheet so both surfaces offer the same quick reactions).
-export const TOOLBAR_REACTIONS = ['👍', '❤️', '😂']
+import { useSettingsStore } from '@/stores/settingsStore'
+import { DEFAULT_QUICK_REACTIONS } from '@/utils/quickReactions'
 
 // Lazy-load emoji picker — only fetched when user opens reaction picker
 const emojiPickerImport = () => import('../EmojiPicker').then(m => ({ default: m.EmojiPicker }))
@@ -115,6 +113,7 @@ export const MessageToolbar = memo(function MessageToolbar({
   interactionHeld = false,
 }: MessageToolbarProps) {
   const { t } = useTranslation()
+  const quickReactions = useSettingsStore(s => onReaction ? s.quickReactions : DEFAULT_QUICK_REACTIONS) ?? DEFAULT_QUICK_REACTIONS
   const [actionFocused, setActionFocused] = useState(false)
   const [pointerPressed, setPointerPressed] = useState(false)
   const pressedPointerId = useRef<number | null>(null)
@@ -268,7 +267,7 @@ export const MessageToolbar = memo(function MessageToolbar({
         onMouseEnter={onToolbarMouseEnter}
       >
       {/* Quick reaction emojis (hidden when reactions are disabled) */}
-      {slots.reactions && TOOLBAR_REACTIONS.map(emoji => (
+      {slots.reactions && quickReactions.map(emoji => (
         <button
           type="button"
           key={emoji}
