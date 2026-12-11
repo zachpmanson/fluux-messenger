@@ -37,35 +37,23 @@ export interface ResolvedRoomAvatar {
  * prevents historical messages from inheriting the avatar/JID of a different
  * person who later recycled the nickname.
  */
+export function findRoomOccupant(subject: { nick: string; occupantId?: string }, room: Room): RoomOccupant | undefined {
+  const sameNickOccupant = room.occupants.get(subject.nick)
+  if (!subject.occupantId) return sameNickOccupant
+  const indexedNick = room.occupantIdToNick?.get(subject.occupantId)
+  const indexedOccupant = indexedNick ? room.occupants.get(indexedNick) : undefined
+  return indexedOccupant?.occupantId === subject.occupantId ? indexedOccupant
+    : sameNickOccupant?.occupantId === subject.occupantId ? sameNickOccupant : undefined
+}
+
 export function resolveRoomAvatar(
   subject: { nick: string; occupantId?: string; isOwn?: boolean },
   room: Room,
   contactsByJid: ReadonlyMap<string, ContactIdentity>,
   ownAvatar?: string | null,
 ): ResolvedRoomAvatar {
-  let occupant: RoomOccupant | undefined
-  let matchedNick: string | undefined
-
-  if (subject.occupantId) {
-    const indexedNick = room.occupantIdToNick?.get(subject.occupantId)
-    const indexedOccupant = indexedNick
-      ? room.occupants.get(indexedNick)
-      : undefined
-    const sameNickOccupant = room.occupants.get(subject.nick)
-    const candidate = indexedOccupant?.occupantId === subject.occupantId
-      ? indexedOccupant
-      : sameNickOccupant?.occupantId === subject.occupantId
-        ? sameNickOccupant
-        : undefined
-    if (candidate) {
-      occupant = candidate
-      matchedNick = candidate.nick
-    }
-  } else {
-    occupant = room.occupants.get(subject.nick)
-    matchedNick = occupant?.nick
-  }
-
+  const occupant = findRoomOccupant(subject, room)
+  const matchedNick = occupant?.nick
   const senderBareJid = occupant?.jid
     ? getBareJid(occupant.jid)
     : subject.occupantId

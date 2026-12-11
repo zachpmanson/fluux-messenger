@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode, type RefObject } from 'react'
-import { getStorageScopeJid, type MentionReference, type Message, type MessageRowRef, type RoomMessage, type RoomThreadSendBlockReason } from '@fluux/sdk'
+import { getStorageScopeJid, type MentionReference, type Message, type MessageRowRef, type Room, type RoomMessage, type RoomThreadSendBlockReason } from '@fluux/sdk'
 import { chatStore, roomStore } from '@fluux/sdk/stores'
 import { useTranslation } from 'react-i18next'
 import { Upload } from 'lucide-react'
@@ -13,7 +13,7 @@ import { EasterEggAnimation } from '../easter-eggs/EasterEggAnimation'
 import { JumpToDateDialog } from './JumpToDateDialog'
 import { focusConversationActions, isDatePillVisible, observeDatePillsCoveredByFind } from './datePillFocus'
 import { threadDraftKey, type RoomThreadDrafts } from './roomThreadDrafts'
-import { OpenXmppThreadContext, XmppThreadPanel } from './XmppThreadPanel'
+import { OpenXmppThreadContext, XmppThreadAvatarsContext, XmppThreadPanel, type ThreadParticipantAvatar } from './XmppThreadPanel'
 import { directThreadKey, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadReplyTarget, type CollapsedThreadTimeline, type RoomThreadReplyTarget, type RoomThreadSelection, type ThreadProtection, type ThreadSelection } from './xmppThread'
 import { CollapsedThreadTimelineContext, FoldedThreadReadContext, ThreadUnderlayCoveredContext } from './threadUnderlayContext'
 import { ResizableRightPanel } from './ResizableRightPanel'
@@ -57,12 +57,16 @@ interface ConversationThreadProps {
   renderXmppList?: (messages: (Message | RoomMessage)[], listId: string, landOn: StaticContextLanding, selection: ThreadSelection, acceptedSendId?: string) => ReactNode
   /** Room thread index and composer; room access privacy is separate from whispers. */
   xmppRoom?: {
-    jid: string; suppressDelayedHeads: boolean; account: string | null; drafts: RoomThreadDrafts
+    room: Room; account: string | null; drafts: RoomThreadDrafts
     sendBlockReason: RoomThreadSendBlockReason | 'offline' | null
     send?: (body: string, selection: RoomThreadSelection, target?: RoomThreadReplyTarget, references?: MentionReference[]) => Promise<string>
     resolveReply?: (selection: RoomThreadSelection, target: RoomThreadReplyTarget) => RoomMessage | undefined
   }
-  xmppDirect?: { jid: string; account: string | null; drafts: RoomThreadDrafts; sendProtection?: ThreadProtection; send: (body: string, threadId: string, protection: ThreadProtection) => Promise<string> }
+  xmppDirect?: {
+    jid: string; account: string | null; drafts: RoomThreadDrafts; sendProtection?: ThreadProtection
+    send: (body: string, threadId: string, protection: ThreadProtection) => Promise<string>
+    self: ThreadParticipantAvatar; peer: ThreadParticipantAvatar
+  }
   composer: ReactNode
   /** Beside the column: dialogs the column opens. */
   columnEnd?: ReactNode
@@ -111,8 +115,12 @@ export function ConversationThread({
       returnToMembers: !!closeMembers || (!!previous && previous.id === id && previous.account === account && previous.returnToMembers),
     }))
   }, [id, account, closeMembers])
-  const xmppRoomJid = xmppRoom?.jid
-  const suppressDelayedHeads = xmppRoom?.suppressDelayedHeads ?? false
+  const avatarRoom = xmppRoom?.room
+  const xmppRoomJid = avatarRoom?.jid
+  const suppressDelayedHeads = avatarRoom?.isPrivate === true
+  const avatarSelf = xmppDirect?.self
+  const avatarPeer = xmppDirect?.peer
+  const participantAvatars = useMemo(() => ({ room: avatarRoom, self: avatarSelf, peer: avatarPeer }), [avatarRoom, avatarSelf, avatarPeer])
   const roomThreads = useMemo(() => xmppRoomJid && xmppMessages
     ? { jid: xmppRoomJid, ...indexRoomThreads(xmppMessages, xmppRoomJid, suppressDelayedHeads) }
     : undefined, [xmppRoomJid, xmppMessages, suppressDelayedHeads])
@@ -270,9 +278,11 @@ export function ConversationThread({
           />
         )}
         <OpenXmppThreadContext.Provider value={xmppMessages ? threadContext : null}>
-          <CollapsedThreadTimelineContext.Provider value={targetContext}>
-            <MediaAutoloadProvider autoLoad={mediaAutoLoad}>{list}</MediaAutoloadProvider>
-          </CollapsedThreadTimelineContext.Provider>
+          <XmppThreadAvatarsContext.Provider value={participantAvatars}>
+            <CollapsedThreadTimelineContext.Provider value={targetContext}>
+              <MediaAutoloadProvider autoLoad={mediaAutoLoad}>{list}</MediaAutoloadProvider>
+            </CollapsedThreadTimelineContext.Provider>
+          </XmppThreadAvatarsContext.Provider>
         </OpenXmppThreadContext.Provider>
       </div>}
         composer={<>

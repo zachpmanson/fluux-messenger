@@ -19,6 +19,7 @@ import { useFocusZones } from '@/hooks/useFocusZones'
 import { setPlatformForTesting } from '@/platform'
 import type { ComposerInputElement } from './composer/composerInput'
 import { formatLocalizedDate } from '@/utils/dateFormat'
+import en from '@/i18n/locales/en.json'
 import { DirectThreadWriteUncertainError, E2EEManager, InMemoryStorageBackend, RoomThreadSendUnconfirmedError, directThreadHeadId, makeReadPointer, messageRowRef, type ContactIdentity, type Message, type RoomMessage, type Room } from '@fluux/sdk'
 import { createRoomThreadDrafts } from './conversation/roomThreadDrafts'
 import type { ConversationEncryptionState } from '@/hooks/useConversationEncryptionState'
@@ -360,6 +361,13 @@ const roomSendReasons = {
   strictEncryption: /Your encryption policy/,
   roomEncryptionPinned: /An encryption method is set/,
   noLoadedMessages: /Load a message from this thread/,
+}
+
+async function threadBadgeTranslations() {
+  const i18n = createInstance()
+  // Load the real copy for the new descriptions without changing other tests' key-based queries.
+  await i18n.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } })
+  return i18n
 }
 
 const root = () => document.body.firstElementChild!.firstElementChild as HTMLElement
@@ -855,7 +863,8 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       kind.activate(firstId, threaded)
       const view = kind.mount()
       const opener = within(rowOf(first.id)).getByRole('button', { name: 'chat.xmppThread.open' })
-      expect(within(screen.getByTestId('list')).getAllByRole('button', { name: 'chat.xmppThread.open' }).map(button => button.textContent)).toEqual(['2', '1', '2'])
+      expect(within(screen.getByTestId('list')).getAllByRole('button', { name: 'chat.xmppThread.open' })
+        .map(button => button.querySelector('[data-xmpp-thread-count]')?.textContent)).toEqual(['2', '1', '2'])
       fireEvent.click(opener)
 
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
@@ -1856,6 +1865,82 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(within(panel).getByRole('combobox', { name: 'chat.xmppThread.write' })).toHaveAttribute('aria-readonly', 'true')
       expect(submit).toBeDisabled()
       expect(within(panel).getByRole('status')).toHaveTextContent(roomSendReasons.encryptedTraffic)
+    })
+
+    if (kind.name === 'room') it.each([false, true])('caps room-local avatars in both placements without exposing roster identity (private: %s)', async isPrivate => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const threadId = 'room-head'
+      const post = (id: string, nick: string, extra: Partial<RoomMessage> = {}) => roomMessage(id, {
+        from: `${firstId}/${nick}`, nick, stanzaId: id, occupantId: id, threadId, ...extra,
+      })
+      const head = post(threadId, 'Alice', { threadId: undefined, occupantId: 'alice' })
+      const replies = [
+        post('older-nick', 'Alice Old', { occupantId: 'alice' }),
+        post('bob', 'Bob'), post('charlie', 'Charlie'), post('dora', 'Dora'),
+        post('whisper', 'Whisper', { isPrivate: true, whisperWith: 'Whisper', whisperWithOccupantId: 'whisper' }),
+        post('ignored', 'Ignored'),
+        post('spam', 'Spam', { isRetracted: true, isModerated: true, moderationReason: 'spam' }),
+      ]
+      kind.activate(firstId, [head, ...replies])
+      h.ignored[firstId] = [{ identifier: 'Ignored', displayName: 'Ignored' }]
+      const realJid = 'alice-private@example.com'
+      h.contacts.set(realJid, { jid: realJid, name: 'Roster Alice', avatar: 'blob:roster-alice' })
+      const room = h.roomObject as Room
+      room.isPrivate = isPrivate
+      room.occupants.set('Alice', { nick: 'Alice', jid: realJid, occupantId: 'alice', role: 'participant', affiliation: 'member' })
+      room.occupants.set('Bob', { nick: 'Bob', occupantId: 'bob', role: 'participant', affiliation: 'member', avatar: 'blob:room-bob' })
+      room.occupants.set('Charlie', { nick: 'Charlie', occupantId: 'charlie', role: 'participant', affiliation: 'member', avatar: 'https://example.com/tracker.png' })
+      room.occupantIdToNick = new Map([['alice', 'Alice']])
+      room.occupantIdToJidCache = new Map([['alice', realJid]])
+      room.nickToAvatarCache = new Map([['Alice', 'blob:roster-alice']])
+      room.occupantIdToAvatarCache = new Map([['alice', 'blob:roster-alice']])
+      const i18n = await threadBadgeTranslations()
+      const view = render(<I18nextProvider i18n={i18n}><RoomView /></I18nextProvider>)
+      const assertBadge = (badge: HTMLElement, messageCount: number) => {
+        expect(badge.querySelector('[data-xmpp-thread-count]')).toHaveTextContent(String(messageCount))
+        const stack = badge.querySelector('[data-xmpp-thread-participants]')!
+        expect(stack.children).toHaveLength(4)
+        expect(stack.textContent).toBe('AC+1')
+        expect(stack.querySelector('img')).toHaveAttribute('alt', 'Bob')
+        expect(stack.querySelector('img')).toHaveAttribute('src', 'blob:room-bob')
+        expect(stack.querySelectorAll('img')).toHaveLength(1)
+        expect(badge).toHaveAccessibleDescription(new RegExp(`Thread messages: ${messageCount}.*Participants: 4.*Alice, Bob, and Charlie`))
+        expect(badge.outerHTML).not.toMatch(/Roster Alice|alice-private|roster-alice|tracker\.png|Whisper|Ignored|Spam/)
+        expect(badge.querySelector('button, [role="button"], [tabindex]')).toBeNull()
+      }
+      assertBadge(within(rowOf(head)).getByRole('button', { name: 'Open thread' }), 5)
+
+      h.room!.activeMessages = replies
+      view.rerender(<I18nextProvider i18n={i18n}><RoomView /></I18nextProvider>)
+      const footer = document.querySelector<HTMLElement>('[data-collapsed-thread-openers]')!
+      const footerBadge = within(footer).getByRole('button', { name: 'Open thread' })
+      expect(footerBadge.tabIndex).toBe(0)
+      assertBadge(footerBadge, 4)
+    })
+
+    if (kind.name === 'chat') it('keeps cleartext and encrypted participant previews separate for the same token', async () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      h.contacts.set(firstId, { jid: firstId, name: 'Alice in roster', avatar: 'blob:direct-alice' })
+      const head = chatMessage('head')
+      const threadId = directThreadHeadId(head)!
+      const securityContext = { protocolId: 'openpgp', trust: 'verified' } as const
+      kind.activate(firstId, [
+        head, chatMessage('clear-reply', { threadId, from: `${firstId}/phone` }),
+        chatMessage('encrypted-reply', { threadId, threadIsProtected: true, securityContext, isOutgoing: true, from: ME }),
+        chatMessage('forged-outer-thread', { threadId, securityContext }),
+      ])
+      const i18n = await threadBadgeTranslations()
+      render(<I18nextProvider i18n={i18n}><ChatView /></I18nextProvider>)
+      const cleartext = within(rowOf(head)).getByRole('button', { name: 'Open thread' })
+      const footer = document.querySelector<HTMLElement>('[data-collapsed-thread-openers]')!
+      const encrypted = within(footer).getByRole('button', { name: 'Open thread' })
+      expect(cleartext).toHaveAccessibleDescription(/Thread messages: 2.*Participants: 1.*Alice in roster/)
+      expect(cleartext.querySelector('[data-xmpp-thread-participants] img')).toHaveAttribute('src', 'blob:direct-alice')
+      expect(encrypted).toHaveAccessibleDescription(/Thread messages: 1.*Participants: 1.*Me/)
+      expect(encrypted).not.toHaveAccessibleDescription(/Alice/)
+      expect(encrypted.querySelector('[data-xmpp-thread-participants]')).toHaveTextContent('M')
     })
 
     if (kind.name === 'room') it('keeps corrected replies with a preserved token but omits whispers and retractions', () => {

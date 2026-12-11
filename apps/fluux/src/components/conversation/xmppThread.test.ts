@@ -65,6 +65,23 @@ describe('direct XMPP head lookup', () => {
     expect(lookup(rows, bob, directThreadHead(plainHead, bob)!)).toEqual([plainHead, cleartext])
     expect(explicitThreadSelection(forgedOuter)).toBeUndefined()
   })
+
+  it('deduplicates the known DM peer across resources and never presents another sender', () => {
+    const head = row()
+    const selection = directThreadHead(head, bob)!
+    const threadId = selection.threadId
+    const replies = [
+      row({ id: 'bob-laptop', from: `${bob}/laptop`, isOutgoing: false, threadId }),
+      row({ id: 'bob-phone', from: `${bob}/phone`, isOutgoing: false, threadId }),
+      row({ id: 'unexpected-sender', from: 'other@example.org', isOutgoing: false, threadId }),
+    ]
+    const index = indexDirectThreads([head, ...replies], bob)
+    const key = directThreadKey(selection)
+    expect(index.count(key)).toBe(4)
+    expect(index.participants(key)).toEqual({ count: 2, preview: [
+      { key: 'self', author: 'self' }, { key: 'peer', author: 'peer' },
+    ] })
+  })
 })
 
 describe('collapsed thread timeline', () => {
@@ -112,6 +129,23 @@ describe('collapsed room projection identities', () => {
     body: 'body', timestamp: new Date(100), isOutgoing: false, ...fields,
   })
   const scope = { type: 'groupchat', jid, suppressDelayedHeads: false } as const
+
+  it('prefers stable IDs over nick-derived self attribution', () => {
+    const token = 'thread'
+    const rowOf = (id: string, nick: string, occupantId: string, isOutgoing: boolean) => roomRow({
+      id, stanzaId: id, threadId: token, from: `${jid}/${nick}`, nick, occupantId, isOutgoing,
+    })
+    const index = indexRoomThreads([
+      rowOf('self', 'Me', 'self-id', true),
+      rowOf('prior-own-nick', 'OldMe', 'self-id', false),
+      rowOf('recycled-nick', 'Me', 'other-id', true),
+    ], jid, false)
+    expect(index.count(token)).toBe(3)
+    expect(index.participants(token)).toEqual({ count: 2, preview: [
+      { key: 'id:self-id', author: { nick: 'Me', occupantId: 'self-id' } },
+      { key: 'id:other-id', author: { nick: 'Me', occupantId: 'other-id' } },
+    ] })
+  })
 
   it('routes exact occupant-qualified targets, not a reused raw id; preserves whispers', () => {
     const head = roomRow()

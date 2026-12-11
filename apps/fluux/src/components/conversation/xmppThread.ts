@@ -1,4 +1,4 @@
-import { directThreadHeadId, getResource, getRoomModerationId, hasFloorResolutionEvidence, isAfterBoundary, isAhead, makeReadPointer, matchesMessageRowAlias, pointerRowRef, type BaseMessage, type Message, type MessageRowRef, type PointerOrder, type ReadPointer, type RoomMessage } from '@fluux/sdk'
+import { directThreadHeadId, getBareJid, getResource, getRoomModerationId, hasFloorResolutionEvidence, isAfterBoundary, isAhead, makeReadPointer, matchesMessageRowAlias, pointerRowRef, type BaseMessage, type Message, type MessageRowRef, type PointerOrder, type ReadPointer, type RoomMessage } from '@fluux/sdk'
 import { gapMarkerPositions } from './gapMarkerPositions'
 import { isSpamModerated } from '@/utils/spamModeration'
 import { messageRowId, messageRowKey, messageRowRefFromRowId } from './messageRowIdentity'
@@ -31,23 +31,48 @@ export function directThreadKey(selection: Extract<ThreadSelection, { type: 'cha
   return JSON.stringify([selection.protection, selection.threadId])
 }
 
-// Count the same distinct rows as the panel, including its inferred head when present.
-function threadRowCounter() {
-  const rows = new Map<string, Set<string | symbol>>()
+const participantPreviewLimit = 3
+
+// Index distinct loaded rows and authors together. Keep only a bounded preview for each badge.
+function threadRows<T extends ThreadMessage, P>(participantOf: (row: T) => { key: string; author: P } | undefined) {
+  const threads = new Map<string, {
+    rows: Set<string | symbol>
+    authors: Set<string>
+    preview: { key: string; author: P }[]
+  }>()
   return {
-    add(thread: string, row: ThreadMessage) {
-      let keys = rows.get(thread)
-      if (!keys) rows.set(thread, keys = new Set())
-      keys.add(row.id ? messageRowKey(row) ?? row.id : Symbol())
+    add(thread: string, row: T, head = false) {
+      let entry = threads.get(thread)
+      if (!entry) threads.set(thread, entry = { rows: new Set(), authors: new Set(), preview: [] })
+      entry.rows.add(row.id ? messageRowKey(row) ?? row.id : Symbol())
+      const participant = !row.deliveryError && !isSpamModerated(row) ? participantOf(row) : undefined
+      if (!participant) return
+      const { key } = participant
+      const isNew = !entry.authors.has(key)
+      entry.authors.add(key)
+      if (head) {
+        // Like the panel, lead with its inferred head if there is one.
+        entry.preview = [participant, ...entry.preview.filter(item => item.key !== key)].slice(0, participantPreviewLimit)
+      } else if (isNew && entry.preview.length < participantPreviewLimit) {
+        entry.preview.push(participant)
+      }
     },
-    count(thread: string) { return rows.get(thread)?.size ?? 0 },
+    count(thread: string) { return threads.get(thread)?.rows.size ?? 0 },
+    participants(thread: string) {
+      const entry = threads.get(thread)
+      return entry && { count: entry.authors.size, preview: entry.preview as readonly { key: string; author: P }[] }
+    },
   }
 }
 
 export function indexDirectThreads(messages: readonly ThreadMessage[], jid: string) {
   const heads = new Map<string, Message | null>()
   const tokens = new Set<string>()
-  const rows = threadRowCounter()
+  const rows = threadRows((message: Message) => {
+    // Never resolve an arbitrary sender advertised on a row. A 1:1 has only these two sides.
+    const author = message.isOutgoing ? 'self' : getBareJid(message.from) === jid ? 'peer' : undefined
+    return author && { key: author, author } as const
+  })
   for (const message of messages) {
     if (message.type !== 'chat' || message.conversationId !== jid) continue
     const head = directThreadHead(message, jid)
@@ -62,8 +87,8 @@ export function indexDirectThreads(messages: readonly ThreadMessage[], jid: stri
       rows.add(key, message)
     }
   }
-  for (const [key, head] of heads) if (head && tokens.has(key)) rows.add(key, head)
-  return { jid, heads, tokens, count: rows.count }
+  for (const [key, head] of heads) if (head && tokens.has(key)) rows.add(key, head, true)
+  return { jid, heads, tokens, count: rows.count, participants: rows.participants }
 }
 
 function isGroupchatThreadRow(message: RoomMessage) {
@@ -113,7 +138,14 @@ export function resolveRoomThreadReply(messages: readonly RoomMessage[], selecti
 export function indexRoomThreads(messages: readonly ThreadMessage[], roomJid: string, suppressDelayedHeads: boolean) {
   const heads = new Map<string, RoomMessage | null>()
   const tokens = new Set<string>()
-  const rows = threadRowCounter()
+  const rows = threadRows((message: RoomMessage) => {
+    if (message.systemEvent || !message.nick) return undefined
+    const { nick, occupantId } = message
+    // Prefer XEP-0421 even for apparent self messages: archived ownership can
+    // be inferred from a recycled nickname. Never correlate with a real JID.
+    const key = occupantId ? `id:${occupantId}` : `nick:${nick}`
+    return { key, author: { nick, occupantId } }
+  })
   for (const message of messages) {
     if (message.type !== 'groupchat' || message.roomJid !== roomJid) continue
     const headId = roomThreadHeadId(message, roomJid, suppressDelayedHeads)
@@ -124,8 +156,8 @@ export function indexRoomThreads(messages: readonly ThreadMessage[], roomJid: st
       rows.add(explicit.threadId, message)
     }
   }
-  for (const [key, head] of heads) if (head && tokens.has(key)) rows.add(key, head)
-  return { heads, tokens, count: rows.count, suppressDelayedHeads }
+  for (const [key, head] of heads) if (head && tokens.has(key)) rows.add(key, head, true)
+  return { heads, tokens, count: rows.count, participants: rows.participants, suppressDelayedHeads }
 }
 
 type ThreadReadState = { readPointer?: ReadPointer; historyFloor?: Date }

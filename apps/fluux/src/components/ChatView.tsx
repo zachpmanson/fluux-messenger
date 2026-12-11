@@ -112,6 +112,12 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
 
   const collapseThreads = useSettingsStore(s => s.collapseThreads)
   const projectionJid = activeConversation?.type === 'chat' ? activeConversation.id : undefined
+  const contact = projectionJid ? contactsByJid.get(projectionJid) : undefined
+  const selfName = ownNickname || (myBareJid ? getLocalPart(myBareJid) : t('chat.me'))
+  const peerName = contact?.name || (projectionJid ? getLocalPart(projectionJid) : '')
+  const peerAvatar = contact?.avatar
+  const threadSelf = useMemo(() => ({ name: selfName, identifier: myBareJid ?? 'self', avatarUrl: ownAvatar ?? undefined }), [selfName, myBareJid, ownAvatar])
+  const threadPeerAvatar = useMemo(() => ({ name: peerName, identifier: projectionJid ?? 'peer', avatarUrl: peerAvatar }), [peerName, projectionJid, peerAvatar])
   const collapseGaps = activeHistoryState?.gaps
   const collapsedTimeline = useMemo(() => collapseThreads && projectionJid
     ? collapseThreadReplies(activeMessages, { type: 'chat', jid: projectionJid }, { gaps: collapseGaps }) : undefined,
@@ -249,11 +255,6 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
 
   if (!activeConversation) return null
 
-  // Get contact for 1:1 chats
-  const contact = activeConversation.type === 'chat'
-    ? contactsByJid.get(activeConversation.id)
-    : undefined
-
   // 1:1 media trust: a peer absent from the roster contacts map is a stranger
   // (matches the SDK's roster.hasContact stranger definition). Strangers never
   // auto-load, regardless of policy. ChatView only renders type==='chat'
@@ -284,6 +285,8 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
         account: threadAccount,
         drafts: directThreadDrafts ?? localThreadDrafts,
         sendProtection,
+        self: threadSelf,
+        peer: threadPeerAvatar,
         send: (body, threadId, protection) => {
           const liveAccount = getStorageScopeJid() ?? myBareJid ?? null
           if (liveAccount !== threadAccount || sendProtection !== protection) {

@@ -1,12 +1,14 @@
 import { createContext, useContext, useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { MentionReference, RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
+import type { MentionReference, Room, RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
 import { useStore } from 'zustand'
 import { emptyRoomThreadDraft, type RoomThreadDrafts } from './roomThreadDrafts'
 import { MessagesSquare, X } from 'lucide-react'
 import { MessageComposer, type ComposerInputElement, type MessageComposerHandle } from '../MessageComposer'
 import { RoomComposer } from '../composer/RoomComposer'
 import { ConversationBody } from './ConversationColumn'
+import { Avatar } from '../Avatar'
+import { findRoomOccupant } from './roomSenderResolution'
 import { directThreadKey, type indexDirectThreads, type indexRoomThreads, type RoomThreadReplyTarget, type ThreadMessage, type ThreadProtection, type ThreadSelection } from './xmppThread'
 
 export const OpenXmppThreadContext = createContext<{
@@ -15,8 +17,23 @@ export const OpenXmppThreadContext = createContext<{
   direct?: ReturnType<typeof indexDirectThreads> & { sendProtection?: ThreadProtection }
 } | null>(null)
 
+export type ThreadParticipantAvatar = { name: string; identifier: string; avatarUrl?: string }
+
+// Keep presentation separate so occupant/avatar updates don't invalidate every message bubble.
+export const XmppThreadAvatarsContext = createContext<{
+  room?: Room
+  self?: ThreadParticipantAvatar
+  peer?: ThreadParticipantAvatar
+}>({})
+
+function localAvatarUrl(url: string | undefined) {
+  // Avatar decodes animated images with fetch(). Only pass already-local image data.
+  return url && /^(?:blob:|data:image\/(?:png|jpeg|gif|webp|apng);base64,)/i.test(url) ? url : undefined
+}
+
 export function XmppThreadIndicator({ selection, keyboardSelected, rowId }: { selection: ThreadSelection; keyboardSelected: boolean; rowId: string | undefined }) {
   const context = useContext(OpenXmppThreadContext)
+  const avatars = useContext(XmppThreadAvatarsContext)
   const { t, i18n } = useTranslation()
   if (!context) return null
 
@@ -29,11 +46,35 @@ export function XmppThreadIndicator({ selection, keyboardSelected, rowId }: { se
     if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
   }
   const label = t('chat.xmppThread.open')
-  const count = selection.type === 'groupchat'
-    ? context.room?.count(selection.threadId)
-    : context.direct?.count(directThreadKey(selection))
-  const formattedCount = count ? count.toLocaleString(i18n?.language) : undefined
-  const description = formattedCount ? `${formattedCount} · ${t('chat.xmppThread.loadedOnly')}` : undefined
+  const threadKey = selection.type === 'groupchat' ? selection.threadId : directThreadKey(selection)
+  const index = selection.type === 'groupchat' ? context.room : context.direct
+  if (index?.jid !== selection.conversationId) return null
+  const count = index.count(threadKey)
+  const participants = selection.type === 'groupchat'
+    ? context.room?.participants(threadKey) : context.direct?.participants(threadKey)
+  const preview = participants?.preview.flatMap(({ key, author }) => {
+    if (typeof author === 'string') {
+      const presentation = avatars[author]
+      return presentation ? [{ key, ...presentation }] : []
+    }
+    const room = avatars.room?.jid === selection.conversationId ? avatars.room : undefined
+    // Reuse the live room photo only when XEP-0421 proves the match. The nick
+    // cache can be seeded from the roster, and a historical nick can be recycled.
+    const occupant = room?.joined && author.occupantId ? findRoomOccupant(author, room) : undefined
+    return [{ key, name: occupant?.nick ?? author.nick, identifier: author.occupantId ?? author.nick, avatarUrl: occupant?.avatar }]
+  }) ?? []
+  const participantCount = participants?.count ?? 0
+  const overflow = participantCount - preview.length
+  const language = i18n?.language
+  const formattedCount = count ? count.toLocaleString(language) : undefined
+  const participantNames = preview.length
+    ? new Intl.ListFormat(language).format(preview.map(({ name }) => name)) : undefined
+  const description = [
+    formattedCount && `${t('chat.xmppThread.messages')}: ${formattedCount}`,
+    participantCount > 0 && `${t('rooms.participants')}: ${participantCount.toLocaleString(language)}`,
+    participantNames && `${participantNames}${overflow > 0 ? '…' : ''}`,
+    count && t('chat.xmppThread.loadedOnly'),
+  ].filter(Boolean).join(' · ') || undefined
   return (
     <button
       type="button"
@@ -47,7 +88,15 @@ export function XmppThreadIndicator({ selection, keyboardSelected, rowId }: { se
       className="inline-flex h-6 min-w-7 items-center justify-center gap-1 rounded border border-fluux-border px-1.5 text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text cursor-pointer"
     >
       <MessagesSquare size={14} aria-hidden="true" />
-      {formattedCount && <span className="text-xs tabular-nums" aria-hidden="true">{formattedCount}</span>}
+      {formattedCount && <span className="text-xs tabular-nums" data-xmpp-thread-count aria-hidden="true">{formattedCount}</span>}
+      {participantCount > 0 && (
+        <span key={JSON.stringify([selection.conversationId, threadKey])} className="inline-flex items-center gap-0.5 pointer-events-none" data-xmpp-thread-participants aria-hidden="true">
+          {preview.map(({ key, identifier, name, avatarUrl }) => (
+            <Avatar key={key} as="span" size="2xs" identifier={identifier} name={name} avatarUrl={localAvatarUrl(avatarUrl)} />
+          ))}
+          {overflow > 0 && <span className="ms-0.5 text-xs tabular-nums">+{overflow.toLocaleString(language)}</span>}
+        </span>
+      )}
     </button>
   )
 }
