@@ -348,7 +348,7 @@ describe('setupRoomSideEffects', () => {
       roomStore.getState().setActiveRoom('room@conference.example.com')
 
       await vi.waitFor(() => {
-        expect(loadSpy).toHaveBeenCalledWith('room@conference.example.com', { limit: 100 })
+        expect(loadSpy).toHaveBeenCalledWith('room@conference.example.com', { limit: 300 })
       })
 
       loadSpy.mockRestore()

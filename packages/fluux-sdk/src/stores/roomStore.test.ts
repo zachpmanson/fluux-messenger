@@ -2723,6 +2723,7 @@ describe('roomStore', () => {
       unsubscribe()
 
       expect(roomStore.getState().activeRoomJid).toBe(roomJid)
+      expect(messageCache.getMessages).toHaveBeenCalledWith('room', roomJid, expect.objectContaining({ limit: 300, latest: true }))
       expect(messagesAtActivation?.map((m) => m.id)).toEqual(['cached-1'])
     })
 

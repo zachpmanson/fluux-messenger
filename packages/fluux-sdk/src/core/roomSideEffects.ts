@@ -18,6 +18,7 @@ import type { SideEffectHost } from './sideEffectHost'
 import type { SessionPhase } from './types'
 import type { SideEffectsOptions } from './chatSideEffects'
 import { roomStore } from '../stores/roomStore'
+import { INITIAL_CACHED_MESSAGE_LIMIT } from '../stores/shared/residentWindow'
 import { catchUpSeed } from '../stores/shared/messageTimeline'
 import { connectionStore } from '../stores/connectionStore'
 import { logInfo } from './logger'
@@ -311,7 +312,7 @@ export function setupRoomSideEffects(
         // Covers paths that set the active room WITHOUT a cache load (e.g. CommandPalette's
         // setActiveRoom, session restore) and the first activation / post-reconnect catch-up.
         if (debug) console.log('[SideEffects] Room: Loading from cache')
-        await roomStore.getState().loadMessagesFromCache(activeRoomJid, { limit: MAM_CACHE_LOAD_LIMIT })
+        await roomStore.getState().loadMessagesFromCache(activeRoomJid, { limit: INITIAL_CACHED_MESSAGE_LIMIT })
         if (disposed) return
 
         // Step 2: Background MAM fetch for catchup. Skip only if this room's archive

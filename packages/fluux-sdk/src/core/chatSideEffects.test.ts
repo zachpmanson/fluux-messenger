@@ -86,7 +86,7 @@ describe('setupChatSideEffects', () => {
       chatStore.getState().setActiveConversation('contact@example.com')
 
       await vi.waitFor(() => {
-        expect(loadSpy).toHaveBeenCalledWith('contact@example.com', { limit: 100 })
+        expect(loadSpy).toHaveBeenCalledWith('contact@example.com', { limit: 300 })
       })
 
       loadSpy.mockRestore()
