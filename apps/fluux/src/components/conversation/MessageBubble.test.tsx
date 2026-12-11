@@ -1023,6 +1023,25 @@ describe('MessageBubble', () => {
       expect(screen.queryByText('Lunch where?')).not.toBeInTheDocument()
     })
 
+    it('disables voting when a resident result closes a poll with no close action', () => {
+      const onPollVote = vi.fn()
+      const props = createDefaultProps({
+        message: createTestMessage({ poll: {
+          title: 'Lunch where?', options: [{ emoji: '1️⃣', label: 'Sushi' }],
+          settings: { allowMultiple: false, hideResultsBeforeVote: false },
+        } }),
+        onPollVote,
+      })
+      const { rerender } = render(<MessageBubble {...props} />)
+      expect(screen.getByRole('button', { name: /Sushi/ })).toBeEnabled()
+      rerender(<MessageBubble {...props} isPollClosed />)
+      expect(screen.getByText('poll.closed')).toBeInTheDocument()
+      const option = screen.getByRole('button', { name: /Sushi/ })
+      expect(option).toBeDisabled()
+      fireEvent.click(option)
+      expect(onPollVote).not.toHaveBeenCalled()
+    })
+
     it('removes rejected poll-close content and copy metadata', () => {
       const props = createDefaultProps({
         message: createTestMessage({

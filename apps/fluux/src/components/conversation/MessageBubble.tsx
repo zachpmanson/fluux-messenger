@@ -190,6 +190,7 @@ export interface MessageBubbleProps {
   onPollVote?: (emoji: string) => void
   // Poll close action (only for poll creator)
   onClosePoll?: () => Promise<string | null>
+  isPollClosed?: boolean
 
   // Callback when reaction picker opens/closes (for hiding other toolbars)
   onReactionPickerChange?: (isOpen: boolean) => void
@@ -285,6 +286,9 @@ function arePropsEqual(prev: MessageBubbleProps, next: MessageBubbleProps): bool
   if (prev.message.linkPreview !== next.message.linkPreview) return false
   if (prev.message.poll !== next.message.poll) return false
   if (prev.message.pollClosed !== next.message.pollClosed) return false
+  if (prev.message.poll && ((prev.onPollVote === undefined) !== (next.onPollVote === undefined) ||
+      (prev.onClosePoll === undefined) !== (next.onClosePoll === undefined) ||
+      (prev.isPollClosed || !!prev.message.pollClosedAt) !== (next.isPollClosed || !!next.message.pollClosedAt))) return false
 
   // Display state
   if (prev.showAvatar !== next.showAvatar) return false
@@ -414,6 +418,7 @@ export const MessageBubble = memo(function MessageBubble({
   supportsMAM = false,
   onPollVote,
   onClosePoll,
+  isPollClosed,
   onNickContextMenu,
   onNickTouchStart,
   onNickTouchEnd,
@@ -1039,9 +1044,9 @@ export const MessageBubble = memo(function MessageBubble({
               poll={message.poll}
               reactions={message.reactions ?? {}}
               myReactions={myReactions}
-              onVote={threadPreview ? undefined : (onPollVote ?? handleReaction)}
+              onVote={onPollVote ?? (threadPreview ? undefined : handleReaction)}
               onClosePoll={onClosePoll}
-              isClosed={!!message.pollClosedAt}
+              isClosed={isPollClosed || !!message.pollClosedAt}
               getReactorName={getReactorName}
             />
           )}

@@ -14,6 +14,8 @@ import { scrollToMessage } from './messageGrouping'
 export interface PollBannerProps {
   /** All messages in the room */
   messages: RoomMessage[]
+  /** Only these rows may surface a poll title. Closure evidence still uses all messages. */
+  visiblePollRows?: RoomMessage[]
   /** The user's nickname in the room (used to check reactions) */
   myNick: string | undefined
   /** Set of poll message IDs the user has locally voted on (persisted safety net) */
@@ -24,7 +26,7 @@ export interface PollBannerProps {
   onDismiss: (messageId: string) => void
 }
 
-export const PollBanner = memo(function PollBanner({ messages, myNick, votedPollIds, dismissedPollIds, onDismiss }: PollBannerProps) {
+export const PollBanner = memo(function PollBanner({ messages, visiblePollRows = messages, myNick, votedPollIds, dismissedPollIds, onDismiss }: PollBannerProps) {
   const { t } = useTranslation()
 
   // Build the set of poll message IDs that have been closed
@@ -42,8 +44,8 @@ export const PollBanner = memo(function PollBanner({ messages, myNick, votedPoll
   const unansweredPolls = useMemo(() => {
     if (!myNick) return []
     const polls: RoomMessage[] = []
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i]
+    for (let i = visiblePollRows.length - 1; i >= 0; i--) {
+      const msg = visiblePollRows[i]
       if (
         msg.poll &&
         !msg.isRetracted &&
@@ -57,7 +59,7 @@ export const PollBanner = memo(function PollBanner({ messages, myNick, votedPoll
       }
     }
     return polls
-  }, [messages, myNick, votedPollIds, dismissedPollIds, closedPollIds])
+  }, [visiblePollRows, myNick, votedPollIds, dismissedPollIds, closedPollIds])
 
   if (unansweredPolls.length === 0) return null
 

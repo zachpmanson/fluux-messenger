@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode, type RefObject } from 'react'
-import { getStorageScopeJid, type MentionReference, type Message, type RoomMessage, type RoomThreadSendBlockReason } from '@fluux/sdk'
+import { getStorageScopeJid, type MentionReference, type Message, type MessageRowRef, type RoomMessage, type RoomThreadSendBlockReason } from '@fluux/sdk'
 import { chatStore, roomStore } from '@fluux/sdk/stores'
 import { useTranslation } from 'react-i18next'
 import { Upload } from 'lucide-react'
@@ -15,7 +15,7 @@ import { focusConversationActions, isDatePillVisible, observeDatePillsCoveredByF
 import { threadDraftKey, type RoomThreadDrafts } from './roomThreadDrafts'
 import { OpenXmppThreadContext, XmppThreadPanel } from './XmppThreadPanel'
 import { directThreadKey, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadReplyTarget, type CollapsedThreadTimeline, type RoomThreadReplyTarget, type RoomThreadSelection, type ThreadProtection, type ThreadSelection } from './xmppThread'
-import { CollapsedThreadTimelineContext, ThreadUnderlayCoveredContext } from './threadUnderlayContext'
+import { CollapsedThreadTimelineContext, FoldedThreadReadContext, ThreadUnderlayCoveredContext } from './threadUnderlayContext'
 import { ResizableRightPanel } from './ResizableRightPanel'
 import { messageTargetRowId } from './messageRowIdentity'
 import type { StaticContextLanding } from './useStaticContextLanding'
@@ -49,6 +49,8 @@ interface ConversationThreadProps {
   aboveList?: ReactNode
   list: ReactNode
   collapsedTimeline?: CollapsedThreadTimeline
+  onXmppMessageSeen?: (rowId: string) => void
+  xmppReadRevision?: MessageRowRef
   /** The visible resident timeline, in its existing order. No thread-specific fetches. */
   xmppMessages?: readonly (Message | RoomMessage)[]
   /** Render the filtered window with the view’s own message renderer. */
@@ -78,7 +80,7 @@ interface ConversationThreadProps {
 /** The layout of a conversation: header, list in its focus zone, mentions and composer. */
 export function ConversationThread({
   thread, mainContentRef, mediaAutoLoad, rootClassName, covered, columnClassName,
-  header, aboveList, list, collapsedTimeline, xmppMessages, renderXmppList, xmppRoom, xmppDirect, composer, columnEnd, roomAccessory, overlays,
+  header, aboveList, list, collapsedTimeline, onXmppMessageSeen, xmppReadRevision, xmppMessages, renderXmppList, xmppRoom, xmppDirect, composer, columnEnd, roomAccessory, overlays,
 }: ConversationThreadProps) {
   const { t } = useTranslation()
   const { id, find } = thread
@@ -130,8 +132,18 @@ export function ConversationThread({
     }
     const targetOf = (state: ReturnType<typeof readScope>) =>
       state?.targetMessageId == null ? null : messageTargetRowId(state.targetMessageId)
+    const readStateOf = (state: NonNullable<ReturnType<typeof readScope>>) =>
+      'conversationMeta' in state ? state.conversationMeta.get(id) : state.roomMeta.get(id)
     return {
       projection: collapsedTimeline,
+      canReportSeen: (row: MessageRowRef, measuredTail?: boolean) => {
+        const state = readScope()
+        return !!state && (collapsedTimeline?.canReportSeen(row, readStateOf(state), measuredTail) ?? true)
+      },
+      paneReadTarget: (selection: ThreadSelection, visibleIds: readonly string[]) => {
+        const state = readScope()
+        return state && collapsedTimeline?.paneReadTarget(selection, visibleIds, readStateOf(state))
+      },
       // Around-load and user takeover can run before React commits a replacement target.
       storeTarget: {
         current: () => targetOf(readScope()),
@@ -211,7 +223,16 @@ export function ConversationThread({
           resolve: target => xmppRoom.resolveReply?.(selection, target),
         } : undefined,
       } : undefined}>
-      <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId, { rowId: selected?.rowId, key: selected, highlight: selected?.highlight }, selection, acceptedSendId)}</MediaAutoloadProvider>
+      <FoldedThreadReadContext.Provider value={collapsedTimeline && onXmppMessageSeen ? {
+        revision: xmppReadRevision,
+        onVisibleRows: (visibleIds, isCurrent) => {
+          if (activeOpening.current !== selected || !isCurrent()) return
+          const rowId = targetContext?.paneReadTarget(selection, visibleIds)
+          if (rowId) onXmppMessageSeen(rowId)
+        },
+      } : null}>
+        <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId, { rowId: selected?.rowId, key: selected, highlight: selected?.highlight }, selection, acceptedSendId)}</MediaAutoloadProvider>
+      </FoldedThreadReadContext.Provider>
     </XmppThreadPanel>
   ) : null
   const accessoryOverlay = useThreadOverlay(!!panel || !!roomAccessory?.membersOpen, !!roomAccessory)

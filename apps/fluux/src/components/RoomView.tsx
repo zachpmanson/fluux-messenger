@@ -28,8 +28,7 @@ import { useMentionReferences } from './composer/useMentionReferences'
 import { RoomComposer, type RoomComposerProps } from './composer/RoomComposer'
 import { usesMobileEnterKey } from './composer/mobileEnter'
 import { createRoomThreadDrafts, type RoomThreadDrafts } from './conversation/roomThreadDrafts'
-import { collapseThreadReplies, resolveRoomThreadReply, type RoomThreadReplyTarget, type RoomThreadSelection } from './conversation/xmppThread'
-import { useThreadCollapseFrontier } from './conversation/useThreadCollapseFrontier'
+import { collapseThreadReplies, explicitThreadSelection, resolveRoomThreadReply, roomThreadHeadId, type RoomThreadReplyTarget, type RoomThreadSelection } from './conversation/xmppThread'
 import { ConversationThread } from './conversation/ConversationThread'
 import { ResizableRightPanel } from './conversation/ResizableRightPanel'
 import { useConversationThread } from '@/hooks/useConversationThread'
@@ -133,6 +132,13 @@ interface RoomViewProps {
 
 // Max room size for sending typing indicators (to avoid noise in large rooms)
 const MAX_ROOM_SIZE_FOR_TYPING = 300
+
+function hasResidentPollResult(poll: RoomMessage, results: readonly RoomMessage[]) {
+  const lookup = createMessageLookup([poll])
+  return results.some(result => result.roomJid === poll.roomJid && result.pollClosed?.pollMessageId &&
+    (poll.occupantId && result.occupantId ? poll.occupantId === result.occupantId : poll.from === result.from) &&
+    lookup.get(result.pollClosed.pollMessageId) === poll)
+}
 
 // Stable empty array for useIgnoreStore selector to prevent infinite re-render loops
 const EMPTY_IGNORED_ARRAY: import('@fluux/sdk/stores').IgnoredUser[] = []
@@ -238,14 +244,12 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   const collapseThreads = useSettingsStore(s => s.collapseThreads)
   const projectionJid = activeRoom?.jid
   const suppressDelayedHeads = activeRoom?.isPrivate === true
-  const liveFrontier = useRoomStore(s => collapseThreads && projectionJid ? s.roomMeta.get(projectionJid)?.readPointer : undefined)
-  const readFrontier = useThreadCollapseFrontier(collapseThreads ? projectionJid : undefined, liveFrontier)
   const collapseGaps = activeHistoryState?.gaps
   const collapsedTimeline = useMemo(() => collapseThreads && projectionJid
     ? collapseThreadReplies(displayMessages, { type: 'groupchat', jid: projectionJid, suppressDelayedHeads }, {
-        canonicalRows: activeMessages, readPointer: readFrontier, firstNewRow: firstNewMessageRow, gaps: collapseGaps,
+        canonicalRows: activeMessages, gaps: collapseGaps,
       }) : undefined,
-    [collapseThreads, projectionJid, displayMessages, activeMessages, suppressDelayedHeads, readFrontier, firstNewMessageRow, collapseGaps])
+    [collapseThreads, projectionJid, displayMessages, activeMessages, suppressDelayedHeads, collapseGaps])
   const timelineMessages = collapsedTimeline?.messages ?? displayMessages
 
   const thread = useConversationThread<RoomMessage>({
@@ -419,8 +423,28 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
         rootClassName="flex flex-1 min-h-0 relative"
         xmppMessages={displayMessages}
         collapsedTimeline={collapsedTimeline}
-        renderXmppList={(messages, listId, landOn, selection, acceptedSendId) => (
-          <RoomMessageList
+        onXmppMessageSeen={thread.listProps.onMessageSeen}
+        xmppReadRevision={readPointerRow}
+        renderXmppList={(messages, listId, landOn, selection, acceptedSendId) => {
+          const readPoll = (roomJid: string, id: string) => {
+            if (!account || threadDraftAccount() !== account || !useSettingsStore.getState().collapseThreads ||
+                connectionStore.getState().status !== 'online' || selection.type !== 'groupchat' || roomJid !== selection.conversationId) return
+            const state = roomStore.getState()
+            const room = state.activeRoom()
+            if (room?.jid !== roomJid || !room.joined) return
+            const resident = state.activeMessages()
+            const matching = resident.filter(row => row.roomJid === roomJid && (row.id === id || row.stanzaId === id))
+            if (matching.length !== 1) return
+            const [row] = matching
+            const ignored = ignoreStore.getState().ignoredUsers[roomJid] ?? EMPTY_IGNORED_ARRAY
+            const token = explicitThreadSelection(row)?.threadId ?? roomThreadHeadId(row, roomJid, room.isPrivate === true)
+            if (!row.poll || archiveReference(row) !== id || token !== selection.threadId ||
+                isSpamModerated(row) || isMessageFromIgnoredUser(ignored, row, room.nickToJidCache) ||
+                isReplyToIgnoredUser(ignored, row.replyTo, room.nickToJidCache)) return
+            if (row.pollClosedAt || hasResidentPollResult(row, resident)) return
+            return { row, poll: row.poll, nickname: room.nickname }
+          }
+          return <RoomMessageList
             threadListId={listId}
             threadLanding={landOn}
             acceptedSendId={acceptedSendId}
@@ -444,13 +468,29 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
               }
             } : undefined}
             messages={messages.filter(message => message.type === 'groupchat')}
+            residentMessages={displayMessages}
+            pollStateMessages={activeMessages}
+            votePoll={collapseThreads ? async (jid, id, emoji) => {
+              const current = readPoll(jid, id)
+              if (!current) return
+              const { row, poll, nickname } = current
+              try {
+                await votePoll(jid, id, emoji, getMyReactions(row.reactions, nickname, undefined, true), poll, !!row.pollClosedAt)
+              } catch (error) {
+                addToast('error', error instanceof Error ? error.message : t('common.error'))
+              }
+            } : undefined}
+            closePoll={collapseThreads ? async (jid, id) => {
+              const current = readPoll(jid, id)
+              return current && canClosePoll(current.row, false) ? closePoll(jid, id) : null
+            } : undefined}
             room={stableRoom ?? activeRoom}
             contactsByJid={contactsByJid}
             ownAvatar={ownAvatar}
             membershipPhase={membershipPhase}
             isDarkMode={thread.isDarkMode}
           />
-        )}
+        }}
         xmppRoom={{
           suppressDelayedHeads: activeRoom.isPrivate === true,
           jid: activeRoom.jid,
@@ -522,6 +562,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
           {/* Unanswered poll banner */}
           <PollBanner
             messages={displayMessages}
+            visiblePollRows={timelineMessages}
             myNick={activeRoom.nickname}
             votedPollIds={votedPollIds}
             dismissedPollIds={dismissedPollIds}
@@ -835,6 +876,7 @@ export const RoomMessageList = memo(function RoomMessageList({
   threadLanding,
   acceptedSendId,
   residentMessages = messages,
+  pollStateMessages = residentMessages,
   identityMessages = messages,
   loadedMessageCount: suppliedLoadedMessageCount,
   messageIngressVersion,
@@ -898,6 +940,8 @@ export const RoomMessageList = memo(function RoomMessageList({
   threadLanding?: StaticContextLanding
   acceptedSendId?: string
   residentMessages?: readonly RoomMessage[]
+  /** Closing results can be resident without being visible in this list. */
+  pollStateMessages?: readonly RoomMessage[]
   identityMessages?: readonly RoomMessage[]
   loadedMessageCount?: number
   messageIngressVersion?: number
@@ -976,7 +1020,7 @@ export const RoomMessageList = memo(function RoomMessageList({
     useMessageHoverState({ list: threadPreview ? threadListHandle : listHandleRef, resetKey: threadListId ?? room.jid })
 
   // Set of original poll message IDs that have been closed (a poll-closed message references them).
-  // Used to disable the "Close poll" button on already-closed polls. Each row receives a
+  // Used to disable voting and closing on already-closed polls. Each row receives a
   // per-message boolean derived from this set (see renderMessage), NOT the Set itself nor a
   // stable getter: a fresh Set or a stable-ref getter read during render would either break the
   // memo bailout of every row on each append, or freeze the closed-state inside the memoized row
@@ -984,18 +1028,15 @@ export const RoomMessageList = memo(function RoomMessageList({
   // poll that closed, so it stays reactive without re-rendering unrelated rows.
   const closedPollIds = useMemo(() => {
     const ids = new Set<string>()
-    const polls = residentMessages.filter(message => message.poll)
-    for (const msg of residentMessages) {
-      if (msg.pollClosed?.pollMessageId) {
-        const authorPolls = polls.filter(poll => poll.occupantId && msg.occupantId
-          ? poll.occupantId === msg.occupantId : poll.from === msg.from)
-        const poll = createMessageLookup(authorPolls).get(msg.pollClosed.pollMessageId)
-        const rowId = poll && messageRowId(poll)
-        if (rowId) ids.add(rowId)
+    const results = pollStateMessages.filter(message => message.pollClosed?.pollMessageId)
+    if (results.length) {
+      for (const poll of residentMessages) {
+        const rowId = poll.poll && messageRowId(poll)
+        if (rowId && hasResidentPollResult(poll, results)) ids.add(rowId)
       }
     }
     return ids
-  }, [residentMessages])
+  }, [pollStateMessages, residentMessages])
 
   // Resolve reply identities once per resident message window. The lookup
   // includes stanza/origin aliases, matching reply resolution elsewhere.
@@ -1351,7 +1392,7 @@ interface RoomMessageBubbleWrapperProps {
   onNickTouchEnd?: () => void
   // Affiliation action (passed from parent to avoid useRoom() subscription)
   setAffiliation?: (roomJid: string, userJid: string, affiliation: RoomAffiliation, reason?: string) => Promise<void>
-  // Per-message boolean: is this poll already closed? (to hide the close action).
+  // Per-message boolean: has a resident result already closed this poll?
   // A reactive prop, NOT a stable getter — so the memoized row updates when its own
   // poll closes instead of freezing a render-time lookup.
   isPollClosed: boolean
@@ -1508,7 +1549,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
 
   // Handle poll vote — uses SDK vote() which enforces single/multi-vote rules
   const handlePollVote = message.poll && votePoll ? (emoji: string) => {
-    void votePoll?.(roomJid, archiveReference(message), emoji, myReactions, message.poll!, !!message.pollClosedAt)
+    void votePoll?.(roomJid, archiveReference(message), emoji, myReactions, message.poll!, isPollClosed || !!message.pollClosedAt)
   } : undefined
 
   // Build reply context using shared helper (replyTarget resolved above)
@@ -1681,6 +1722,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
         onNickTouchEnd={!message.isOutgoing ? onNickTouchEnd : undefined}
         onReactionPickerChange={(isOpen) => onReactionPickerChange?.(rowId, isOpen)}
         onPollVote={handlePollVote}
+        isPollClosed={isPollClosed}
         onClosePoll={closePoll && canClosePoll(message, isPollClosed) ? () => closePoll(roomJid, archiveReference(message)) : undefined}
 
         formatTime={formatTime}

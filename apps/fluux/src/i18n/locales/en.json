@@ -1252,7 +1252,7 @@
         "densityComfortableDescription": "Roomy spacing, larger avatars.",
         "densityCompactDescription": "Tighter spacing so more fits on screen.",
         "collapseThreads": "Collapse thread replies",
-        "collapseThreadsDescription": "Hide previously read replies from the main timeline when the first message is available. New replies stay visible during this visit. Applies to rooms and direct messages.",
+        "collapseThreadsDescription": "Show the first message in the main timeline and keep replies in the thread pane. Applies to rooms and direct messages.",
         "collapseLongMessages": "Collapse long messages",
         "collapseLongMessagesDescription": "Show the start of long messages with a \"Show more\" button. Turn this off to always show the full message.",
         "contactStatusMessage": "Show status messages",

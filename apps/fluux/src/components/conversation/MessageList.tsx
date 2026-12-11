@@ -82,8 +82,9 @@ import { MessageSelectionBar } from './MessageSelectionBar'
 import { findResidentRowIndex, lastVisibleRowId, messageRowId, messageRowKey, messageRowKeys, messageRowReceipt, messageRowRefFromRowId } from './messageRowIdentity'
 import { useArrivalJump } from './useArrivalJump'
 import { ForwardMessageProvider } from './forwardMessageContext'
-import { CollapsedThreadTimelineContext, ThreadUnderlayCoveredContext } from './threadUnderlayContext'
+import { CollapsedThreadTimelineContext, FoldedThreadReadContext, ThreadUnderlayCoveredContext } from './threadUnderlayContext'
 import type { ExplicitTargetRedirect } from './explicitTargetBrowserAdapter'
+import { XmppThreadIndicator } from './XmppThreadPanel'
 
 // Selection is row-identified; an id-less row falls back to its client id.
 const EMPTY_TYPING_USERS: string[] = []
@@ -286,8 +287,8 @@ export function MessageList<T extends BaseMessage>({
   // --------------------------------------------------------------------------
 
   const showLoading = isLoading
-  const showEmpty = !showLoading && messages.length === 0
-  const hasContent = !showLoading && !showEmpty
+  const hasContent = !showLoading && (messages.length > 0 || !!collapsed?.openers.size)
+  const showEmpty = !showLoading && !hasContent
   const showHeader = hasContent && (!!isHistoryComplete || !!onScrollToTop)
   const showFooter = hasContent
 
@@ -553,10 +554,27 @@ export function MessageList<T extends BaseMessage>({
 
   // Each gap marker sits on the first message past that gap's start.
   const gapMarkers = useMemo(
-    () => onCatchUpHistory && collapsed ? collapsed.gapHosts as ReadonlyMap<BaseMessage, number>
-      : gapMarkerPositions(groupedMessages, onCatchUpHistory ? gaps : undefined),
+    () => collapsed ? undefined : gapMarkerPositions(groupedMessages, onCatchUpHistory ? gaps : undefined),
     [groupedMessages, gaps, onCatchUpHistory, collapsed],
   )
+  const renderGapMarkers = (row?: T) => {
+    if (!onCatchUpHistory) return null
+    const start = row && gapMarkers?.get(row)
+    const starts = collapsed ? (row ? collapsed.gapHosts.get(row) : collapsed.trailingGaps)
+      : start !== undefined ? [start] : undefined
+    return starts?.map(gapStart => <HistoryGapMarker key={gapStart} onLoadMore={() => onCatchUpHistory(gapStart)} isLoading={isCatchingUp ?? false} />)
+  }
+  const renderFooterContent = () => <>
+    {renderGapMarkers()}
+    {collapsed && collapsed.openers.size > 0 && (
+      <div className="flex flex-wrap gap-2 py-2" data-collapsed-thread-openers>
+        {[...collapsed.openers].map(([key, selection]) => (
+          <XmppThreadIndicator key={key} selection={selection} keyboardSelected rowId={undefined} />
+        ))}
+      </div>
+    )}
+    {extraContent}
+  </>
 
   const readEvidenceSuspended = useContext(ThreadUnderlayCoveredContext)
   const liveEdgeEvidenceSuspended = readEvidenceSuspended || !!collapsed
@@ -745,12 +763,17 @@ export function MessageList<T extends BaseMessage>({
   // --------------------------------------------------------------------------
 
   const onVisibleRows = useFocusedVisibleRows(scrollContainerRef, messages, onFocusedVisibleRows, !staticMode && !isLoading && !readEvidenceSuspended, conversationId)
+  const onFoldedRowsSeen = useContext(FoldedThreadReadContext)
+  const focusedPaneObserver = staticMode && isolated ? onFoldedRowsSeen : null
+  const canReportRow = collapsed && targetContext ? (rowId: string) =>
+    targetContext.canReportSeen(messageRowRefFromRowId(rowId)) : undefined
 
   const tailId = collapsed && canonicalTail ? messageRowId(canonicalTail) : undefined
   const witnessedTail = useRef<{ conversationId: string; rowId: string } | undefined>(undefined)
   const witnessTailAtEdge = useCallback(() => {
     const scroller = scrollContainerRef.current
-    if (!tailId || !onMessageSeen || !scroller?.isConnected || scroller.clientHeight <= 0 ||
+    if (!tailId || !onMessageSeen || !targetContext?.canReportSeen(messageRowRefFromRowId(tailId), true) ||
+        !scroller?.isConnected || scroller.clientHeight <= 0 ||
         isLoading || readEvidenceSuspended || windowAtLiveEdge === false ||
         scroller.ownerDocument.visibilityState !== 'visible' || !scroller.ownerDocument.hasFocus() ||
         !deriveAtLiveEdge(readScrollGeometry(scroller), 1) || lastVisibleRowId(scroller) !== tailId) {
@@ -763,7 +786,7 @@ export function MessageList<T extends BaseMessage>({
       onMessageSeen(tailId, true)
     }
     return true
-  }, [tailId, onMessageSeen, conversationId, isLoading, readEvidenceSuspended, windowAtLiveEdge])
+  }, [tailId, onMessageSeen, targetContext, conversationId, isLoading, readEvidenceSuspended, windowAtLiveEdge])
 
   useLayoutEffect(() => {
     witnessedTail.current = undefined
@@ -781,8 +804,10 @@ export function MessageList<T extends BaseMessage>({
     onMessageSeen: collapsed && onMessageSeen ? rowId => {
       if (rowId !== tailId || !witnessTailAtEdge()) onMessageSeen(rowId)
     } : onMessageSeen,
-    onVisibleRows: !staticMode && onFocusedVisibleRows ? onVisibleRows : undefined,
-    enabled: !staticMode && !isLoading && messages.length > 0,
+    canReportRow,
+    readRevision: collapsed ? readPointerRow : focusedPaneObserver?.revision,
+    onVisibleRows: staticMode ? focusedPaneObserver?.onVisibleRows : onFocusedVisibleRows ? onVisibleRows : undefined,
+    enabled: (!staticMode || !!focusedPaneObserver) && !isLoading && messages.length > 0,
     suspended: readEvidenceSuspended,
   })
 
@@ -927,9 +952,7 @@ export function MessageList<T extends BaseMessage>({
             data-msg-selected={copySelectedIds.has(rowId) ? '' : undefined}
             style={msg.id === lastSentMessageId ? { animation: 'message-send var(--fluux-duration-slow) var(--fluux-ease-standard)' } : undefined}
           >
-            {gapMarkers.has(msg) && onCatchUpHistory && (
-              <HistoryGapMarker onLoadMore={() => onCatchUpHistory(gapMarkers.get(msg)!)} isLoading={isCatchingUp ?? false} />
-            )}
+            {renderGapMarkers(msg)}
             {item.isFirstNew && (
               <NewMessageMarker count={dividerCount} provisional={firstNewMessageIsProvisional} />
             )}
@@ -944,7 +967,7 @@ export function MessageList<T extends BaseMessage>({
         // the list (the reason #918 moved the indicator out of the scroll content in the first place).
         return (
           <div data-row-kind="footer">
-            {extraContent}
+            {renderFooterContent()}
             <div className="pb-2" />
           </div>
         )
@@ -1090,8 +1113,6 @@ export function MessageList<T extends BaseMessage>({
                 const rowId = staticMode && getStaticMessageId ? getStaticMessageId(msg) : messageRowId(msg) ?? msg.id
                 const showNewMarker = firstNewRowId === rowId
 
-                const gapStart = gapMarkers.get(msg)
-
                 // `key={undefined}` counts as a MISSING key for React (it warns
                 // and falls back to positional reconciliation), so an id-less
                 // message needs another stable identifier.
@@ -1112,9 +1133,7 @@ export function MessageList<T extends BaseMessage>({
                     data-msg-selected={copySelectedIds.has(rowId) ? '' : undefined}
                     style={msg.id === lastSentMessageId ? { animation: 'message-send var(--fluux-duration-slow) var(--fluux-ease-standard)' } : undefined}
                   >
-                    {gapStart !== undefined && onCatchUpHistory && (
-                      <HistoryGapMarker onLoadMore={() => onCatchUpHistory(gapStart)} isLoading={isCatchingUp ?? false} />
-                    )}
+                    {renderGapMarkers(msg)}
                     {showNewMarker && (
                       <NewMessageMarker count={dividerCount} provisional={firstNewMessageIsProvisional} />
                     )}
@@ -1125,8 +1144,7 @@ export function MessageList<T extends BaseMessage>({
             </div>
           ))}
 
-          {/* Extra content after messages */}
-          {extraContent}
+          {renderFooterContent()}
 
           {/* Bottom breathing room. The typing indicator lives in its own band below the scrollport
               (see after the scroller), so this stays constant — see the footer render case above. */}

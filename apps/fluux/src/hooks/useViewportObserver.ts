@@ -34,6 +34,10 @@ interface UseViewportObserverOptions {
   conversationId: string
   /** Callback when the bottom-most visible row changes; receives the row handle. */
   onMessageSeen?: (rowId: string) => void
+  /** Skip rows a projected timeline cannot acknowledge across a hidden unread row. */
+  canReportRow?: (rowId: string) => boolean
+  /** Recheck current intersections after the projected conversation's read frontier changes. */
+  readRevision?: unknown
   /** Independent focused-view evidence; never flushed during conversation teardown. */
   onVisibleRows?: (rowIds: readonly string[], isCurrent: () => boolean) => void
   /** Whether the observer is active (e.g., skip while loading) */
@@ -46,6 +50,8 @@ export function useViewportObserver({
   scrollContainerRef,
   conversationId,
   onMessageSeen,
+  canReportRow,
+  readRevision,
   onVisibleRows,
   enabled = true,
   suspended = false,
@@ -55,6 +61,9 @@ export function useViewportObserver({
   const throttleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingMessageIdRef = useRef<string | null>(null)
   const afterReadRef = useRef<(() => void) | null>(null)
+  const recheckRef = useRef<(() => void) | undefined>(undefined)
+  const canReportRowRef = useRef(canReportRow)
+  useLayoutEffect(() => { canReportRowRef.current = canReportRow }, [canReportRow])
   const watchesViews = !!onVisibleRows
 
   // Stable callback ref to avoid re-creating the observer when onMessageSeen changes
@@ -84,7 +93,7 @@ export function useViewportObserver({
   // Wrapped in useCallback so it can be listed in useEffect deps.
   // Only reads refs — no state dependencies, so the empty dep array is correct.
   const reportMessageSeen = useCallback((rowId: string) => {
-    if (suspendedRef.current || !onMessageSeenRef.current) return
+    if (suspendedRef.current || !onMessageSeenRef.current || canReportRowRef.current?.(rowId) === false) return
     if (rowId === lastReportedRef.current) return
 
     const now = Date.now()
@@ -103,7 +112,7 @@ export function useViewportObserver({
           throttleTimerRef.current = null
           const pending = pendingMessageIdRef.current
           pendingMessageIdRef.current = null
-          if (pending && pending !== lastReportedRef.current) {
+          if (pending && pending !== lastReportedRef.current && canReportRowRef.current?.(pending) !== false) {
             lastReportedRef.current = pending
             lastReportedTimeRef.current = Date.now()
             onMessageSeenRef.current?.(pending)
@@ -130,7 +139,8 @@ export function useViewportObserver({
       // Flush pending report using the callback captured at setup time,
       // ensuring readPointerId is updated for the CORRECT conversation
       // before onDeactivate() clears the marker.
-      if (!suspendedRef.current && pendingMessageIdRef.current && pendingMessageIdRef.current !== lastReportedRef.current) {
+      if (!suspendedRef.current && pendingMessageIdRef.current && pendingMessageIdRef.current !== lastReportedRef.current &&
+          canReportRowRef.current?.(pendingMessageIdRef.current) !== false) {
         callbackForFlush?.(pendingMessageIdRef.current)
       }
       // Reset tracking state on conversation switch
@@ -164,7 +174,7 @@ export function useViewportObserver({
         const rowId =
           element.closest<HTMLElement>('[data-message-row-id]')?.dataset.messageRowId ??
           element.dataset.messageId
-        if (!rowId) continue
+        if (!rowId || canReportRowRef.current?.(rowId) === false) continue
 
         const rect = entry.target.getBoundingClientRect()
         if (rect.bottom > bottomMostBottom) {
@@ -331,6 +341,10 @@ export function useViewportObserver({
       scrollContainer.querySelectorAll('[data-message-id]').forEach(el => observer.observe(el))
     }
 
+    recheckRef.current = () => {
+      if (!document.hasFocus() || document.visibilityState !== 'visible' || isViewportCovered(scrollContainer)) return
+      handleScroll()
+    }
     window.addEventListener('blur', invalidateView)
     window.addEventListener('focus', handleFocus)
     document.addEventListener('visibilitychange', handleFocus)
@@ -338,6 +352,7 @@ export function useViewportObserver({
 
     return () => {
       active = false
+      recheckRef.current = undefined
       invalidateView()
       window.removeEventListener('blur', invalidateView)
       window.removeEventListener('focus', handleFocus)
@@ -350,4 +365,11 @@ export function useViewportObserver({
       resetReporting()
     }
   }, [conversationId, enabled, suspended, watchesViews, scrollContainerRef, reportMessageSeen, resetReporting])
+
+  const previousReadRevision = useRef(readRevision)
+  useEffect(() => {
+    if (previousReadRevision.current === readRevision) return
+    previousReadRevision.current = readRevision
+    recheckRef.current?.()
+  }, [readRevision])
 }

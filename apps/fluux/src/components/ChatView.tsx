@@ -24,7 +24,6 @@ import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import { useConversationEncryptionState, encryptionSendBlock, type ConversationEncryptionState } from '@/hooks/useConversationEncryptionState'
 import { createRoomThreadDrafts, type RoomThreadDrafts } from './conversation/roomThreadDrafts'
 import type { ThreadProtection } from './conversation/xmppThread'
-import { useThreadCollapseFrontier } from './conversation/useThreadCollapseFrontier'
 import { HeldKeysBanner } from './HeldKeysBanner'
 import { useContactSecurityRequestStore } from '@/stores/contactSecurityRequestStore'
 import { useConversationFileDropStore } from '@/stores/conversationFileDropStore'
@@ -113,14 +112,10 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
 
   const collapseThreads = useSettingsStore(s => s.collapseThreads)
   const projectionJid = activeConversation?.type === 'chat' ? activeConversation.id : undefined
-  const liveFrontier = useChatStore(s => collapseThreads && projectionJid ? s.conversationMeta.get(projectionJid)?.readPointer : undefined)
-  const readFrontier = useThreadCollapseFrontier(collapseThreads ? projectionJid : undefined, liveFrontier)
   const collapseGaps = activeHistoryState?.gaps
   const collapsedTimeline = useMemo(() => collapseThreads && projectionJid
-    ? collapseThreadReplies(activeMessages, { type: 'chat', jid: projectionJid }, {
-        readPointer: readFrontier, firstNewRow: firstNewMessageRow, gaps: collapseGaps,
-      }) : undefined,
-    [collapseThreads, projectionJid, activeMessages, readFrontier, firstNewMessageRow, collapseGaps])
+    ? collapseThreadReplies(activeMessages, { type: 'chat', jid: projectionJid }, { gaps: collapseGaps }) : undefined,
+    [collapseThreads, projectionJid, activeMessages, collapseGaps])
   const timelineMessages = collapsedTimeline?.messages ?? activeMessages
 
   const thread = useConversationThread<Message>({
@@ -282,6 +277,8 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
       rootClassName="flex h-full min-h-0 relative"
       xmppMessages={activeMessages}
       collapsedTimeline={collapsedTimeline}
+      onXmppMessageSeen={thread.listProps.onMessageSeen}
+      xmppReadRevision={readPointerRow}
       xmppDirect={activeConversation.type === 'chat' ? {
         jid: threadPeer,
         account: threadAccount,
