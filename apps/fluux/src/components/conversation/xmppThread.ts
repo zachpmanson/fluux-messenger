@@ -33,23 +33,23 @@ export function directThreadKey(selection: Extract<ThreadSelection, { type: 'cha
 
 const participantPreviewLimit = 3
 
-// Index distinct loaded rows and authors together. Keep only a bounded preview for each badge.
+// Index distinct loaded rows and authors together. Only the avatar preview is capped.
 function threadRows<T extends ThreadMessage, P>(participantOf: (row: T) => { key: string; author: P } | undefined) {
   const threads = new Map<string, {
     rows: Set<string | symbol>
-    authors: Set<string>
+    authors: Map<string, P>
     preview: { key: string; author: P }[]
   }>()
   return {
     add(thread: string, row: T, head = false) {
       let entry = threads.get(thread)
-      if (!entry) threads.set(thread, entry = { rows: new Set(), authors: new Set(), preview: [] })
+      if (!entry) threads.set(thread, entry = { rows: new Set(), authors: new Map(), preview: [] })
       entry.rows.add(row.id ? messageRowKey(row) ?? row.id : Symbol())
       const participant = !row.deliveryError && !isSpamModerated(row) ? participantOf(row) : undefined
       if (!participant) return
-      const { key } = participant
+      const { key, author } = participant
       const isNew = !entry.authors.has(key)
-      entry.authors.add(key)
+      if (isNew || head) entry.authors.set(key, author)
       if (head) {
         // Like the panel, lead with its inferred head if there is one.
         entry.preview = [participant, ...entry.preview.filter(item => item.key !== key)].slice(0, participantPreviewLimit)
@@ -60,7 +60,11 @@ function threadRows<T extends ThreadMessage, P>(participantOf: (row: T) => { key
     count(thread: string) { return threads.get(thread)?.rows.size ?? 0 },
     participants(thread: string) {
       const entry = threads.get(thread)
-      return entry && { count: entry.authors.size, preview: entry.preview as readonly { key: string; author: P }[] }
+      return entry && {
+        authors: entry.authors as ReadonlyMap<string, P>,
+        count: entry.authors.size,
+        preview: entry.preview as readonly { key: string; author: P }[],
+      }
     },
   }
 }

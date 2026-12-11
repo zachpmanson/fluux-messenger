@@ -1908,7 +1908,17 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         expect(badge.outerHTML).not.toMatch(/Roster Alice|alice-private|roster-alice|tracker\.png|Whisper|Ignored|Spam/)
         expect(badge.querySelector('button, [role="button"], [tabindex]')).toBeNull()
       }
-      assertBadge(within(rowOf(head)).getByRole('button', { name: 'Open thread' }), 5)
+      const assertParticipantTooltip = async (badge: HTMLElement) => {
+        expect(badge).not.toHaveAttribute('title')
+        fireEvent.mouseEnter(badge)
+        const tooltip = await screen.findByRole('tooltip')
+        expect(tooltip.textContent).toBe('Alice, Bob, Charlie, and Dora')
+        fireEvent.mouseLeave(badge)
+        expect(tooltip).not.toBeInTheDocument()
+      }
+      const inlineBadge = within(rowOf(head)).getByRole('button', { name: 'Open thread' })
+      assertBadge(inlineBadge, 5)
+      await assertParticipantTooltip(inlineBadge)
 
       h.room!.activeMessages = replies
       view.rerender(<I18nextProvider i18n={i18n}><RoomView /></I18nextProvider>)
@@ -1916,6 +1926,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const footerBadge = within(footer).getByRole('button', { name: 'Open thread' })
       expect(footerBadge.tabIndex).toBe(0)
       assertBadge(footerBadge, 4)
+      await assertParticipantTooltip(footerBadge)
       fireEvent.click(footerBadge)
       expect((h.previewListProps as MessageListProps<RoomMessage>).staticRows?.landOn)
         .toMatchObject({ rowId: undefined, bottom: true })

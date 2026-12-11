@@ -78,7 +78,7 @@ describe('direct XMPP head lookup', () => {
     const index = indexDirectThreads([head, ...replies], bob)
     const key = directThreadKey(selection)
     expect(index.count(key)).toBe(4)
-    expect(index.participants(key)).toEqual({ count: 2, preview: [
+    expect(index.participants(key)).toMatchObject({ count: 2, preview: [
       { key: 'self', author: 'self' }, { key: 'peer', author: 'peer' },
     ] })
   })
@@ -141,7 +141,7 @@ describe('collapsed room projection identities', () => {
       rowOf('recycled-nick', 'Me', 'other-id', true),
     ], jid, false)
     expect(index.count(token)).toBe(3)
-    expect(index.participants(token)).toEqual({ count: 2, preview: [
+    expect(index.participants(token)).toMatchObject({ count: 2, preview: [
       { key: 'id:self-id', author: { nick: 'Me', occupantId: 'self-id' } },
       { key: 'id:other-id', author: { nick: 'Me', occupantId: 'other-id' } },
     ] })
