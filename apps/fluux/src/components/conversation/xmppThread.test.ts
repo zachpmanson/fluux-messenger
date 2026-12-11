@@ -131,24 +131,25 @@ describe('collapsed thread timeline', () => {
     expect([...projection.openers.values()]).toEqual([selection])
   })
 
-  it('keeps protection scopes separate and provides openers for missing or colliding heads', () => {
+  it('ranks DM protection scopes separately regardless of head availability', () => {
     const head = row()
     const token = directThreadHead(head, bob)!.threadId
-    const plain = row({ id: 'plain', threadId: token })
+    const plain = row({ id: 'plain', threadId: token, timestamp: new Date(200) })
     const encrypted = row({ id: 'encrypted', threadId: token, threadIsProtected: true,
       securityContext: { protocolId: 'openpgp', trust: 'verified' } })
-    const other = row({ id: 'different-peer', conversationId: alice, threadId: token })
+    const other = row({ id: 'different-peer', conversationId: alice, threadId: token, timestamp: new Date(300) })
     const rows = [head, plain, encrypted, other]
     const scope = { type: 'chat', jid: bob } as const
     const projection = collapseThreadReplies(rows, scope)
+    const expected = [explicitThreadSelection(plain), explicitThreadSelection(encrypted)]
     expect(projection.messages).toEqual([head, other])
-    expect([...projection.openers.values()]).toEqual([explicitThreadSelection(encrypted)])
+    expect([...projection.openers.values()]).toEqual(expected)
     const ambiguous = [...rows, { ...head, stanzaId: 'second-archive-id' }]
-    expect([...collapseThreadReplies(ambiguous, scope).openers.values()]).toEqual([
-      explicitThreadSelection(plain), explicitThreadSelection(encrypted),
-    ])
+    expect([...collapseThreadReplies(ambiguous, scope).openers.values()]).toEqual(expected)
     const failed = [head, { ...plain, deliveryError: { condition: 'service-unavailable' } } as Message]
-    expect(collapseThreadReplies(failed, scope).messages).toBe(failed)
+    const failedProjection = collapseThreadReplies(failed, scope)
+    expect(failedProjection.messages).toBe(failed)
+    expect(failedProjection.openers.size).toBe(0)
   })
 })
 
@@ -159,6 +160,28 @@ describe('collapsed room projection identities', () => {
     body: 'body', timestamp: new Date(100), isOutgoing: false, ...fields,
   })
   const scope = { type: 'groupchat', jid, suppressDelayedHeads: false } as const
+
+  it('ranks at most five threads by their newest eligible reply and reranks on arrival', () => {
+    const head = roomRow({ timestamp: new Date(1000) })
+    const reply = (id: string, threadId: string, time: number) => roomRow({ id, stanzaId: id, threadId, timestamp: new Date(time) })
+    const oldest = reply('e1', 'e', 20)
+    const rows = [
+      reply('b1', 'b', 60), head, reply('h2', 'server-head', 50), reply('h1', 'server-head', 5),
+      oldest, reply('d1', 'd', 30), reply('a1', 'a', 60), reply('c1', 'c', 40),
+      { ...reply('whisper', 'e', 500), isPrivate: true },
+      { ...reply('other-room', 'e', 700), roomJid: 'other@conference.example.org' },
+    ]
+    const projection = collapseThreadReplies(rows, scope, { canonicalRows: [...rows, reply('not-displayed', 'e', 2000)] })
+    const expected = ['a', 'b', 'server-head', 'c', 'd']
+    expect([...projection.openers.keys()]).toEqual(expected)
+    expect([...collapseThreadReplies([...rows].reverse(), scope).openers.keys()]).toEqual(expected)
+    expect(projection.hiddenTarget(messageRowRef(oldest))).toEqual({
+      selection: explicitThreadSelection(oldest), rowId: messageRowId(oldest),
+    })
+
+    const updated = collapseThreadReplies([...rows, reply('e2', 'e', 70)], scope)
+    expect([...updated.openers.keys()]).toEqual(['e', 'a', 'b', 'server-head', 'c'])
+  })
 
   it('prefers stable IDs over nick-derived self attribution', () => {
     const token = 'thread'
