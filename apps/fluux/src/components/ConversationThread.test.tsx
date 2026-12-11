@@ -45,6 +45,7 @@ const h = vi.hoisted(() => ({
   listProps: null as unknown,
   realTimeline: false,
   getStoreTarget: undefined as undefined | (() => unknown),
+  readListeners: new Set<() => void>(),
   previewListProps: null as unknown,
   composerProps: null as null | Record<string, unknown>,
   headerProps: null as null | Record<string, unknown>,
@@ -107,10 +108,15 @@ vi.mock('@fluux/sdk', async (importOriginal) => {
 
 vi.mock('@fluux/sdk/stores', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@fluux/sdk/stores')>()
+  const subscribe = (listener: () => void) => {
+    h.readListeners.add(listener)
+    return () => { h.readListeners.delete(listener) }
+  }
   return {
     ...actual,
     chatStore: {
       ...actual.chatStore,
+      subscribe,
       getState: () => ({ ...actual.chatStore.getState(),
         activeConversationId: (h.chat?.activeConversation as { id: string } | undefined)?.id,
         conversationMeta: new Map([[(h.chat?.activeConversation as { id: string } | undefined)?.id, h.chat]]),
@@ -134,7 +140,7 @@ vi.mock('@fluux/sdk/stores', async (importOriginal) => {
         activeRoom: () => h.roomObject, activeMessages: () => (h.room as { activeMessages: unknown[] }).activeMessages,
         messages: new Map(h.roomObject ? [[(h.roomObject as Room).jid, h.room?.activeMessages]] : []), getRoom: () => h.roomObject, getDraft: () => '', setDraft: () => {}, clearDraft: () => {}, clearFirstNewMessageId: () => {}, dismissPoll: () => {},
       }),
-      subscribe: () => () => {},
+      subscribe,
     },
   }
 })
@@ -652,6 +658,42 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(listProps().readMarkers?.readPointerRow).toBeUndefined()
       expect(within(mainList()).queryByText(outgoing.body)).toBeNull()
       expect(panelBodies(panel)).toEqual([head.body, incoming.body, outgoing.body])
+    })
+
+    it.each(['inline', 'footer'])('reacts to the shared read position on the %s indicator without changing the loaded count', placement => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden: incoming } = collapseFixture()
+      const newer = new Date(+incoming.timestamp + 1000)
+      const own = { ...incoming, id: 'own', stanzaId: 'own', timestamp: newer, isOutgoing: true }
+      const otherRows = incoming.type === 'groupchat' ? [
+        { ...incoming, id: 'ignored', stanzaId: 'ignored', timestamp: newer, nick: 'Ignored', from: `${firstId}/Ignored` },
+        { ...incoming, id: 'ignored-quote', stanzaId: 'ignored-quote', timestamp: newer, replyTo: { id: 'ignored', to: `${firstId}/Ignored` } },
+        { ...incoming, id: 'spam', stanzaId: 'spam', timestamp: newer, isRetracted: true, isModerated: true, moderationReason: 'spam' },
+        { ...incoming, id: 'private', stanzaId: 'private', timestamp: newer, isPrivate: true },
+      ] : []
+      kind.activate(firstId, [...(placement === 'inline' ? [head] : []), incoming, own, ...otherRows])
+      h.ignored[firstId] = [{ identifier: 'Ignored', displayName: 'Ignored' }]
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      active.historyFloor = incoming.timestamp
+      kind.mount()
+      const host = placement === 'inline' ? rowOf(head) : mainList().querySelector<HTMLElement>('[data-collapsed-thread-openers]')!
+      const badge = within(host).getByRole('button', { name: 'chat.xmppThread.open' })
+      const dot = () => badge.querySelector('[data-xmpp-thread-unread]')
+      const description = badge.getAttribute('aria-description')
+      expect(dot()).toHaveAttribute('aria-hidden', 'true')
+      expect(badge).toHaveAccessibleDescription(/New messages/)
+      const count = () => badge.querySelector('[data-xmpp-thread-count]')
+      expect(count()?.textContent).toBe(placement === 'inline' ? '3' : '2')
+
+      // Only the existing store snapshot changes: no rerender of the view, new rows or thread cursor.
+      act(() => {
+        active.readPointer = makeReadPointer(incoming, kind.name)
+        h.readListeners.forEach(listener => listener())
+      })
+      expect(dot()).toBeNull()
+      expect(badge).toHaveAccessibleDescription(description!.replace(' · New messages', ''))
+      expect(count()?.textContent).toBe(placement === 'inline' ? '3' : '2')
     })
 
     it('uses a focusable content-free opener for a missing head, excluded from bulk copy', () => {
@@ -1882,6 +1924,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         post('spam', 'Spam', { isRetracted: true, isModerated: true, moderationReason: 'spam' }),
       ]
       kind.activate(firstId, [head, ...replies])
+      h.room!.historyFloor = head.timestamp
       h.ignored[firstId] = [{ identifier: 'Ignored', displayName: 'Ignored' }]
       const realJid = 'alice-private@example.com'
       h.contacts.set(realJid, { jid: realJid, name: 'Roster Alice', avatar: 'blob:roster-alice' })
@@ -1904,7 +1947,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         expect(stack.querySelector('img')).toHaveAttribute('alt', 'Bob')
         expect(stack.querySelector('img')).toHaveAttribute('src', 'blob:room-bob')
         expect(stack.querySelectorAll('img')).toHaveLength(1)
-        expect(badge).toHaveAccessibleDescription(new RegExp(`Thread messages: ${messageCount}.*Participants: 4.*Alice, Bob, and Charlie`))
+        expect(badge).toHaveAccessibleDescription(new RegExp(`Thread messages: ${messageCount}.*Participants: 4.*Alice, Bob, and Charlie.*New messages`))
         expect(badge.outerHTML).not.toMatch(/Roster Alice|alice-private|roster-alice|tracker\.png|Whisper|Ignored|Spam/)
         expect(badge.querySelector('button, [role="button"], [tabindex]')).toBeNull()
       }

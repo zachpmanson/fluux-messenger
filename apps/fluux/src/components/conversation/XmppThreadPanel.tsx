@@ -24,6 +24,8 @@ export type ThreadParticipantAvatar = { name: string; identifier: string; avatar
 type ThreadBadgeAvatars = { room?: Room; self?: ThreadParticipantAvatar; peer?: ThreadParticipantAvatar }
 type ThreadBadgeAuthor = 'self' | 'peer' | { nick: string; occupantId?: string }
 export const XmppThreadAvatarsContext = createContext<ThreadBadgeAvatars>({})
+// Read-position changes should update indicators, not every message bubble.
+export const XmppThreadUnreadContext = createContext<ReadonlySet<string> | undefined>(undefined)
 
 function participantAvatar(author: ThreadBadgeAuthor, avatars: ThreadBadgeAvatars, conversationId: string): ThreadParticipantAvatar | undefined {
   if (typeof author === 'string') return avatars[author]
@@ -49,6 +51,7 @@ function localAvatarUrl(url: string | undefined) {
 export function XmppThreadIndicator({ selection, keyboardSelected }: { selection: ThreadSelection; keyboardSelected: boolean }) {
   const context = useContext(OpenXmppThreadContext)
   const avatars = useContext(XmppThreadAvatarsContext)
+  const unreadThreads = useContext(XmppThreadUnreadContext)
   const { t, i18n } = useTranslation()
   if (!context) return null
 
@@ -64,6 +67,7 @@ export function XmppThreadIndicator({ selection, keyboardSelected }: { selection
   const threadKey = selection.type === 'groupchat' ? selection.threadId : directThreadKey(selection)
   const index = selection.type === 'groupchat' ? context.room : context.direct
   if (index?.jid !== selection.conversationId) return null
+  const unread = unreadThreads?.has(threadKey)
   const count = index.count(threadKey)
   const participants = selection.type === 'groupchat'
     ? context.room?.participants(threadKey) : context.direct?.participants(threadKey)
@@ -82,6 +86,7 @@ export function XmppThreadIndicator({ selection, keyboardSelected }: { selection
     participantCount > 0 && `${t('rooms.participants')}: ${participantCount.toLocaleString(language)}`,
     participantNames && `${participantNames}${overflow > 0 ? '…' : ''}`,
     count && t('chat.xmppThread.loadedOnly'),
+    unread && t('chat.newMessages'),
   ].filter(Boolean).join(' · ') || undefined
   const badge = (
     <button
@@ -95,6 +100,7 @@ export function XmppThreadIndicator({ selection, keyboardSelected }: { selection
       className="inline-flex h-6 min-w-7 items-center justify-center gap-1 rounded border border-fluux-border px-1.5 text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text cursor-pointer"
     >
       <MessagesSquare size={14} aria-hidden="true" />
+      {unread && <span className="size-1.5 shrink-0 rounded-full bg-fluux-badge-strong" data-xmpp-thread-unread aria-hidden="true" />}
       {formattedCount && <span className="text-xs tabular-nums" data-xmpp-thread-count aria-hidden="true">{formattedCount}</span>}
       {participantCount > 0 && (
         <span key={JSON.stringify([selection.conversationId, threadKey])} className="inline-flex items-center gap-0.5 pointer-events-none" data-xmpp-thread-participants aria-hidden="true">
