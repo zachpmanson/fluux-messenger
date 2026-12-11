@@ -31,7 +31,7 @@ function localAvatarUrl(url: string | undefined) {
   return url && /^(?:blob:|data:image\/(?:png|jpeg|gif|webp|apng);base64,)/i.test(url) ? url : undefined
 }
 
-export function XmppThreadIndicator({ selection, keyboardSelected, rowId }: { selection: ThreadSelection; keyboardSelected: boolean; rowId: string | undefined }) {
+export function XmppThreadIndicator({ selection, keyboardSelected }: { selection: ThreadSelection; keyboardSelected: boolean }) {
   const context = useContext(OpenXmppThreadContext)
   const avatars = useContext(XmppThreadAvatarsContext)
   const { t, i18n } = useTranslation()
@@ -39,7 +39,7 @@ export function XmppThreadIndicator({ selection, keyboardSelected, rowId }: { se
 
   const open = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
-    context.open(selection, event.currentTarget, rowId)
+    context.open(selection, event.currentTarget, undefined)
   }
   // The message focus zone otherwise handles Enter as a row action.
   const stopActivationKey = (event: KeyboardEvent) => {

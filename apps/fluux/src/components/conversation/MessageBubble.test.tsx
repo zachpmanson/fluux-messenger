@@ -18,6 +18,7 @@ import { useRef, type ReactNode } from 'react'
 import { MessageToolbar, type MessageToolbarProps } from './MessageToolbar'
 import { MessageInteractionContext, useMessageInteractionHold } from './useMessageInteractionHold'
 import { OpenXmppThreadContext } from './XmppThreadPanel'
+import { indexRoomThreads } from './xmppThread'
 
 const haptic = vi.hoisted(() => vi.fn())
 vi.mock('@/platform/ios/haptics', () => ({ iosHaptic: haptic }))
@@ -105,7 +106,8 @@ describe('MessageBubble', () => {
       from: `${roomJid}/Alice`, nick: 'Alice', occupantId: 'alice' })
     const props = createDefaultProps({ message })
     const open = vi.fn()
-    const bubble = (row: BaseMessage) => <OpenXmppThreadContext.Provider value={{ open }}>
+    const room = { jid: roomJid, ...indexRoomThreads([], roomJid, false) }
+    const bubble = (row: BaseMessage) => <OpenXmppThreadContext.Provider value={{ open, room }}>
       <MessageBubble {...props} message={row} />
     </OpenXmppThreadContext.Provider>
     const view = render(bubble(message))
@@ -115,7 +117,7 @@ describe('MessageBubble', () => {
     view.rerender(bubble(threaded))
     const opener = screen.getByRole('button', { name })
     fireEvent.click(opener)
-    expect(open).toHaveBeenLastCalledWith({ type: 'groupchat', conversationId: roomJid, threadId: 'shared' }, opener, messageRowId(threaded))
+    expect(open).toHaveBeenLastCalledWith({ type: 'groupchat', conversationId: roomJid, threadId: 'shared' }, opener, undefined)
     view.rerender(bubble(roomMessageFixture({ ...threaded, isPrivate: true })))
     expect(screen.queryByRole('button', { name })).toBeNull()
   })

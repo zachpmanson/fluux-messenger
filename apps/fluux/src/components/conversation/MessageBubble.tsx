@@ -1057,7 +1057,7 @@ export const MessageBubble = memo(function MessageBubble({
           )}
         </CollapsibleContent>
 
-        {threadSelection && <XmppThreadIndicator selection={threadSelection} keyboardSelected={Boolean(isSelected && hasKeyboardSelection)} rowId={rowId} />}
+        {threadSelection && <XmppThreadIndicator selection={threadSelection} keyboardSelected={Boolean(isSelected && hasKeyboardSelection)} />}
 
         {/* Reactions display — filter out poll-vote emojis so votes don't double-show as reaction pills */}
         <MessageReactions

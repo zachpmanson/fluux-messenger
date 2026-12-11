@@ -873,8 +873,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(panelBodies(panel)).toEqual([first.body, third.body])
       const threadList = h.previewListProps as MessageListProps<Message>
       const firstLanding = threadList.staticRows?.landOn
-      expect(firstLanding?.rowId).toBe(messageRowId(threaded[0]))
-      expect(firstLanding?.highlight).toBe(false)
+      expect(firstLanding).toMatchObject({ rowId: undefined, highlight: false, bottom: true })
       expect(threadList.conversationId).not.toBe(listProps().conversationId)
       expect(threadList.timeline).not.toHaveProperty('history')
       expect(threadList.timeline).not.toHaveProperty('window')
@@ -905,7 +904,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       fireEvent.click(existing)
       expect(panelBodies(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))).toEqual([first.body, third.body, arrival.body])
       const nextLanding = (h.previewListProps as MessageListProps<Message>).staticRows?.landOn
-      expect(nextLanding?.rowId).toBe(messageRowId(threaded[2]))
+      expect(nextLanding).toMatchObject({ rowId: messageRowId(threaded[2]), bottom: false })
       expect(nextLanding?.key).not.toBe(firstLanding?.key)
       kind.activate(secondId, threaded.map(message => message.type === 'chat' ? { ...message, conversationId: secondId } : { ...message, roomJid: secondId }))
       view.rerender(<View />)
@@ -1917,6 +1916,9 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const footerBadge = within(footer).getByRole('button', { name: 'Open thread' })
       expect(footerBadge.tabIndex).toBe(0)
       assertBadge(footerBadge, 4)
+      fireEvent.click(footerBadge)
+      expect((h.previewListProps as MessageListProps<RoomMessage>).staticRows?.landOn)
+        .toMatchObject({ rowId: undefined, bottom: true })
     })
 
     if (kind.name === 'chat') it('keeps cleartext and encrypted participant previews separate for the same token', async () => {

@@ -239,7 +239,7 @@ export function ConversationThread({
           if (rowId) onXmppMessageSeen(rowId)
         },
       } : null}>
-        <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId, { rowId: selected?.rowId, key: selected, highlight: selected?.highlight }, selection, acceptedSendId)}</MediaAutoloadProvider>
+        <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId, { rowId: selected?.rowId, key: selected, highlight: selected?.highlight, bottom: !selected?.rowId }, selection, acceptedSendId)}</MediaAutoloadProvider>
       </FoldedThreadReadContext.Provider>
     </XmppThreadPanel>
   ) : null

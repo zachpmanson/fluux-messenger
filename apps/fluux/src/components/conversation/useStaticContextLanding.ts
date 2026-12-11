@@ -13,8 +13,9 @@ const SCROLL_STABLE_FRAMES = 3
 const SCROLL_DRIFT_PX = 2
 
 export interface StaticContextLanding {
-  /** Row handle to land on; nothing happens without one. */
+  /** Row handle to land on, or scroll to the end when bottom is set. */
   rowId: string | undefined
+  bottom?: boolean
   /** A new key restarts the landing (the preview now shows another target). */
   key: unknown
   /** True while the preview's context is still loading; the landing waits. */
@@ -43,6 +44,7 @@ export function useStaticContextLanding(
   onSettled?: () => void,
 ) {
   const rowId = landing?.rowId
+  const bottom = landing?.bottom === true
   const targetKey = landing?.key
   const holding = landing?.holding ?? false
   const highlight = landing?.highlight !== false
@@ -50,7 +52,7 @@ export function useStaticContextLanding(
     if (holding) return
     const scroller = scrollerRef.current
     if (!scroller) return
-    if (!targetKey || !rowId) {
+    if (!targetKey || (!rowId && !bottom)) {
       onSettled?.()
       return
     }
@@ -76,22 +78,20 @@ export function useStaticContextLanding(
         return
       }
 
-      const el = findMessageRowElement(scroller, rowId)
-      if (!el) {
-        // Rows not mounted yet — keep waiting within the frame budget.
-        raf = requestAnimationFrame(step)
-        return
+      if (bottom) {
+        scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+      } else {
+        const el = rowId && findMessageRowElement(scroller, rowId)
+        if (!el) {
+          // Rows not mounted yet — keep waiting within the frame budget.
+          raf = requestAnimationFrame(step)
+          return
+        }
+        if (highlight) el.classList.add('message-highlight-persistent')
+        // Position the target message ~1/3 down from the viewport top.
+        const elementTop = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+        scroller.scrollTop = Math.max(0, elementTop - scroller.clientHeight / 3)
       }
-
-      // Apply persistent highlight (no fade animation — this is a static preview).
-      if (highlight) el.classList.add('message-highlight-persistent')
-
-      // Position the target message ~1/3 down from the viewport top.
-      const scrollerRect = scroller.getBoundingClientRect()
-      const elementRect = el.getBoundingClientRect()
-      const elementTop = elementRect.top - scrollerRect.top + scroller.scrollTop
-      const desired = Math.max(0, elementTop - scroller.clientHeight / 3)
-      scroller.scrollTop = desired
 
       // Converged once the landing point and content height both stop changing (rows have
       // finished measuring). Use the post-write scrollTop (the browser clamps near the end).
@@ -118,7 +118,7 @@ export function useStaticContextLanding(
       scroller.removeEventListener('touchstart', onUserTakeover)
       scroller.removeEventListener('mousedown', onUserTakeover)
       // Clean up highlight when switching results
-      if (highlight) findMessageRowElement(scroller, rowId)?.classList.remove('message-highlight-persistent')
+      if (highlight && !bottom && rowId) findMessageRowElement(scroller, rowId)?.classList.remove('message-highlight-persistent')
     }
-  }, [targetKey, rowId, holding, highlight, scrollerRef, onSettled])
+  }, [targetKey, rowId, bottom, holding, highlight, scrollerRef, onSettled])
 }
