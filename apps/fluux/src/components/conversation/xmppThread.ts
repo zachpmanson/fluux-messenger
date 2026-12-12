@@ -178,7 +178,7 @@ export interface CollapsedThreadTimeline {
   eligibleRows: readonly ThreadMessage[]
   gapHosts: ReadonlyMap<BaseMessage, readonly number[]>
   trailingGaps: readonly number[]
-  /** Footer access to the latest folded threads, independent of head availability. */
+  /** All folded threads, newest reply first. Apply the footer cap only after unread priority. */
   openers: ReadonlyMap<string, ThreadSelection>
   /** Don't advance a cumulative main-list read position across an unseen folded reply. */
   canReportSeen(ref: MessageRowRef, readState?: ThreadReadState, measuredTail?: boolean): boolean
@@ -221,6 +221,18 @@ export function unreadThreadKeys(
     if (order.role === 'exact' && isAfterBoundary(order, boundary)) unread.add(key)
   }
   return unread.size ? unread : undefined
+}
+
+/** Keep recency within both groups without changing the timeline when the read pointer moves. */
+export function footerThreadOpeners(openers: ReadonlyMap<string, ThreadSelection>, unread?: ReadonlySet<string>) {
+  const first: [string, ThreadSelection][] = []
+  const rest: [string, ThreadSelection][] = []
+  for (const entry of openers) {
+    if (unread?.has(entry[0])) first.push(entry)
+    else if (rest.length < footerThreadLimit) rest.push(entry)
+    if (first.length === footerThreadLimit || (!unread?.size && rest.length === footerThreadLimit)) break
+  }
+  return first.concat(rest.slice(0, footerThreadLimit - first.length))
 }
 
 /** SDK row-lookup ranks, but refuse tied candidates rather than taking the first. */
@@ -278,10 +290,8 @@ export function collapseThreadReplies<T extends ThreadMessage>(
     hidden.set(message, { selection, rowId })
     return false
   })
-  // The cap is only for the footer; exact jumps still use every hidden row.
   const openers = new Map([...latestReplies]
     .sort(([aKey, a], [bKey, b]) => b.timestamp - a.timestamp || (aKey < bKey ? -1 : aKey > bKey ? 1 : 0))
-    .slice(0, footerThreadLimit)
     .map(([key, { selection }]) => [key, selection]))
   // Keep the unprojected window's gap actions, not the folded hosts' bodies.
   const gapHosts = new Map<T, readonly number[]>()

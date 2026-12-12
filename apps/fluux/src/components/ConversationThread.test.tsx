@@ -702,6 +702,31 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(count()?.textContent).toBe(placement === 'inline' ? '3' : '2')
     })
 
+    it('promotes an older unread thread before the footer cap and drops it when read', () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { hidden: incoming } = collapseFixture()
+      const own = Array.from({ length: 5 }, (_, i) => ({
+        ...incoming, id: `own-${i}`, stanzaId: `own-${i}`, threadId: `newer-${i}`,
+        timestamp: new Date(+incoming.timestamp + i + 1), isOutgoing: true,
+      }))
+      kind.activate(firstId, [incoming, ...own])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      active.historyFloor = incoming.timestamp
+      kind.mount()
+      const badges = () => within(footer()!).getAllByRole('button', { name: 'chat.xmppThread.open' })
+      expect(badges()).toHaveLength(5)
+      const promoted = badges()[0]
+      expect(promoted).toHaveAccessibleDescription(/New messages/)
+      act(() => {
+        active.readPointer = makeReadPointer(incoming, kind.name)
+        h.readListeners.forEach(listener => listener())
+      })
+      expect(badges()).toHaveLength(5)
+      expect(promoted).not.toBeInTheDocument()
+      expect(footer()!.querySelector('[data-xmpp-thread-unread]')).toBeNull()
+    })
+
     it('uses a focusable content-free opener for a missing head, excluded from bulk copy', () => {
       h.realTimeline = true
       useSettingsStore.setState({ collapseThreads: true })

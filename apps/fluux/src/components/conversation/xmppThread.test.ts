@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { makeReadPointer, messageRowRef, type Message, type RoomMessage } from '@fluux/sdk'
 import { messageRowId } from './messageRowIdentity'
-import { collapseThreadReplies, directThreadHead, directThreadKey, explicitThreadSelection, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadHeadId, unreadThreadKeys } from './xmppThread'
+import { collapseThreadReplies, directThreadHead, directThreadKey, explicitThreadSelection, footerThreadOpeners, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadHeadId, unreadThreadKeys } from './xmppThread'
 
 const alice = 'alice@example.org'
 const bob = 'bob@example.org'
@@ -173,14 +173,18 @@ describe('collapsed room projection identities', () => {
     ]
     const projection = collapseThreadReplies(rows, scope, { canonicalRows: [...rows, reply('not-displayed', 'e', 2000)] })
     const expected = ['a', 'b', 'server-head', 'c', 'd']
-    expect([...projection.openers.keys()]).toEqual(expected)
-    expect([...collapseThreadReplies([...rows].reverse(), scope).openers.keys()]).toEqual(expected)
+    const keys = (openers: typeof projection.openers, unread?: string[]) =>
+      footerThreadOpeners(openers, unread && new Set(unread)).map(([key]) => key)
+    expect(keys(projection.openers)).toEqual(expected)
+    expect(keys(collapseThreadReplies([...rows].reverse(), scope).openers)).toEqual(expected)
+    expect(keys(projection.openers, ['e', 'c'])).toEqual(['c', 'e', 'a', 'b', 'server-head'])
+    expect(keys(projection.openers, [...projection.openers.keys()].reverse())).toEqual(expected)
     expect(projection.hiddenTarget(messageRowRef(oldest))).toEqual({
       selection: explicitThreadSelection(oldest), rowId: messageRowId(oldest),
     })
 
     const updated = collapseThreadReplies([...rows, reply('e2', 'e', 70)], scope)
-    expect([...updated.openers.keys()]).toEqual(['e', 'a', 'b', 'server-head', 'c'])
+    expect(keys(updated.openers)).toEqual(['e', 'a', 'b', 'server-head', 'c'])
   })
 
   it('prefers stable IDs over nick-derived self attribution', () => {
