@@ -8,6 +8,7 @@ export const ThreadUnderlayCoveredContext = createContext(false)
 /** Only the main timeline consumes this; the thread pane has its own viewing witness. */
 export const CollapsedThreadTimelineContext = createContext<{
   projection?: CollapsedThreadTimeline
+  openers: ReadonlyMap<string, ThreadSelection>
   canReportSeen: (row: MessageRowRef, measuredTail?: boolean) => boolean
   paneReadTarget: (selection: ThreadSelection, visibleIds: readonly string[]) => string | undefined
   openTarget: (selection: ThreadSelection, rowId: string) => boolean

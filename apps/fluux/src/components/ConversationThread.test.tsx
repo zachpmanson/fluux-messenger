@@ -486,11 +486,18 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const view = kind.mount()
       expect(listProps().timeline.messages).toBe(loaded)
       expect(within(mainList()).getByText(hidden.body)).toBeInTheDocument()
-      expect(footer()).toBeNull()
+      const open = { name: 'chat.xmppThread.open' }
+      const expandedBadge = within(footer()!).getByRole('button', open)
+      expect(expandedBadge).toHaveTextContent('2')
+      fireEvent.click(expandedBadge)
+      const expandedPanel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      expect(panelBodies(expandedPanel)).toEqual([head.body, hidden.body])
+      expect(expandedPanel.querySelector('[data-collapsed-thread-openers]')).toBeNull()
+      expect(listProps().timeline.messages).toBe(loaded)
+      fireEvent.click(within(expandedPanel).getByRole('button', { name: 'common.close' }))
       act(() => useSettingsStore.getState().setCollapseThreads(true))
       expect(within(mainList()).queryByText(hidden.body)).toBeNull()
       expect(listProps().readMarkers?.readPointerRow).toEqual(ref)
-      const open = { name: 'chat.xmppThread.open' }
       expect(within(rowOf(head)).getByRole('button', open)).toHaveTextContent('2')
       const opener = within(footer()!).getByRole('button', open)
       expect(opener).toHaveTextContent('2')
@@ -511,7 +518,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       act(() => useSettingsStore.getState().setCollapseThreads(false))
       expect(listProps().timeline.messages).toBe(loaded)
       expect(within(mainList()).getByText(hidden.body)).toBeInTheDocument()
-      expect(footer()).toBeNull()
+      expect(within(footer()!).getByRole('button', open)).toHaveTextContent('2')
       view.unmount()
     })
 
@@ -702,9 +709,9 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(count()?.textContent).toBe(placement === 'inline' ? '3' : '2')
     })
 
-    it('promotes an older unread thread before the footer cap and drops it when read', () => {
+    it.each([false, true])('promotes an older unread thread before the footer cap and drops it when read (collapse %s)', collapseThreads => {
       h.realTimeline = true
-      useSettingsStore.setState({ collapseThreads: true })
+      useSettingsStore.setState({ collapseThreads })
       const { hidden: incoming } = collapseFixture()
       const own = Array.from({ length: 5 }, (_, i) => ({
         ...incoming, id: `own-${i}`, stanzaId: `own-${i}`, threadId: `newer-${i}`,
