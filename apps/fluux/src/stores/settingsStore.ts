@@ -29,6 +29,8 @@ interface SettingsState {
   setMarkdownEnabled: (enabled: boolean) => void
   sendReadReceipts: boolean
   setSendReadReceipts: (enabled: boolean) => void
+  slashCommandsEnabled: boolean
+  setSlashCommandsEnabled: (enabled: boolean) => void
   themeMode: ThemeMode
   setThemeMode: (mode: ThemeMode) => void
   timeFormat: TimeFormat
@@ -76,6 +78,7 @@ const STATUS_MESSAGE_KEY = 'fluux-status-message'
 const IN_CHAT_REACTION_NOTIFICATIONS_KEY = 'fluux-in-chat-reaction-notifications'
 const MARKDOWN_KEY = 'fluux-markdown'
 const READ_RECEIPTS_KEY = 'fluux-send-read-receipts'
+const SLASH_COMMANDS_KEY = 'fluux-slash-commands'
 const THEME_KEY = 'fluux-theme'
 const TIME_FORMAT_KEY = 'fluux-time-format'
 const FONT_SIZE_KEY = 'fluux-font-size'
@@ -303,6 +306,17 @@ function getInitialShowStatusMessage(): boolean {
   return true
 }
 
+function getInitialSlashCommandsEnabled(): boolean {
+  try {
+    const stored = localStorage.getItem(SLASH_COMMANDS_KEY)
+    if (stored === 'false') return false
+    if (stored === 'true') return true
+  } catch {
+    // localStorage not available
+  }
+  return true
+}
+
 function getInitialMarkdownEnabled(): boolean {
   try {
     const stored = localStorage.getItem(MARKDOWN_KEY)
@@ -492,6 +506,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setSendReadReceipts: (enabled) => {
     try { localStorage.setItem(READ_RECEIPTS_KEY, String(enabled)) } catch { /* localStorage not available */ }
     set({ sendReadReceipts: enabled })
+
+  slashCommandsEnabled: getInitialSlashCommandsEnabled(),
+
+  setSlashCommandsEnabled: (enabled) => {
+    try { localStorage.setItem(SLASH_COMMANDS_KEY, String(enabled)) } catch { /* localStorage not available */ }
+    set({ slashCommandsEnabled: enabled })
   },
 
 }))

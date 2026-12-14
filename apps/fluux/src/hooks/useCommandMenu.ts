@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useSettingsStore } from '../stores/settingsStore'
 import { visibleCommands } from '../commands/registry'
 import type { CommandContextKind, CommandSelf, SlashCommand } from '../commands/types'
 
@@ -37,6 +38,7 @@ export function useCommandMenu(
   kind: CommandContextKind,
   self?: CommandSelf,
 ) {
+  const commandsEnabled = useSettingsStore((s) => s.slashCommandsEnabled)
   // Every edit resets the selection and the dismissal, including an edit back to
   // earlier text. The reset is made while rendering the edit, React's way to adjust
   // state when a prop changes: React re-runs this component at once and schedules
@@ -52,7 +54,8 @@ export function useCommandMenu(
     [text, cursor, kind, self],
   )
 
-  const active = isActive && !choice.dismissed
+  // With slash commands off, "/" is just a character — never open the menu.
+  const active = commandsEnabled && isActive && !choice.dismissed
 
   return {
     state: {
