@@ -18,6 +18,7 @@ import { RenameContactModal } from './RenameContactModal'
 import { ChatHeaderContactMenu } from './header/ChatHeaderContactMenu'
 import { selectionAtButtonDown, selectionForMenu } from '@/utils/menuSelection'
 import { getTranslatedStatusText } from '@/utils/statusText'
+import { useSettingsStore } from '@/stores/settingsStore'
 import { Tooltip } from './Tooltip'
 import { ConnectionStepSlot } from './ConnectionStep'
 import { UpdateStatus } from './UpdateStatus'
@@ -101,6 +102,7 @@ export function ChatHeader({
   // for presence display. This is a focused selector — only re-renders when
   // this specific contact changes, not when other contacts update.
   const fullContact = useRosterStore((s) => jid ? s.contacts.get(jid) : undefined)
+  const showStatusMessage = useSettingsStore((s) => s.showStatusMessage)
   const contactTime = useContactTime(!isGroupChat ? jid : null)
   useLastActivity(!isGroupChat ? jid : null)
 
@@ -236,7 +238,7 @@ export function ChatHeader({
         {!isGroupChat && (
           <div className="flex items-center gap-1.5">
             <p className="text-xs text-fluux-muted truncate">
-              {fullContact ? getTranslatedStatusText(fullContact, t) : jid}
+              {fullContact ? getTranslatedStatusText(fullContact, t, showStatusMessage) : jid}
             </p>
             {contactTime && (
               <Tooltip content={t('presence.localTime')} position="bottom" className="hidden @[400px]:inline-flex items-center">
