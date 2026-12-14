@@ -14,7 +14,7 @@ import { JumpToDateDialog } from './JumpToDateDialog'
 import { focusConversationActions, isDatePillVisible, observeDatePillsCoveredByFind } from './datePillFocus'
 import { threadDraftKey, type RoomThreadDrafts } from './roomThreadDrafts'
 import { OpenXmppThreadContext, XmppThreadAvatarsContext, XmppThreadPanel, XmppThreadUnreadContext, type ThreadParticipantAvatar } from './XmppThreadPanel'
-import { directThreadKey, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadReplyTarget, unreadThreadKeys, type CollapsedThreadTimeline, type RoomThreadReplyTarget, type RoomThreadSelection, type ThreadProtection, type ThreadSelection } from './xmppThread'
+import { directThreadKey, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadReplyTarget, threadOpeners, unreadThreadKeys, type CollapsedThreadTimeline, type RoomThreadReplyTarget, type RoomThreadSelection, type ThreadProtection, type ThreadSelection } from './xmppThread'
 import { CollapsedThreadTimelineContext, FoldedThreadReadContext, ThreadUnderlayCoveredContext } from './threadUnderlayContext'
 import { ResizableRightPanel } from './ResizableRightPanel'
 import { messageTargetRowId } from './messageRowIdentity'
@@ -144,6 +144,9 @@ export function ConversationThread({
       'conversationMeta' in state ? state.conversationMeta.get(id) : state.roomMeta.get(id)
     return {
       projection: collapsedTimeline,
+      openers: collapsedTimeline?.openers ?? threadOpeners(xmppMessages ?? [], {
+        type: id === directJid ? 'chat' : 'groupchat', jid: id,
+      }),
       canReportSeen: (row: MessageRowRef, measuredTail?: boolean) => {
         const state = readScope()
         return !!state && (collapsedTimeline?.canReportSeen(row, readStateOf(state), measuredTail) ?? true)
@@ -168,7 +171,7 @@ export function ConversationThread({
         return true
       },
     }
-  }, [collapsedTimeline, hasThreadPane, covered, id, storageScope, directJid, xmppRoomJid, openXmppThread])
+  }, [collapsedTimeline, xmppMessages, hasThreadPane, covered, id, storageScope, directJid, xmppRoomJid, openXmppThread])
   const sendProtection = xmppDirect?.sendProtection
   const directThreads = useMemo(() => directJid && xmppMessages
     ? { ...indexDirectThreads(xmppMessages, directJid), sendProtection } : undefined, [directJid, xmppMessages, sendProtection])

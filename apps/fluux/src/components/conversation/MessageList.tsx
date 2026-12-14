@@ -169,8 +169,9 @@ export function MessageList<T extends BaseMessage>({
   const targetContext = staticMode ? null : threadProjection
   const collapsed = targetContext?.projection
   const unreadThreads = useContext(XmppThreadUnreadContext)
-  const footerThreads = useMemo(() => collapsed ? footerThreadOpeners(collapsed.openers, unreadThreads) : [],
-    [collapsed, unreadThreads])
+  const openers = targetContext?.openers
+  const footerThreads = useMemo(() => openers ? footerThreadOpeners(openers, unreadThreads) : [],
+    [openers, unreadThreads])
   const redirectMessageTarget = useMemo<ExplicitTargetRedirect | undefined>(() => collapsed && targetContext ? rowId => {
     const target = collapsed.hiddenTarget(messageRowRefFromRowId(rowId), true)
     if (!target) return undefined
@@ -303,7 +304,7 @@ export function MessageList<T extends BaseMessage>({
   // --------------------------------------------------------------------------
 
   const showLoading = isLoading
-  const hasContent = !showLoading && (messages.length > 0 || !!collapsed?.openers.size)
+  const hasContent = !showLoading && (messages.length > 0 || footerThreads.length > 0)
   const showEmpty = !showLoading && !hasContent
   const showHeader = hasContent && (!!isHistoryComplete || !!onScrollToTop)
   const showFooter = hasContent

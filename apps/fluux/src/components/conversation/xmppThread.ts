@@ -223,6 +223,28 @@ export function unreadThreadKeys(
   return unread.size ? unread : undefined
 }
 
+/** The footer and folding share one definition of an eligible reply. */
+export function threadOpeners<T extends ThreadMessage>(
+  messages: readonly T[],
+  scope: { type: ThreadSelection['type']; jid: string },
+  onReply?: (message: T, selection: ThreadSelection) => void,
+) {
+  const latestReplies = new Map<string, { selection: ThreadSelection; timestamp: number }>()
+  for (const message of messages) {
+    const selection = explicitThreadSelection(message)
+    if (!selection || selection.type !== scope.type || selection.conversationId !== scope.jid || !eligibleForCollapse(message)) continue
+    const key = selection.type === 'chat' ? directThreadKey(selection) : selection.threadId
+    const time = message.timestamp.getTime()
+    const timestamp = Number.isFinite(time) ? time : -Infinity
+    const latest = latestReplies.get(key)
+    if (!latest || timestamp > latest.timestamp) latestReplies.set(key, { selection, timestamp })
+    onReply?.(message, selection)
+  }
+  return new Map([...latestReplies]
+    .sort(([aKey, a], [bKey, b]) => b.timestamp - a.timestamp || (aKey < bKey ? -1 : aKey > bKey ? 1 : 0))
+    .map(([key, { selection }]) => [key, selection]))
+}
+
 /** Keep recency within both groups without changing the timeline when the read pointer moves. */
 export function footerThreadOpeners(openers: ReadonlyMap<string, ThreadSelection>, unread?: ReadonlySet<string>) {
   const first: [string, ThreadSelection][] = []
@@ -271,16 +293,8 @@ export function collapseThreadReplies<T extends ThreadMessage>(
     // Ordinary room visibility filtering may clone a row to remove reactions.
     return row && row.from === canonical?.from && row.timestamp.getTime() === canonical.timestamp.getTime() ? row : undefined
   }
-  const latestReplies = new Map<string, { selection: ThreadSelection; timestamp: number }>()
   const hidden = new Map<T, { selection: ThreadSelection; rowId: string | undefined }>()
-  const timeline = messages.filter(message => {
-    const selection = explicitThreadSelection(message)
-    if (!selection || selection.type !== scope.type || selection.conversationId !== scope.jid || !eligibleForCollapse(message)) return true
-    const key = selection.type === 'chat' ? directThreadKey(selection) : selection.threadId
-    const time = message.timestamp.getTime()
-    const timestamp = Number.isFinite(time) ? time : -Infinity
-    const latest = latestReplies.get(key)
-    if (!latest || timestamp > latest.timestamp) latestReplies.set(key, { selection, timestamp })
+  const openers = threadOpeners(messages, scope, (message, selection) => {
     let rowId = messageRowId(message)
     if (rowId) {
       const ref = messageRowRefFromRowId(rowId)
@@ -288,11 +302,8 @@ export function collapseThreadReplies<T extends ThreadMessage>(
           (!ref.occupantId && !ref.stanzaId && !ref.originId && clientCounts.get(ref.id) !== 1)) rowId = undefined
     }
     hidden.set(message, { selection, rowId })
-    return false
   })
-  const openers = new Map([...latestReplies]
-    .sort(([aKey, a], [bKey, b]) => b.timestamp - a.timestamp || (aKey < bKey ? -1 : aKey > bKey ? 1 : 0))
-    .map(([key, { selection }]) => [key, selection]))
+  const timeline = hidden.size ? messages.filter(message => !hidden.has(message)) : messages
   // Keep the unprojected window's gap actions, not the folded hosts' bodies.
   const gapHosts = new Map<T, readonly number[]>()
   let trailingGaps: number[] = []
@@ -371,7 +382,7 @@ export function collapseThreadReplies<T extends ThreadMessage>(
       return last
     },
     arrival: { count: messages.length, rowId: tail && messageRowId(tail), outgoing: tail?.isOutgoing ?? false },
-    messages: hidden.size ? timeline : messages,
+    messages: timeline,
     hiddenTarget(ref, allowWireAlias) {
       const row = hidden.size ? displayOccurrence(uniqueRow(canonicalRows, ref, allowWireAlias)) : undefined
       const target = row && hidden.get(row)
