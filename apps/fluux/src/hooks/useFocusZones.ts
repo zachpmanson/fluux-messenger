@@ -1,4 +1,5 @@
 import { isDatePillVisible } from '@/components/conversation/datePillFocus'
+import { tryFocusVisible } from '@/utils/focusRings'
 import { useEffect, useRef, useCallback, type RefObject } from 'react'
 
 export type FocusZone = 'sidebarList' | 'mainContent' | 'composer' | 'account'
@@ -47,10 +48,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
     const zoneRef = refsRef.current[zone]
     if (zoneRef?.current) {
       // Try to focus the zone container
-      zoneRef.current.focus()
-      // A zone that is mounted but hidden (the sidebar behind an open conversation on a
-      // phone) cannot take focus: report that so the cycle moves on instead of sticking.
-      if (zone === 'account' && document.activeElement !== zoneRef.current) return false
+      if (!tryFocusVisible(zoneRef.current)) return false
       currentZoneRef.current = zone
       return true
     }
@@ -95,6 +93,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeElement = document.activeElement as HTMLElement
+      const focusedPanel = activeElement?.closest('[data-xmpp-thread-panel], [data-right-panel-resize]')
 
       // Don't handle if focus is in a modal
       const isInModal = activeElement?.closest('[data-modal="true"], .fixed.z-50')
@@ -102,6 +101,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
 
       // Handle arrow keys when outside focus zones - focus sidebar
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        if (focusedPanel || e.defaultPrevented) return
         const currentZone = getCurrentZone()
         if (!currentZone) {
           // Don't steal arrow keys from text editing contexts outside zones
@@ -133,24 +133,37 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
       // Check if we're in a zone
       const currentZone = getCurrentZone()
 
-      if (currentZone !== 'composer' && (activeElement?.matches('input, textarea') || activeElement?.isContentEditable)) return
+      if (!focusedPanel && currentZone !== 'composer' && (activeElement?.matches('input, textarea') || activeElement?.isContentEditable)) return
 
-      // Conversation actions and visible day pills belong to the message zone's
-      // Tab route; unrelated per-message controls still use the existing zone hop.
+      // Arrow selection exposes at most one thread opener in the Tab route.
+      // Panel controls are stops of their own; unrelated row actions still hop zones.
       const main = refsRef.current.mainContent.current
-      const conversation = main?.closest('[data-conversation-thread]')
+      const conversation = (focusedPanel ?? main)?.closest('[data-conversation-thread]')
       const dateStops = conversation
         ? [...conversation.querySelectorAll<HTMLElement>('[data-header-overflow-trigger], [data-date-pill]')].filter(isDatePillVisible)
         : []
-      if (dateStops.length) {
-        const stops = ZONE_ORDER.flatMap(zone => {
+      const trigger = main?.querySelector<HTMLElement>('[data-xmpp-thread-trigger][tabindex="0"]:not(:disabled)')
+      const focusedTrigger = activeElement?.matches('[data-xmpp-thread-trigger]') && main?.contains(activeElement) ? activeElement : null
+      const threadStop = trigger ?? focusedTrigger
+      const draftStops = [...(conversation?.querySelectorAll<HTMLElement>('[data-xmpp-thread-draft-stop]') ?? [])]
+      const panel = conversation?.querySelector('[data-xmpp-thread-panel]')
+      const resizeStop = conversation?.querySelector<HTMLElement>('[data-right-panel-resize]')
+      const panelStops = [...(resizeStop ? [resizeStop] : []), ...(panel?.querySelectorAll<HTMLElement>('button, textarea, input, a[href], [tabindex]') ?? [])]
+        .filter(stop => stop.tabIndex >= 0 && !stop.matches(':disabled, input[type="hidden"]'))
+      const underlay = conversation?.querySelector('[data-xmpp-thread-underlay]')
+      const panelCoversConversation = !!underlay && (underlay.hasAttribute('inert') || getComputedStyle(underlay).visibility === 'hidden')
+      if (dateStops.length || threadStop || draftStops.length || panelStops.length) {
+        const stops = panelCoversConversation ? panelStops : ZONE_ORDER.flatMap(zone => {
           const element = refsRef.current[zone]?.current
           if (!element) return []
           if (zone !== 'mainContent') return [element]
           return [
             ...dateStops.filter(stop => stop.hasAttribute('data-header-overflow-trigger')),
             element,
+            ...(threadStop ? [threadStop] : []),
             ...dateStops.filter(stop => stop.hasAttribute('data-date-pill')),
+            ...draftStops,
+            ...panelStops,
           ]
         })
         const current = stops.includes(activeElement) ? activeElement : currentZone ? refsRef.current[currentZone]?.current : null
@@ -158,8 +171,7 @@ export function useFocusZones(refs: FocusZoneRefs, enabled: boolean = true) {
         e.preventDefault()
         for (let step = 1; step <= stops.length; step++) {
           const next = stops[(index + (e.shiftKey ? -step : step) + stops.length) % stops.length]
-          next.focus({ preventScroll: true })
-          if (document.activeElement === next) break
+          if (tryFocusVisible(next, { preventScroll: next !== threadStop && !draftStops.includes(next) && !panelStops.includes(next) })) break
         }
         return
       }

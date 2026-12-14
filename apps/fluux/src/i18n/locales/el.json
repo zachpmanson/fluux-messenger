@@ -638,6 +638,20 @@
         "voiceRequestBody": "Ο/Η {{nick}} ζητά τον λόγο στην αίθουσα {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "start": "Start thread",
+            "write": "Write in thread",
+            "send": "Send",
+            "sending": "Sending…",
+            "failed": "Could not send. Your text is still here.",
+            "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
+            "unavailable": "Sending to this thread is unavailable.",
+            "title": "Νήμα",
+            "open": "Άνοιγμα νήματος",
+            "loadedOnly": "Εμφανίζονται μόνο τα μηνύματα που έχουν φορτωθεί σε αυτή τη συνομιλία.",
+            "messages": "Μηνύματα νήματος",
+            "empty": "Δεν έχουν φορτωθεί μηνύματα από αυτό το νήμα."
+        },
         "selection": {
             "count": "{{num}} επιλεγμένα",
             "copy": "Αντιγραφή",

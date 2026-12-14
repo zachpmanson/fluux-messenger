@@ -179,6 +179,53 @@ describe('focused visible room rows', () => {
     view.unmount()
   })
 
+  it('drops local and peer read evidence on thread cover and reobserves on reveal', () => {
+    const read = vi.fn()
+    const viewed = vi.fn()
+    const ref = { current: scroller }
+    const view = renderHook(({ suspended }) => useViewportObserver({
+      scrollContainerRef: ref, conversationId: row.roomJid, onMessageSeen: read, onVisibleRows: viewed, suspended,
+    }), { initialProps: { suspended: false } })
+    notify()
+    const wasCurrent = viewed.mock.calls[0][1] as () => boolean
+    expect(wasCurrent()).toBe(true)
+    const add = (id: string, top: number) => {
+      message = document.createElement('div')
+      message.dataset.messageId = message.dataset.messageRowId = id
+      scroller.append(message)
+      vi.spyOn(message, 'getBoundingClientRect').mockReturnValue(rect(top, 100))
+      deliver()
+    }
+    act(() => {
+      add('second-row', 325)
+      add('third-row', 350) // throttled local read, plus pending peer measurement
+    })
+    expect(read).toHaveBeenLastCalledWith('second-row')
+    read.mockClear(); viewed.mockClear()
+    const staleDelivery = deliver
+    view.rerender({ suspended: true })
+    expect(disconnect).toHaveBeenCalledTimes(1)
+    expect(wasCurrent()).toBe(false)
+    act(() => {
+      staleDelivery()
+      scroller.dispatchEvent(new Event('scroll'))
+      window.dispatchEvent(new Event('focus'))
+      vi.runOnlyPendingTimers()
+    })
+    expect(read).not.toHaveBeenCalled()
+    expect(viewed).not.toHaveBeenCalled()
+
+    view.rerender({ suspended: false })
+    act(() => { staleDelivery(); vi.runOnlyPendingTimers() })
+    expect(wasCurrent()).toBe(false)
+    expect(read).not.toHaveBeenCalled()
+    expect(viewed).not.toHaveBeenCalled()
+    notify()
+    expect(read).toHaveBeenCalledExactlyOnceWith('third-row')
+    expect(viewed).toHaveBeenCalledExactlyOnceWith(['third-row'], expect.any(Function))
+    view.unmount()
+  })
+
   it('runs the existing read writer before peer viewing when both callbacks become due in one burst', () => {
     let read = ''
     const viewed = vi.fn(() => expect(read).toBe('second-row'))

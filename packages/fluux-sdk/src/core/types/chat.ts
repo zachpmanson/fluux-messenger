@@ -130,6 +130,10 @@ export interface Message extends Omit<BaseMessage, 'type'> {
   type: 'chat'
   /** Bare JID of the conversation partner */
   conversationId: string
+  /** True for a token from an encrypted payload; false marks an unsupported outer token on an encrypted stanza. */
+  threadIsProtected?: boolean
+  /** Local cache refusal: reconciliation discarded thread metadata. Not a token or an encryption claim. */
+  threadMetadataDiscarded?: true
 }
 
 /**

@@ -637,6 +637,20 @@
         "voiceRequestBody": "{{nick}} biður um orðið í {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "start": "Start thread",
+            "write": "Write in thread",
+            "send": "Send",
+            "sending": "Sending…",
+            "failed": "Could not send. Your text is still here.",
+            "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
+            "unavailable": "Sending to this thread is unavailable.",
+            "title": "Þráður",
+            "open": "Opna þráð",
+            "loadedOnly": "Aðeins skilaboð sem hafa verið hlaðin í þessu samtali eru sýnd.",
+            "messages": "Skilaboð í þræði",
+            "empty": "Engin skilaboð úr þessum þræði hafa verið hlaðin."
+        },
         "selection": {
             "count": "{{num}} valin",
             "copy": "Afrita",

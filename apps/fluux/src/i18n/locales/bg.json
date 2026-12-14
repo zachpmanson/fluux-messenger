@@ -637,6 +637,20 @@
         "voiceRequestBody": "{{nick}} иска думата в {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "start": "Start thread",
+            "write": "Write in thread",
+            "send": "Send",
+            "sending": "Sending…",
+            "failed": "Could not send. Your text is still here.",
+            "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
+            "unavailable": "Sending to this thread is unavailable.",
+            "title": "Нишка",
+            "open": "Отваряне на нишката",
+            "loadedOnly": "Показват се само заредените съобщения в този разговор.",
+            "messages": "Съобщения в нишката",
+            "empty": "Няма заредени съобщения от тази нишка."
+        },
         "selection": {
             "count": "{{num}} избрани",
             "copy": "Копирай",

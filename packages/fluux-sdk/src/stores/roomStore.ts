@@ -1,3 +1,4 @@
+import { isEncryptedGroupchatRow } from '../core/roomThreadPolicy'
 import { saveDateLookupPage } from './shared/dateLookupCache'
 import { badgeMessageKey } from '../diagnostics/badgeIdentity'
 import { handoffMessageUpdate, messageUpdateFields } from './shared/messageUpdateHandoff'
@@ -756,7 +757,7 @@ const ROOM_ENTITY_FIELDS = Object.keys({
   isBookmarked: true, autojoin: true, password: true, bookmarkNick: true, bookmarkExtensions: true, isQuickChat: true,
   supportsMAM: true, supportsReactions: true, supportsHats: true,
   supportsModeration: true, isIrcGateway: true, isNonAnonymous: true,
-  isPrivate: true, muted: true,
+  isPrivate: true, threadMucConfirmed: true, hasEncryptedRoomTraffic: true, muted: true,
 } satisfies Record<keyof RoomEntity, true>) as readonly (keyof RoomEntity)[]
 
 const ROOM_META_FIELDS = Object.keys({
@@ -808,6 +809,7 @@ function commitRoomUpdate(
   const existing = state.rooms.get(roomJid)
   if (!existing) return null
 
+  if (update.joined === false) update = { ...update, threadMucConfirmed: undefined }
   const newRooms = new Map(state.rooms)
   newRooms.set(roomJid, { ...existing, ...update })
   const result: Partial<RoomState> = { rooms: newRooms }
@@ -1054,11 +1056,20 @@ function commitCachedRoomMessages(state: RoomState, roomJid: string, rawMerged: 
   }
 }
 
+function observeRoomEncryption(roomJid: string, rows: readonly RoomMessage[]): void {
+  const state = roomStore.getState()
+  const room = state.rooms.get(roomJid)
+  if (room && !room.hasEncryptedRoomTraffic && rows.some(row => row.roomJid === roomJid && isEncryptedGroupchatRow(row))) {
+    state.updateRoom(roomJid, { hasEncryptedRoomTraffic: true })
+  }
+}
+
 /** Plugs the room window into the shared cache loaders (see shared/cacheLoaders.ts). */
 const roomCacheLoaderAdapter: CacheLoaderAdapter<RoomMessage, RoomState> = {
   kind: 'room',
   captureRead: captureRoomCacheRead,
   cacheUnavailable: () => !messageCache.isMessageCacheAvailable(),
+  observeRows: observeRoomEncryption,
   unknown: (state, id) => !state.rooms.has(id),
   residentOf: (state, id) => state.messages.get(id) ?? [],
   timelineConfig: roomTimelineConfig,
@@ -1587,6 +1598,8 @@ export const roomStore = createStore<RoomState>()(
         isIrcGateway: room.isIrcGateway,
         isNonAnonymous: room.isNonAnonymous,
         isPrivate: room.isPrivate,
+        threadMucConfirmed: room.threadMucConfirmed,
+        hasEncryptedRoomTraffic: room.hasEncryptedRoomTraffic || state.rooms.get(room.jid)?.hasEncryptedRoomTraffic || (resident.some(isEncryptedGroupchatRow) || undefined),
         muted: room.muted,
       }
       const existingMeta = state.roomMeta.get(room.jid)
@@ -1632,6 +1645,7 @@ export const roomStore = createStore<RoomState>()(
       // fields, and an incoming Room carries none of them.
       newRooms.set(room.jid, {
         ...room,
+        hasEncryptedRoomTraffic: entity.hasEncryptedRoomTraffic,
         ...(occupantIdToNick && { occupantIdToNick }),
         readPointer: meta.readPointer,
         historyFloor: meta.historyFloor,
@@ -1755,6 +1769,7 @@ export const roomStore = createStore<RoomState>()(
         joined,
         // Clear isJoining flag when join completes (success or failure)
         isJoining: false,
+        ...(!joined && { threadMucConfirmed: undefined }),
         // Reset counts and session-only notifyAll when leaving (joined = false)
         unreadCount: joined ? existing.unreadCount : 0,
         mentionsCount: joined ? existing.mentionsCount : 0,
@@ -1767,7 +1782,7 @@ export const roomStore = createStore<RoomState>()(
       const newEntities = new Map(state.roomEntities)
       const existingEntity = newEntities.get(roomJid)
       if (existingEntity) {
-        newEntities.set(roomJid, { ...existingEntity, joined, isJoining: false })
+        newEntities.set(roomJid, { ...existingEntity, joined, isJoining: false, ...(!joined && { threadMucConfirmed: undefined }) })
       }
 
       // Update metadata (unreadCount, mentionsCount, notifyAll)
@@ -1795,12 +1810,12 @@ export const roomStore = createStore<RoomState>()(
 
       for (const [jid, room] of newRooms) {
         if (room.joined || room.isJoining) {
-          newRooms.set(jid, { ...room, joined: false, isJoining: false })
+          newRooms.set(jid, { ...room, joined: false, isJoining: false, threadMucConfirmed: undefined })
         }
       }
       for (const [jid, entity] of newEntities) {
         if (entity.joined || entity.isJoining) {
-          newEntities.set(jid, { ...entity, joined: false, isJoining: false })
+          newEntities.set(jid, { ...entity, joined: false, isJoining: false, threadMucConfirmed: undefined })
         }
       }
 
@@ -2303,6 +2318,7 @@ export const roomStore = createStore<RoomState>()(
 
   // Message actions
   addMessage: async (roomJid, message, options = {}) => {
+    observeRoomEncryption(roomJid, [message])
     const recover = holdInboundRecovery(message)
     const { isLiveArrival = true, incrementUnread = true, incrementMentions = false, treatDelayedAsNew = false } = options
 
@@ -3302,6 +3318,9 @@ export const roomStore = createStore<RoomState>()(
     const current = captureRoomCacheRead(roomJid)
     const message = await messageCache.getMessageByReference('room', roomJid, reference, from,
       [...(get().messages.get(roomJid) ?? []), ...additional])
+    if (!message || !current()) return null
+    // Additional rows are caller-owned quotes, not a scoped cache/resident read.
+    if (!additional.includes(message)) observeRoomEncryption(roomJid, [message])
     return current() ? message : null
   },
 
@@ -3309,6 +3328,10 @@ export const roomStore = createStore<RoomState>()(
     const current = captureRoomCacheRead(roomJid)
     const message = await messageCache.getMessageByStanzaId('room', roomJid, stanzaId)
     if (!message || !current()) return null
+    // A detached link read can see evidence that never enters the timeline;
+    // record it before reconciliation can replace this row with a tombstone.
+    observeRoomEncryption(roomJid, [message])
+    if (!current()) return null
     const [reconciled] = await get().reconcileHistoryMessages([message], { retractionsOnly: true })
     return current() ? reconciled : null
   },
@@ -3823,6 +3846,7 @@ export const roomStore = createStore<RoomState>()(
   },
 
   mergeRoomMAMMessages: (roomJid, archivePage, page, complete, direction, options = {}) => {
+    observeRoomEncryption(roomJid, archivePage)
     flushPendingRoomOccupants(roomJid)
     const { isFetchLatest = false } = options
     const run = roomArchiveMerge.begin(roomJid, archivePage, page, complete, direction, options)

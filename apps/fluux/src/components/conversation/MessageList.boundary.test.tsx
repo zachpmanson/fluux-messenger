@@ -27,7 +27,7 @@ const PROP_NAMES: Record<keyof MessageListProps<BaseMessage>, true> = {
 }
 const HANDLE_COMMANDS: Record<keyof MessageListHandle, true> = {
   requestMessageTarget: true, scrollToBottom: true, noteKeyboardNavigation: true, isAtBottom: true,
-  lastVisibleRowId: true, contains: true, measureViewport: true,
+  isReadEvidenceSuspended: true, lastVisibleRowId: true, contains: true, measureViewport: true,
 }
 
 describe('list boundary shape', () => {
@@ -37,7 +37,7 @@ describe('list boundary shape', () => {
 
   it('hands out commands and answers only, never the scroll element or the at-bottom flag', () => {
     expect(Object.keys(HANDLE_COMMANDS).sort()).toEqual([
-      'contains', 'isAtBottom', 'lastVisibleRowId', 'measureViewport', 'noteKeyboardNavigation',
+      'contains', 'isAtBottom', 'isReadEvidenceSuspended', 'lastVisibleRowId', 'measureViewport', 'noteKeyboardNavigation',
       'requestMessageTarget', 'scrollToBottom',
     ])
   })

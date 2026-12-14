@@ -93,6 +93,7 @@ vi.mock('@fluux/sdk', async (importOriginal) => ({
   chatStore: { subscribe: () => () => {}, getState: () => ({}) },
   // The list resolves row handles through the SDK's own lookup; keep the real one.
   findMessageRowIndex: (await importOriginal<typeof import('@fluux/sdk')>()).findMessageRowIndex,
+  directThreadHeadId: (await importOriginal<typeof import('@fluux/sdk')>()).directThreadHeadId,
   connectionSelectors: (await importOriginal<typeof import('@fluux/sdk')>()).connectionSelectors,
   // Saving a message uses the SDK's own identity and builder; keep the real ones.
   buildSavedMessage: (await importOriginal<typeof import('@fluux/sdk')>()).buildSavedMessage,
@@ -433,6 +434,7 @@ vi.mock('lucide-react', async (importOriginal) => {
     Ban: () => <span data-testid="icon-ban">Ban</span>,
     MoreVertical: () => <span data-testid="icon-more-vertical">More</span>,
     MessageCircle: () => <span data-testid="icon-message-circle">MessageCircle</span>,
+    MessagesSquare: () => <span data-testid="icon-thread">Thread</span>,
   }
 })
 

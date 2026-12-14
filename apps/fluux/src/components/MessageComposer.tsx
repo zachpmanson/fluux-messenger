@@ -74,7 +74,7 @@ function restoreTextareaCursor(
 // focus affordance now, so the textarea's inner outline would be a doubled ring.
 // The action buttons keep their outlines for keyboard navigation.
 // Default to overflow-y-hidden: a scrollbar is only meaningful once the content
-// reaches the 8-line cap. resizeToContent() flips overflow-y to `auto` at max
+// reaches the 50vh cap. resizeToContent() flips overflow-y to `auto` at max
 // height. Starting at `auto` makes Blink (mobile Brave) paint a scrollbar track
 // for even a single line, since the integer height we write can round below the
 // fractional content height. Desktop WebKit hides this behind overlay scrollbars.
@@ -99,8 +99,10 @@ export const MESSAGE_INPUT_OVERLAY_CLASSES = 'text-transparent placeholder:text-
 
 /** Composer line box, in px. Must match the `.message-input` line-height (index.css). */
 const COMPOSER_LINE_HEIGHT = 24
-/** Text lines the composer grows to before it starts scrolling. */
-const COMPOSER_MAX_LINES = 8
+/** The composer grows to at most this share of the viewport height (50vh)
+ * before it starts scrolling. Must match the `.message-input` max-height
+ * in index.css. */
+const COMPOSER_MAX_HEIGHT_VH = 50
 
 export interface ReplyInfo {
   id: string
@@ -155,6 +157,9 @@ export type { ComposerChangeEvent, ComposerInputElement, ComposerSelectEvent }
 
 export type { PendingAttachment }
 
+// The textarea uses React events; the room editor handles native keys before Lexical.
+export type ComposerKeyEvent = KeyboardEvent | React.KeyboardEvent<ComposerInputElement>
+
 interface MessageComposerProps {
   onExplicitTextEdit?: (text: string) => void
   /** Ref for the textarea element (for focus zones) */
@@ -183,6 +188,15 @@ interface MessageComposerProps {
   onSend: (text: string) => Promise<boolean>
   /** Consume the persisted draft at submission; return a rollback for a failed send. */
   onConsumeDraft?: () => () => void
+  /** The caller’s controlled draft owns pending text, cleanup and recovery. */
+  retainSubmittedText?: boolean
+  /** Refocus after an accepted send; turn off when the caller focuses at submission. */
+  refocusAfterSend?: boolean
+  /** Keep a gated draft selectable without allowing edits. */
+  readOnly?: boolean
+  /** Do not offer the attachment/poll drawer. */
+  hideAttachmentControls?: boolean
+  inputLabel?: string
   /** Callback to open poll creator — when set, shows a poll button in the toolbar */
   onCreatePoll?: () => void
   /** Send typing notification */
@@ -195,7 +209,7 @@ interface MessageComposerProps {
     mergedRef: (node: ComposerInputElement | null) => void
     value: string
     onChange: (e: ComposerChangeEvent) => void
-    onKeyDown: (e: React.KeyboardEvent<ComposerInputElement>) => void
+    onKeyDown: (e: ComposerKeyEvent) => void
     onSelect?: (e: ComposerSelectEvent) => void
     onPaste?: (e: React.ClipboardEvent<HTMLElement>) => void
     placeholder: string
@@ -283,6 +297,11 @@ export function MessageComposer({
   onComposingChange,
   onSend,
   onConsumeDraft,
+  retainSubmittedText = false,
+  refocusAfterSend = true,
+  readOnly = false,
+  hideAttachmentControls = false,
+  inputLabel,
   onCreatePoll,
   onSendTypingState,
   typingNotificationsEnabled = true,
@@ -371,7 +390,7 @@ export function MessageComposer({
       {t('upload.cancelUpload')}
     </button>
   ) : null
-  const sendDisabled = sendGated || photoBlocked
+  const sendDisabled = readOnly || sendGated || photoBlocked
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const [editAttachmentRemoved, setEditAttachmentRemoved] = useState(false)
   // A caret offset only means something for the text it was measured against.
@@ -401,7 +420,7 @@ export function MessageComposer({
   const emojiAutocompleteListboxId = `${useId()}-emoji-autocomplete`
   // External overlays are already ordered by their owner (help, command, then
   // mention). Inline emoji completion is the final fallback in that priority.
-  const isEmojiAutocompleteActive = !hasExternalOverlay && emojiAutocomplete.state.isActive
+  const isEmojiAutocompleteActive = !readOnly && !hasExternalOverlay && emojiAutocomplete.state.isActive
   const selectedEmojiMatch = emojiAutocomplete.state.matches[emojiAutocomplete.state.selectedIndex]
   // Emoji completion is the composer's own overlay. An owner of the external
   // overlay slot (a room's mention list) replaces these with its own.
@@ -544,7 +563,7 @@ export function MessageComposer({
     input.setSelectionRange(end, end)
   }, [editedRowId, editBody, setText, text])
 
-  // Auto-resize textarea based on content (1-8 lines).
+  // Auto-resize textarea based on content (1 line → 50vh).
   // Kept identity-stable (refs for the callback prop) so the width observer
   // below doesn't re-subscribe on parent re-renders.
   const onInputResizeRef = useRef(onInputResize)
@@ -583,7 +602,12 @@ export function MessageComposer({
     // overflow:hidden box with no scrollbar to explain it.
     const paddingBlock = paddingBlockRef.current
     const minHeight = COMPOSER_LINE_HEIGHT + paddingBlock
-    const maxHeight = COMPOSER_LINE_HEIGHT * COMPOSER_MAX_LINES + paddingBlock
+    // 50vh cap, expressed in px so it stays in the same coordinate system as
+    // `scrollHeight` (which is padding-inclusive). Unrounded (like CSS vh) so
+    // the JS cap and the `.message-input` CSS max-height stay exactly in sync —
+    // CSS must never sit below the JS cap or the last line gets clipped.
+    const maxHeight =
+      window.innerHeight * (COMPOSER_MAX_HEIGHT_VH / 100) + paddingBlock
 
     const value = textarea.value
     const prev = prevValueRef.current
@@ -651,7 +675,7 @@ export function MessageComposer({
   // Re-measure when the textarea's WIDTH changes. The [text] effect alone is
   // not enough: a measurement taken while the layout is transiently narrow
   // (window size restored at startup, sidebar drag, viewport resize) wraps the
-  // content, clamps the height at the 8-line max, and the wrong height then
+  // content, clamps the height at the 50vh max, and the wrong height then
   // sticks until the next keystroke. Width-guarded so our own style.height
   // writes (which also fire the observer) don't re-measure; no React state is
   // touched, so this never causes re-renders.
@@ -678,6 +702,23 @@ export function MessageComposer({
     })
     observer.observe(textarea)
     return () => observer.disconnect()
+  }, [resizeToContent])
+
+  // Re-measure when the VIEWPORT HEIGHT changes: the 50vh cap is a fraction of
+  // the viewport, so a window resize / mobile keyboard / browser chrome change
+  // that alters innerHeight moves the ceiling the composer may grow to even
+  // though the textarea's width (and thus the width observer above) is
+  // unchanged. Height-gated so scrollbars/toolbars that don't touch innerHeight
+  // stay cheap; the gate mirrors the width observer's guard.
+  useEffect(() => {
+    let lastHeight = window.innerHeight
+    const onResize = () => {
+      if (window.innerHeight === lastHeight) return
+      lastHeight = window.innerHeight
+      resizeToContent(true)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
   }, [resizeToContent])
 
   // Control character filtering (Tauri macOS arrow-key bug) is handled by
@@ -749,8 +790,9 @@ export function MessageComposer({
     }, PAUSED_TIMEOUT_MS)
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: Pick<Event, 'preventDefault'>) => {
     e.preventDefault()
+    if (disabled || sendDisabled) return
 
     const trimmed = text.trim()
 
@@ -762,7 +804,7 @@ export function MessageComposer({
     // For normal messages, require text OR pending attachment. For edits, allow empty to trigger retraction or attachment-only.
     const keepsForward = !!editingMessage?.forwardQuote
     if (!trimmed && !isEmptyEdit && !hasAttachmentOnly && !pendingAttachment && !keepsForward) return
-    if (submitting.current || photoBlocked) return
+    if (submitting.current) return
 
     // Transfer ownership out of the draft before any asynchronous work. Otherwise
     // unmounting can save this pending message as a fresh, sendable draft.
@@ -771,9 +813,10 @@ export function MessageComposer({
     const submittedText = text
     const submittedEditVersion = editBufferVersion.current
     const ownsSubmittedEdit = () => mounted.current && editBufferVersion.current === submittedEditVersion
-    const rollbackDraft = !editingMessage ? onConsumeDraft?.() : undefined
-    if (!editingMessage) setText('')
+    const rollbackDraft = !editingMessage && !retainSubmittedText ? onConsumeDraft?.() : undefined
+    if (!editingMessage && !retainSubmittedText) setText('')
     const restore = () => {
+      if (retainSubmittedText) return
       if (rollbackDraft) rollbackDraft()
       else if (mounted.current) setText(mergeFailedDraft(textRef.current, submittedText))
     }
@@ -820,7 +863,7 @@ export function MessageComposer({
           // Do not clear again: the user may have started their next draft.
           setLaunching(true)
           onCancelReply?.()
-          inputRef.current?.focus()
+          if (refocusAfterSend) inputRef.current?.focus()
         } else {
           restore()
         }
@@ -848,12 +891,14 @@ export function MessageComposer({
   // A modal's focus trap listens on its panel and sees Tab before React's bubble handlers.
   // Accepting the suggestion in the capture phase marks the key as used before the trap runs.
   const handleKeyDownCapture = (e: React.KeyboardEvent<ComposerInputElement>) => {
-    if (e.key !== 'Tab' || !isEmojiAutocompleteActive) return
+    if (e.nativeEvent.isComposing || e.key !== 'Tab' || !isEmojiAutocompleteActive) return
     e.preventDefault()
     selectEmoji(emojiAutocomplete.state.selectedIndex)
   }
 
-  const handleKeyDown = (e: React.KeyboardEvent<ComposerInputElement>) => {
+  const handleKeyDown = (e: ComposerKeyEvent) => {
+    const nativeEvent = 'nativeEvent' in e ? e.nativeEvent : e
+    if (nativeEvent.isComposing || nativeEvent.keyCode === 229) return
     // The capture handler above already accepted the suggestion for this key.
     if (e.key === 'Tab' && e.defaultPrevented) return
     const enterSends = e.key === 'Enter' && !e.shiftKey && !usesMobileEnterKey()
@@ -925,7 +970,7 @@ export function MessageComposer({
   // On Linux/Tauri, WebKitGTK may not expose clipboard images through the web API,
   // so we fall back to native clipboard reading via tauri-plugin-clipboard-manager.
   const handlePaste = (e: React.ClipboardEvent<HTMLElement>) => {
-    if (!onFileSelect) return
+    if (readOnly || hideAttachmentControls || !onFileSelect) return
 
     const clipboardData = e.clipboardData
     if (!clipboardData) return
@@ -1012,6 +1057,8 @@ export function MessageComposer({
       onSelect={handleSelect}
       onPaste={handlePaste}
       placeholder={effectivePlaceholder}
+      aria-label={inputLabel}
+      readOnly={readOnly}
       rows={1}
       spellCheck={true}
       autoCorrect="on"
@@ -1257,6 +1304,7 @@ export function MessageComposer({
       )}
 
       <div className="composer-actions">
+        {!hideAttachmentControls && <>
         {/* Hidden file input */}
         <input
           ref={fileInputRef}
@@ -1333,6 +1381,8 @@ export function MessageComposer({
           )}
         </div>
 
+        </>}
+
         {/* Leading encryption lock — calm gray reminder, teal once verified, amber ShieldAlert on blocked */}
         {lockInfo && (
           onEncryptionClick ? (
@@ -1380,9 +1430,10 @@ export function MessageComposer({
         </div>
 
         {/* Emoji button */}
-        <div className="relative [grid-area:emoji] composer-drawer-item" ref={emojiPickerRef}>
+        {!readOnly && <div className="relative [grid-area:emoji] composer-drawer-item" ref={emojiPickerRef}>
           <button
             type="button"
+            aria-label={inputLabel ? t('chat.emojiPicker', 'Emoji picker') : undefined}
             onMouseDown={handleEmojiMouseDown}
             onClick={() => setShowEmojiPicker(!showEmojiPicker)}
             onMouseEnter={() => { void emojiPickerImport() }}
@@ -1402,7 +1453,7 @@ export function MessageComposer({
               </Suspense>
             </div>
           )}
-        </div>
+        </div>}
 
         {/* Send button — liquid glass lit by the aurora when a message is ready
             to send (identity tied to the brand action); muted while empty.

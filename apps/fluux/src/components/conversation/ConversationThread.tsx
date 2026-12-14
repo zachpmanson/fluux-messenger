@@ -1,14 +1,33 @@
-import { useCallback, useLayoutEffect, useRef, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode, type RefObject } from 'react'
+import type { Message, RoomMessage } from '@fluux/sdk'
 import { useTranslation } from 'react-i18next'
 import { Upload } from 'lucide-react'
 import { MediaAutoloadProvider } from '@/contexts'
+import { tryFocusVisible } from '@/utils/focusRings'
 import type { ConversationThreadLayout } from '@/hooks/useConversationThread'
-import { ConversationColumn, ConversationTail } from './ConversationColumn'
+import { ConversationBody, ConversationColumn } from './ConversationColumn'
 import { FindOnPageBar } from './FindOnPageBar'
 import { EasterEggMentions } from './EasterEggMentions'
 import { EasterEggAnimation } from '../easter-eggs/EasterEggAnimation'
 import { JumpToDateDialog } from './JumpToDateDialog'
 import { focusConversationActions, isDatePillVisible, observeDatePillsCoveredByFind } from './datePillFocus'
+import { threadDraftKey, type RoomThreadDrafts } from './roomThreadDrafts'
+import { OpenXmppThreadContext, ThreadDraftOpeners, XmppThreadPanel } from './XmppThreadPanel'
+import { directThreadKey, indexDirectThreads, indexRoomThreads, loadedThreadMessages, type ThreadProtection, type ThreadSelection } from './xmppThread'
+import { ThreadUnderlayCoveredContext } from './threadUnderlayContext'
+import { ResizableRightPanel } from './ResizableRightPanel'
+
+function useThreadOverlay(open: boolean, room: boolean): boolean {
+  const media = useMemo(() => open && typeof window !== 'undefined' && window.matchMedia
+    // RoomView's accessory is a drawer below lg (including the dimmed md underlay).
+    // The direct-message panel is an overlay below xl.
+    ? window.matchMedia(room ? '(width < 64rem)' : '(width < 80rem)') : null, [open, room])
+  const subscribe = useCallback((notify: () => void) => {
+    media?.addEventListener('change', notify)
+    return () => media?.removeEventListener('change', notify)
+  }, [media])
+  return useSyncExternalStore(subscribe, () => media?.matches ?? false, () => false)
+}
 
 interface ConversationThreadProps {
   /** `layout` from useConversationThread. */
@@ -26,11 +45,23 @@ interface ConversationThreadProps {
   /** Between the header and the list: banners and dialogs of the conversation. */
   aboveList?: ReactNode
   list: ReactNode
+  /** The visible resident timeline, in its existing order. No thread-specific fetches. */
+  xmppMessages?: readonly (Message | RoomMessage)[]
+  /** Render the filtered window with the view’s own message renderer. */
+  renderXmppList?: (messages: (Message | RoomMessage)[], listId: string) => ReactNode
+  /** Room thread index and composer; room access privacy is separate from whispers. */
+  xmppRoom?: { jid: string; allowHeads: boolean; suppressDelayedHeads: boolean; account: string | null; drafts: RoomThreadDrafts; send?: (body: string, threadId: string) => Promise<string> }
+  xmppDirect?: { jid: string; account: string | null; drafts: RoomThreadDrafts; sendProtection?: ThreadProtection; send: (body: string, threadId: string, protection: ThreadProtection) => Promise<string> }
   composer: ReactNode
   /** Beside the column: dialogs the column opens. */
   columnEnd?: ReactNode
-  /** Beside the column: a side panel. */
-  aside?: ReactNode
+  /** Rooms place Threads and Members in the same accessory slot. */
+  roomAccessory?: {
+    membersOpen: boolean
+    openMembers?: () => void
+    closeMembers: () => void
+    render: (thread: ReactNode, closeThread: () => void, docked: boolean) => ReactNode
+  }
   /** Over the view: menus and modals. */
   overlays?: ReactNode
 }
@@ -38,11 +69,64 @@ interface ConversationThreadProps {
 /** The layout of a conversation: header, list in its focus zone, mentions and composer. */
 export function ConversationThread({
   thread, mainContentRef, mediaAutoLoad, rootClassName, covered, columnClassName,
-  header, aboveList, list, composer, columnEnd, aside, overlays,
+  header, aboveList, list, xmppMessages, renderXmppList, xmppRoom, xmppDirect, composer, columnEnd, roomAccessory, overlays,
 }: ConversationThreadProps) {
   const { t } = useTranslation()
   const { id, find } = thread
   const rootRef = useRef<HTMLDivElement>(null)
+  const draftScope = xmppRoom ?? xmppDirect
+  const account = draftScope?.account
+  const [opened, setOpened] = useState<{
+    id: typeof id; account: typeof account; selection: ThreadSelection; opener: HTMLElement | null; returnToMembers: boolean
+  } | null>(null)
+  // An explicit switch to Members, or a change of view, discards the temporary thread.
+  const selected = opened?.id === id && opened?.account === account && !covered && !roomAccessory?.membersOpen ? opened : null
+  if (opened && !selected) setOpened(null)
+  const restoreThreadFocus = useRef<{ opener: HTMLElement | null } | null>(null)
+  const closeMembers = roomAccessory?.membersOpen ? roomAccessory.closeMembers : undefined
+  const openXmppThread = useCallback((selection: ThreadSelection, opener: HTMLElement | null) => {
+    closeMembers?.()
+    setOpened(previous => ({
+      id, account, selection, opener,
+      returnToMembers: !!closeMembers || (!!previous && previous.id === id && previous.account === account && previous.returnToMembers),
+    }))
+  }, [id, account, closeMembers])
+  const xmppRoomJid = xmppRoom?.jid
+  const allowHeads = xmppRoom?.allowHeads
+  const suppressDelayedHeads = xmppRoom?.suppressDelayedHeads ?? false
+  const roomThreads = useMemo(() => allowHeads && xmppRoomJid && xmppMessages
+    ? { jid: xmppRoomJid, ...indexRoomThreads(xmppMessages, xmppRoomJid, suppressDelayedHeads) }
+    : undefined, [allowHeads, xmppRoomJid, xmppMessages, suppressDelayedHeads])
+  const directJid = xmppDirect?.jid
+  const sendProtection = xmppDirect?.sendProtection
+  const directThreads = useMemo(() => directJid && xmppMessages
+    ? { ...indexDirectThreads(xmppMessages, directJid), sendProtection } : undefined, [directJid, xmppMessages, sendProtection])
+  const threadContext = useMemo(() => ({ open: openXmppThread, room: roomThreads, direct: directThreads }), [openXmppThread, roomThreads, directThreads])
+  const selection = selected?.selection
+  const isRoomThread = selection?.type === 'groupchat' && selection.conversationId === xmppRoomJid
+  const directSelection = selection?.type === 'chat' && selection.conversationId === directJid ? selection : undefined
+  const head = isRoomThread ? roomThreads?.heads.get(selection.threadId)
+    : directSelection ? directThreads?.heads.get(directThreadKey(directSelection)) : undefined
+  const messages = useMemo(() => selection && xmppMessages
+    ? loadedThreadMessages(xmppMessages, selection, head) : [], [selection, xmppMessages, head])
+  const sendRoom = isRoomThread && allowHeads && messages.length ? xmppRoom?.send : undefined
+  const sendDirect = messages.length && directSelection && directSelection.protection === sendProtection ? xmppDirect?.send : undefined
+  const closeXmppThread = () => {
+    const reopenMembers = selected?.returnToMembers ? roomAccessory?.openMembers : undefined
+    restoreThreadFocus.current = reopenMembers ? null : selected
+    setOpened(null)
+    reopenMembers?.()
+  }
+  useLayoutEffect(() => {
+    const restore = restoreThreadFocus.current
+    if (!restore || selected) return
+    const { opener } = restore
+    restoreThreadFocus.current = null
+    const root = rootRef.current
+    if (!root || covered || document.activeElement?.closest('[data-modal="true"]')) return
+    if (opener && root.contains(opener) && tryFocusVisible(opener, { preventScroll: true })) return
+    tryFocusVisible(root.querySelector<HTMLElement>('[data-date-focus-target]'), { preventScroll: true })
+  }, [selected, covered])
   useLayoutEffect(() => {
     if (find.isOpen && rootRef.current) return observeDatePillsCoveredByFind(rootRef.current)
   }, [find.isOpen, id])
@@ -58,13 +142,32 @@ export function ConversationThread({
     else focusConversationActions(root)
   }, [id])
 
+  const listId = selection && JSON.stringify(['xmpp-thread', account, selection.type, selection.conversationId, selection.threadId,
+    ...(selection.type === 'chat' ? [selection.protection] : []),
+  ])
+  const panel = selection && listId && renderXmppList ? (
+    <XmppThreadPanel key={listId} selection={selection} onClose={closeXmppThread}
+      onOpenMembers={roomAccessory?.openMembers}
+      composer={draftScope && account && (isRoomThread || directSelection) ? {
+        draftKey: threadDraftKey(account, selection),
+        drafts: draftScope.drafts,
+        restoreOnly: isRoomThread && !allowHeads,
+        send: sendRoom ? body => sendRoom(body, selection.threadId)
+          : sendDirect && directSelection ? body => sendDirect(body, directSelection.threadId, directSelection.protection) : undefined,
+      } : undefined}>
+      <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId)}</MediaAutoloadProvider>
+    </XmppThreadPanel>
+  ) : null
+  const accessoryOverlay = useThreadOverlay(!!panel || !!roomAccessory?.membersOpen, !!roomAccessory)
+  const underlayCovered = !!panel && accessoryOverlay
+
   const column = (
     <ConversationColumn>
       {header}
       {aboveList}
 
-      {/* Messages - focusable zone for Tab cycling */}
-      <div
+      <ConversationBody
+        list={<div
         ref={mainContentRef as RefObject<HTMLDivElement>}
         tabIndex={0}
         data-date-focus-target
@@ -89,13 +192,18 @@ export function ConversationThread({
             onClose={find.close}
           />
         )}
-        <MediaAutoloadProvider autoLoad={mediaAutoLoad}>{list}</MediaAutoloadProvider>
-      </div>
-
-      <ConversationTail>
+        <OpenXmppThreadContext.Provider value={xmppMessages ? threadContext : null}>
+          <MediaAutoloadProvider autoLoad={mediaAutoLoad}>{list}</MediaAutoloadProvider>
+        </OpenXmppThreadContext.Provider>
+      </div>}
+        composer={<>
         {id && <EasterEggMentions conversationId={id} onReplay={thread.onReplayEasterEgg} />}
+        {draftScope && account && (
+          <ThreadDraftOpeners type={xmppRoom ? 'groupchat' : 'chat'} account={account} jid={draftScope.jid} drafts={draftScope.drafts} open={openXmppThread} />
+        )}
         {composer}
-      </ConversationTail>
+        </>}
+      />
     </ConversationColumn>
   )
 
@@ -118,8 +226,18 @@ export function ConversationThread({
         </div>
       )}
 
-      {columnClassName ? <div className={columnClassName}>{column}{columnEnd}</div> : <>{column}{columnEnd}</>}
-      {aside}
+      {columnClassName || xmppMessages ? (
+        <div data-xmpp-thread-underlay={panel ? '' : undefined} inert={underlayCovered || undefined} aria-hidden={underlayCovered || undefined}
+          className={`${columnClassName ?? 'flex flex-col flex-1 min-w-0'}${panel ? (roomAccessory ? ' max-md:invisible' : ' max-xl:invisible') : ''}`}>
+          <ThreadUnderlayCoveredContext.Provider value={underlayCovered}>{column}</ThreadUnderlayCoveredContext.Provider>
+          {columnEnd}
+        </div>
+      ) : <>{column}{columnEnd}</>}
+      {roomAccessory ? roomAccessory.render(panel, closeXmppThread, !accessoryOverlay) : panel && (
+        <ResizableRightPanel docked={!accessoryOverlay} label={t('chat.xmppThread.title')} onClose={closeXmppThread}>
+          {panel}
+        </ResizableRightPanel>
+      )}
 
       {/* Easter egg animation */}
       {thread.activeAnimation && (

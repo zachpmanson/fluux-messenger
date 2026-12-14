@@ -641,6 +641,20 @@
         "voiceRequestBody": "{{nick}} pede a palavra em {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "start": "Start thread",
+            "write": "Write in thread",
+            "send": "Send",
+            "sending": "Sending…",
+            "failed": "Could not send. Your text is still here.",
+            "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
+            "unavailable": "Sending to this thread is unavailable.",
+            "title": "Tópico",
+            "open": "Abrir tópico",
+            "loadedOnly": "Só são apresentadas as mensagens carregadas nesta conversa.",
+            "messages": "Mensagens do tópico",
+            "empty": "Não há mensagens carregadas deste tópico."
+        },
         "selection": {
             "count": "{{num}} selecionadas",
             "copy": "Copiar",

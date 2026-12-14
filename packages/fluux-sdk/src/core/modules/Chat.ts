@@ -45,7 +45,7 @@ import {
 import { dataToElement } from '../e2ee/stanzaAdapter'
 import type { E2EEManager } from '../e2ee'
 import { E2EEEncryptionRequiredError } from '../e2ee'
-import { WhisperCounterpartGoneError } from '../errors'
+import { WhisperCounterpartGoneError, DirectThreadWriteUncertainError } from '../errors'
 import {
   decryptStanzaInPlace,
   deriveConversationContext,
@@ -57,6 +57,7 @@ import {
   recordUnclaimedEME,
   stanzaHasE2EEClaim,
   stanzaHasEMEHint,
+  stanzaHasEncryptionEnvelope,
 } from '../e2ee/stanzaDecrypt'
 import { serialize as serializePayloadEnvelope } from '../e2ee/payloadEnvelope'
 import { build as buildAesgcmUri } from './AesgcmUri'
@@ -83,11 +84,12 @@ import type {
   PollClosedData,
 } from '../types'
 import { getCorrectionStanzaIds, withCorrectionStanzaId, type StoredMessage, type StoredRoomMessage } from '../types/message-internal'
-import { isDelayStampedByOwnServer, parseMessageContent, parseForwardedCopy, forwardedCopyElement, parseMessageReferences, parseOgpFastening, applyRetraction, applyCorrection, createOriginIdElement, parseStanzaId, hasRenderableContent, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, correctionMarks } from './messagingUtils'
+import { directThreadMetadata, isDelayStampedByOwnServer, parseMessageContent, parseForwardedCopy, forwardedCopyElement, parseMessageReferences, parseOgpFastening, applyRetraction, applyCorrection, createOriginIdElement, parseOriginId, parseStanzaId, hasRenderableContent, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, correctionMarks } from './messagingUtils'
 import { checkForMention } from '../mentionDetection'
 import { parsePollElement, parsePollClosedElement } from '../poll'
 import { logWarn } from '../logger'
 import { parseXMPPError, formatXMPPError } from '../../utils/xmppError'
+import { canSendRoomThread, hasKnownRoomEncryptionEnvelope, RoomThreadSendUnconfirmedError } from '../roomThreadPolicy'
 import { archiveReference, senderReference } from '../../utils/messageIdentity'
 import type { MAM } from './MAM'
 import type { CorrectionReceipts } from './CorrectionReceipts'
@@ -211,7 +213,60 @@ function forwardedCopyFor(copy: { from: string; text: string; timestamp?: number
   return parsed && copy.fromEncrypted ? { ...parsed, fromEncrypted: true } : parsed
 }
 
+const ROOM_THREAD_ACCEPTANCE_TIMEOUT_MS = 20_000
+const ROOM_THREAD_UNAVAILABLE = 'Thread messages require a joined MUC that permits plaintext thread sends'
+
 export class Chat extends BaseModule {
+  private threadTransportGeneration = 0
+  private readonly pendingRoomThreads = new Map<string, {
+    roomJid: string; threadId: string; nick: string; occupantId?: string
+    finish: (result: 'accepted' | 'rejected' | 'uncertain' | 'not-written') => void
+  }>()
+
+  /** @internal Stop waiting on an interrupted transport. Never retry on behalf of the caller. */
+  interruptRoomThreadSends(roomJid?: string): void {
+    if (!roomJid) this.threadTransportGeneration++
+    for (const pending of this.pendingRoomThreads.values()) {
+      if (!roomJid || pending.roomJid === roomJid) pending.finish('uncertain')
+    }
+  }
+
+  private sendRoomThread(stanza: Element, roomJid: string, threadId: string, id: string): Promise<string> {
+    const scope = captureStorageScope()
+    const jid = this.deps.getCurrentJid()
+    const generation = this.threadTransportGeneration
+    return new Promise((resolve, reject) => {
+      let startedWrite = false
+      let settled = false
+      const finish = (result: 'accepted' | 'rejected' | 'uncertain' | 'not-written') => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        this.pendingRoomThreads.delete(id)
+        if (result === 'accepted') resolve(id)
+        else if (result === 'uncertain') reject(new RoomThreadSendUnconfirmedError())
+        else reject(new Error(result === 'rejected' ? 'Room rejected the thread message' : ROOM_THREAD_UNAVAILABLE))
+      }
+      const timer = setTimeout(() => finish(startedWrite ? 'uncertain' : 'not-written'), ROOM_THREAD_ACCEPTANCE_TIMEOUT_MS)
+      // Install acceptance before writing, without a gap in which a room echo can be lost.
+      // A successful socket write alone does not settle the promise.
+      const beforeWrite = () => {
+        const room = this.deps.stores?.room.getRoom(roomJid)
+        const self = room?.selfOccupant
+        if (settled || generation !== this.threadTransportGeneration || !scope.isCurrent() || !jid ||
+            this.deps.getCurrentJid() !== jid || !canSendRoomThread(room, this.deps.getE2EEManager?.()) || !self) {
+          throw new Error(ROOM_THREAD_UNAVAILABLE)
+        }
+        startedWrite = true
+        this.pendingRoomThreads.set(id, { roomJid, threadId, nick: self.nick, occupantId: self.occupantId, finish })
+      }
+      try {
+        void this.deps.sendStanza(stanza, beforeWrite).catch(() => finish(startedWrite ? 'uncertain' : 'not-written'))
+      } catch {
+        finish(startedWrite ? 'uncertain' : 'not-written')
+      }
+    })
+  }
   private mamModule: MAM
   private correctionReceipts: CorrectionReceipts
   // Live encrypted messages still being decrypted: they reach the store only
@@ -290,6 +345,14 @@ export class Chat extends BaseModule {
 
     this.correctionReceipts.observe(stanza)
 
+    const roomFrom = stanza.attrs.type === 'groupchat' && stanza.attrs.from && getBareJid(stanza.attrs.from)
+    if (roomFrom && !isSentCarbon) {
+      const room = this.deps.stores?.room.getRoom(roomFrom)
+      if (room && !room.hasEncryptedRoomTraffic && (stanzaHasEMEHint(stanza) || hasKnownRoomEncryptionEnvelope(stanza))) {
+        this.deps.emitSDK('room:updated', { roomJid: roomFrom, updates: { hasEncryptedRoomTraffic: true } })
+      }
+    }
+
     // E2EE decrypt hook: if a registered plugin claims one of the stanza's
     // children, decrypt asynchronously, then re-enter this method with the
     // plaintext body in place of the encrypted element. Returning
@@ -310,7 +373,7 @@ export class Chat extends BaseModule {
     if (
       !readStashedEncryptedPayload(stanza) &&
       !readStashedUnsupportedEncryption(stanza) &&
-      stanzaHasEMEHint(stanza)
+      (stanzaHasEMEHint(stanza) || (this.badgeEntityKind(stanza) === 'chat' && stanzaHasEncryptionEnvelope(stanza)))
     ) {
       const { peer } = deriveConversationContext(stanza, getBareJid(this.deps.getCurrentJid() ?? ''))
       recordUnclaimedEME(stanza, manager ?? false, { peer, source: 'live',
@@ -323,7 +386,7 @@ export class Chat extends BaseModule {
     const hasMucUserElement = !!stanza.getChild('x', NS_MUC_USER)
 
     if (type === 'error') {
-      this.handleErrorMessage(stanza, from)
+      this.handleErrorMessage(stanza, from, isCarbonCopy)
       return { handled: true }
     }
 
@@ -583,6 +646,13 @@ export class Chat extends BaseModule {
     const manager = this.deps.getE2EEManager?.()
     if (!manager) return false
     if (!stanzaHasE2EEClaim(stanza, manager)) return false
+    if (stanza.attrs.type === 'groupchat' && stanza.attrs.from && !context.isSentCarbon) {
+      const roomJid = getBareJid(stanza.attrs.from)
+      const room = this.deps.stores?.room.getRoom(roomJid)
+      if (room && !room.hasEncryptedRoomTraffic) {
+        this.deps.emitSDK('room:updated', { roomJid, updates: { hasEncryptedRoomTraffic: true } })
+      }
+    }
     const pending = this.decryptAndReprocess(manager, stanza, context)
     this.liveDecrypts.add(pending)
     const settle = () => { this.liveDecrypts.delete(pending) }
@@ -939,7 +1009,7 @@ export class Chat extends BaseModule {
    */
   private static readonly E2EE_PROTECTED_CHILD_KEYS: ReadonlySet<string> =
     new Set([
-      `x|${NS_OOB}`, `file|${NS_FILE_METADATA}`, `reference|${NS_REFERENCE}`,
+      `x|${NS_OOB}`, `file|${NS_FILE_METADATA}`, `reference|${NS_REFERENCE}`, 'thread|',
       // A forward's quote and link ride in the payload, so the marker that tells a
       // reader to hide them must travel with them. Keyed by `for` so reply and OOB
       // fallbacks keep their current handling.
@@ -978,7 +1048,7 @@ export class Chat extends BaseModule {
    * @param to - Recipient JID (user for chat, room for groupchat)
    * @param body - Message text content
    * @param options - Reply, mentions and attachment. See {@link SendMessageOptions}.
-   * @returns The message ID
+   * @returns The message ID. For a threaded room send, resolves only after its own room echo.
    * @throws When the replied-to room message is a whisper, which only the private room route may
    * answer, or does not say whether it is one
    *
@@ -1000,7 +1070,7 @@ export class Chat extends BaseModule {
    * ```
    */
   async sendMessage(to: string, body: string, options?: SendMessageOptions): Promise<string> {
-    const { replyTo, attachment } = options ?? {}
+    const { replyTo, attachment, threadId, threadProtection } = options ?? {}
     const quoted = replyTo?.message
     if (quoted?.type === 'groupchat' && quoted.isPrivate !== false) {
       // A public quote and reply reference would show the room what was said to one occupant, so
@@ -1023,6 +1093,25 @@ export class Chat extends BaseModule {
       if (!references.some(existing => existing.type === 'data' && existing.uri === ref.uri)) references.push(ref)
     }
     const type = this.conversationKind(to)
+    const directThread = type === 'chat' && threadId !== undefined
+    if (directThread) {
+      if (threadProtection !== 'cleartext' && threadProtection !== 'encrypted') {
+        throw new Error('Direct thread sends require an explicit protection mode')
+      }
+    } else if (threadProtection !== undefined) {
+      throw new Error('A protection mode can only be supplied for a direct thread send')
+    }
+    if (threadId !== undefined && type === 'groupchat') {
+      if (!threadId || !body.trim() || to !== getBareJid(to) ||
+          !canSendRoomThread(this.deps.stores?.room.getRoom(to), this.deps.getE2EEManager?.())) {
+        throw new Error(ROOM_THREAD_UNAVAILABLE)
+      }
+    }
+    const directGuard = directThread ? this.directThreadSendGuard(to) : undefined
+    if (directThread && (!threadId || !body.trim() || attachment || replyTo || options?.forwarded || options?.references?.length)) {
+      throw new Error('Direct thread messages must contain only new text')
+    }
+    directGuard?.assertWritable()
     const id = generateUUID()
     const recipient = type === 'chat' ? getBareJid(to) : to
     let fullBody = body
@@ -1056,6 +1145,8 @@ export class Chat extends BaseModule {
       xml('body', {}, fullBody),
       xml('active', { xmlns: NS_CHATSTATES })
     ]
+
+    if (threadId !== undefined) children.push(xml('thread', {}, threadId))
 
     if (reply) {
       // For MUC, prefer stanzaId (server-assigned, stable) for the reply reference
@@ -1156,7 +1247,15 @@ export class Chat extends BaseModule {
     }
 
     const message = xml('message', { to: recipient, type, id }, ...children)
-    await this.deps.sendStanza(message)
+    if (type === 'groupchat' && threadId !== undefined) return this.sendRoomThread(message, recipient, threadId, id)
+    if (directGuard) {
+      this.assertDirectThreadProtection(recipient, threadProtection, outgoingSecurityContext)
+      await this.writeDirectThread(message, directGuard.assertWritable)
+      // A completed write still belongs to the sending account, even if the UI has since switched accounts.
+      if (!directGuard.isCurrent()) return id
+    } else {
+      await this.deps.sendStanza(message)
+    }
 
     if (type === 'chat') {
       // SDK events only - bindings call store methods
@@ -1173,6 +1272,7 @@ export class Chat extends BaseModule {
         body: body === attachment?.url ? '' : body,
         timestamp: new Date(),
         isOutgoing: true,
+        ...(directThread && { threadId, ...(outgoingSecurityContext && { threadIsProtected: true as const }) }),
         ...(references.length && { references }),
         ...(forwarded && { forwarded }),
         ...(reply && { replyTo: { id: reply.id, to: reply.to } }),
@@ -1185,6 +1285,40 @@ export class Chat extends BaseModule {
     return id
   }
 
+
+  private directThreadSendGuard(peer: string) {
+    const scope = captureStorageScope()
+    const account = this.deps.getCurrentJid()
+    const stores = this.deps.stores
+    const isCurrent = () => scope.isCurrent() && !!account && account === this.deps.getCurrentJid() && stores === this.deps.stores
+    return {
+      isCurrent,
+      assertWritable: () => {
+        if (!isCurrent() || peer !== getBareJid(peer) || this.isKnownRoomAddress(peer) ||
+            !stores?.roster.hasContact(peer) || stores.blocking.isBlocked(peer)) {
+          throw new Error('Direct thread messages require an unblocked roster contact')
+        }
+      },
+    }
+  }
+
+  private assertDirectThreadProtection(peer: string, protection: SendMessageOptions['threadProtection'], security?: MessageSecurityContext): void {
+    if (protection === 'encrypted' && !security) {
+      throw new E2EEEncryptionRequiredError({ kind: 'direct', peer })
+    }
+    if (protection === 'cleartext' && security) throw new Error('The direct thread protection mode changed')
+  }
+
+  private async writeDirectThread(stanza: Element, guard: () => void): Promise<void> {
+    guard()
+    let began = false
+    try {
+      await this.deps.sendStanza(stanza, () => { guard(); began = true })
+    } catch (error) {
+      if (began) throw new DirectThreadWriteUncertainError(error)
+      throw error
+    }
+  }
 
   /**
    * Forward a message to a one-to-one chat or a room.
@@ -1247,14 +1381,18 @@ export class Chat extends BaseModule {
     attachment?: FileAttachment,
     storedReferences?: MessageReference[],
     storedForwarded?: ForwardedCopy,
-    /** The row first went out encrypted: a retry never sends its file unencrypted. */
+    /** Whether the original was encrypted; required for thread retries, and protects files on ordinary retries. */
     wasEncrypted?: boolean,
+    threadId?: string,
   ): Promise<void> {
+    if (threadId && typeof wasEncrypted !== 'boolean') {
+      throw new Error('Direct thread retries require an explicit protection mode')
+    }
     // Before the first await: the caller has just cleared the error, so this record now stands for it.
     const finishRetry = this.deps.beginMessageRetry?.(getBareJid(to), messageId)
     let sent = false
     try {
-      await this.sendRetry(to, body, messageId, attachment, storedReferences, storedForwarded, wasEncrypted)
+      await this.sendRetry(to, body, messageId, attachment, storedReferences, storedForwarded, wasEncrypted, threadId)
       sent = true
     } finally {
       finishRetry?.(sent)
@@ -1269,7 +1407,10 @@ export class Chat extends BaseModule {
     storedReferences?: MessageReference[],
     storedForwarded?: ForwardedCopy,
     wasEncrypted?: boolean,
+    threadId?: string,
   ): Promise<void> {
+    const directGuard = threadId ? this.directThreadSendGuard(to) : undefined
+    directGuard?.assertWritable()
     const recipient = getBareJid(to)
 
     let fullBody = body
@@ -1336,6 +1477,7 @@ export class Chat extends BaseModule {
       ))
     }
 
+    if (threadId) children.push(xml('thread', {}, threadId))
     children.push(createOriginIdElement(messageId))
 
     // Same E2EE rewrite as the original sendMessage path. Without this a
@@ -1357,7 +1499,12 @@ export class Chat extends BaseModule {
     }
 
     const message = xml('message', { to: recipient, type: 'chat', id: messageId }, ...children)
-    await this.deps.sendStanza(message)
+    if (directGuard) {
+      this.assertDirectThreadProtection(recipient, wasEncrypted ? 'encrypted' : 'cleartext', resendSecurityContext)
+      await this.writeDirectThread(message, directGuard.assertWritable)
+    } else {
+      await this.deps.sendStanza(message)
+    }
   }
 
   /**
@@ -2126,12 +2273,23 @@ export class Chat extends BaseModule {
    * element is echoed back inside the error stanza, letting us detect the
    * specific failure and surface it to the UI.
    */
-  private handleErrorMessage(stanza: Element, from: string): void {
+  private handleErrorMessage(stanza: Element, from: string, isCarbonCopy: boolean): void {
     const bareFrom = from ? getBareJid(from) : undefined
     if (!bareFrom) return
 
     const error = parseXMPPError(stanza)
     if (!error) return
+
+    // Errors from the bare room are authoritative; an occupant cannot reject a send.
+    if (!isCarbonCopy && from === bareFrom) {
+      for (const id of [stanza.attrs.id, parseOriginId(stanza)]) {
+        const pending = id && this.pendingRoomThreads.get(id)
+        if (pending && pending.roomJid === bareFrom) {
+          pending.finish('rejected')
+          return
+        }
+      }
+    }
 
     // Check if this is a bounced MUC invitation
     const mucUser = stanza.getChild('x', NS_MUC_USER)
@@ -2699,6 +2857,7 @@ export class Chat extends BaseModule {
       isOutgoing,
       ...(parsed.isDelayed && { isDelayed: true }),
       ...(parsed.noStyling && { noStyling: true }),
+      ...directThreadMetadata(stanza),
       ...(parsed.replyTo && { replyTo: parsed.replyTo }),
       ...(parsed.attachment && { attachment: parsed.attachment }),
       ...(isCorrection && this.correctionReceipts.withOrder(stanza, correctionMarks(parsed))),
@@ -2737,7 +2896,7 @@ export class Chat extends BaseModule {
     return message
   }
 
-  private processRoomMessage(stanza: Element, from: string, bareFrom: string, body: string, _isCarbonCopy: boolean, isSentCarbon: boolean): RoomMessage | null {
+  private processRoomMessage(stanza: Element, from: string, bareFrom: string, body: string, isCarbonCopy: boolean, isSentCarbon: boolean): RoomMessage | null {
     const roomJid = bareFrom
     const nick = getResource(from) || ''
     const room = this.getRoomWithOccupants(roomJid)
@@ -2798,6 +2957,7 @@ export class Chat extends BaseModule {
       isOutgoing,
       ...(parsed.isDelayed && { isDelayed: true }),
       ...(parsed.noStyling && { noStyling: true }),
+      ...(parsed.threadId && { threadId: parsed.threadId }),
       ...(parsed.replyTo && { replyTo: parsed.replyTo }),
       ...(parsed.attachment && { attachment: parsed.attachment }),
       ...(isCorrection && this.correctionReceipts.withOrder(stanza, correctionMarks(parsed))),
@@ -2853,6 +3013,22 @@ export class Chat extends BaseModule {
         message.isMentionAll = isMentionAll
       }
       if (mentions.length > 0) message.mentions = mentions.filter((ref): ref is MentionReference => ref.type === 'mention')
+    }
+
+    if (!isCarbonCopy && stanza.attrs.type === 'groupchat' && !message.isDelayed && !isCorrection && message.threadId && room.joined) {
+      const self = room.selfOccupant
+      for (const id of [stanza.attrs.id, message.originId, message.stanzaId]) {
+        const pending = id && this.pendingRoomThreads.get(id)
+        // The raw route is a groupchat reflection, not a sent carbon or another
+        // occupant's lookup hit. A contradictory occupant-id is never our echo.
+        if (pending && pending.roomJid === roomJid && pending.threadId === message.threadId &&
+            nick && self?.nick === nick && pending.nick === nick &&
+            (!pending.occupantId || !occupantId || pending.occupantId === occupantId) &&
+            (!self.occupantId || !occupantId || self.occupantId === occupantId)) {
+          pending.finish('accepted')
+          break
+        }
+      }
     }
 
     // A resumed stream's replay that carries a delay stamped only by the

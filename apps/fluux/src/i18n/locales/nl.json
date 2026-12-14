@@ -637,6 +637,20 @@
         "voiceRequestBody": "{{nick}} vraagt het woord in {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "start": "Start thread",
+            "write": "Write in thread",
+            "send": "Send",
+            "sending": "Sending…",
+            "failed": "Could not send. Your text is still here.",
+            "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
+            "unavailable": "Sending to this thread is unavailable.",
+            "title": "Discussie",
+            "open": "Discussie openen",
+            "loadedOnly": "Alleen berichten die in dit gesprek zijn geladen, worden getoond.",
+            "messages": "Berichten in de discussie",
+            "empty": "Er zijn geen berichten uit deze discussie geladen."
+        },
         "selection": {
             "count": "{{num}} geselecteerd",
             "copy": "Kopiëren",

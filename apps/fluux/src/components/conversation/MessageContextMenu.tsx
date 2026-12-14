@@ -43,7 +43,7 @@ export interface MessageContextMenuProps extends ActionProps {
  */
 export function MessageContextMenu({
   menu, target, imageUrl, onSaveImage,
-  onReaction, myReactions, onShowReactors, body, onReply, onEdit, onDelete,
+  onReaction, myReactions, onShowReactors, body, onReply, onStartThread, onEdit, onDelete,
   onCopyMessageLink, onForward, onToggleSaved, isSaved, onSaveAttachment, canReply, canEdit, canDelete,
 }: MessageContextMenuProps) {
   const { t } = useTranslation()
@@ -163,6 +163,7 @@ export function MessageContextMenu({
         run={run}
         onShowReactors={onShowReactors}
         onReply={onReply}
+        onStartThread={onStartThread}
         onEdit={onEdit}
         onDelete={onDelete}
         onCopyText={body ? () => run(() => copyToClipboard(body)) : undefined}

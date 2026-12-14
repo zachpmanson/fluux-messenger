@@ -31,7 +31,7 @@ function harness(...pages: Page[]) {
     const page = pages.shift()
     if (!page) throw new Error('Unexpected archive query')
     const ids = page.messages.map(message => `archive-${message.attrs.id}`)
-    page.messages.forEach((message, i) => collector!(xml('message', { from: OWN },
+    page.messages.forEach((message, i) => collector!(xml('message', { from: iq.attrs.to || OWN },
       xml('result', { xmlns: NS_MAM, queryid: query.attrs.queryid, id: ids[i] },
         xml('forwarded', { xmlns: NS_FORWARD }, xml('delay', { xmlns: NS_DELAY, stamp: STAMP }), parse(message.toString()))))))
     return xml('iq', { type: 'result' }, xml('fin', { xmlns: NS_MAM, complete: String(page.complete ?? true) },
@@ -46,6 +46,44 @@ function harness(...pages: Page[]) {
 }
 
 const messageIds = (result: { messages: { id: string }[] }) => result.messages.map(message => message.id)
+
+describe('Explicit threads in MAM', () => {
+  const thread = () => xml('thread', { parent: 'not-the-id' }, ' A&B ')
+  const reply = () => xml('reply', { xmlns: 'urn:xmpp:reply:0', id: 'not-the-thread' })
+
+  it('parses the forwarded DM thread independently of the reply', async () => {
+    const { mam } = harness({ messages: [
+      chat('dm-thread', PERSON, OWN, 'A threaded DM', thread(), reply()),
+      chat('reply-only', PERSON, OWN, 'A reply with no thread', xml('thread'), reply()),
+    ] })
+    const { messages } = await mam.queryArchive({ with: 'bob@chat.example.net' })
+    expect(messages).toContainEqual(expect.objectContaining({ id: 'dm-thread', threadId: ' A&B ', replyTo: { id: 'not-the-thread' } }))
+    expect(messages.find(message => message.id === 'reply-only')).toMatchObject({ replyTo: { id: 'not-the-thread' } })
+    expect(messages.find(message => message.id === 'reply-only')).not.toHaveProperty('threadId')
+  })
+
+  it('shows only groupchat from the queried room and keeps the exact thread token', async () => {
+    const groupchat = (id: string, room: string) => xml('message', {
+      xmlns: 'jabber:client', type: 'groupchat', id, from: `${room}/Bob`,
+    }, xml('body', {}, 'A threaded room message'), thread())
+    const { mam, sendIQ } = harness(
+      { messages: [received], complete: false },
+      { messages: [groupchat('other-room', EXTERNAL_ROOM), groupchat('shared', ROOM)] },
+    )
+    const { messages } = await mam.queryRoomArchive({ roomJid: 'studio@Groups.Example.Org' })
+    expect(messages).toEqual([expect.objectContaining({ id: 'shared', threadId: ' A&B ' })])
+    expect(sendIQ.mock.calls[1]?.[0].getChild('query', NS_MAM)?.getChild('set', NS_RSM)?.getChildText('before')).toBe('archive-private-in')
+  })
+
+  it('keeps a non-groupchat room archive entry as a position without returning a room row', async () => {
+    const shared = xml('message', { type: 'groupchat', id: 'shared', from: `${ROOM}/Bob` }, xml('body', {}, 'A room note'))
+    const { mam, sendIQ } = harness({ messages: [received] }, { messages: [shared] }, { messages: [received] })
+
+    expect(await mam.lookUpArchivedMessage(ROOM, true, 'archive-shared')).toMatchObject({ kind: 'found', row: { id: 'shared' } })
+    expect(sendIQ.mock.calls[1]?.[0].getChild('query', NS_MAM)?.getChild('set', NS_RSM)?.getChildText('after')).toBe('archive-private-in')
+    expect(await mam.lookUpArchivedMessage(ROOM, true, 'archive-private-in')).toEqual({ kind: 'found', timestamp: new Date(STAMP) })
+  })
+})
 
 describe('Private room messages in the account archive', () => {
   it('walks past a private-only page and keeps valid bare-address chat history', async () => {

@@ -639,6 +639,20 @@
         "voiceRequestBody": "{{nick}} просить слова в {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "start": "Start thread",
+            "write": "Write in thread",
+            "send": "Send",
+            "sending": "Sending…",
+            "failed": "Could not send. Your text is still here.",
+            "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
+            "unavailable": "Sending to this thread is unavailable.",
+            "title": "Гілка",
+            "open": "Відкрити гілку",
+            "loadedOnly": "Показано лише повідомлення, завантажені в цій розмові.",
+            "messages": "Повідомлення в гілці",
+            "empty": "Повідомлення з цієї гілки не завантажено."
+        },
         "selection": {
             "count": "Вибрано: {{num}}",
             "copy": "Копіювати",
