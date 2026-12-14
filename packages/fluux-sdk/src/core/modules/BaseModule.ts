@@ -75,6 +75,15 @@ export interface ModuleDependencies {
    * Used by Connection module for native TCP/TLS connections.
    */
   proxyAdapter?: ProxyAdapter
+  /** Try to restore a previously unreadable chat snapshot before a transport starts. */
+  retryUnloadedChatAccount?: (jid: string) => void
+  /** Read the current per-account requirement before every new connection attempt; errors fail closed. */
+  getMinimumConnectionLevel?: (jid: string) => number
+  /**
+   * A per-account number the host changes to retire sign-ins already started: an attempt or logout
+   * that began under another number sends no credential, even once the same level is readable again.
+   */
+  getMinimumConnectionRevision?: (jid: string) => number
   /**
    * Register a MAM query collector.
    * The collector will be called for each incoming stanza while active.

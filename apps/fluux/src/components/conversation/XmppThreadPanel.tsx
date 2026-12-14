@@ -137,9 +137,7 @@ export function XmppThreadPanel({ selection, children, onClose, composer }: {
       onDragOver={event => { event.preventDefault(); event.stopPropagation() }}
       onDragLeave={event => event.stopPropagation()}
       onDrop={event => { event.preventDefault(); event.stopPropagation() }}
-      className={isRoom
-        ? 'flex w-full min-h-0 min-w-0 flex-col bg-fluux-chat md:border-s md:border-fluux-bg'
-        : 'flex w-full min-h-0 min-w-0 flex-col bg-fluux-chat xl:border-s xl:border-fluux-border'}
+      className={`flex w-full min-h-0 min-w-0 flex-col bg-fluux-chat border-fluux-muted/40 ${isRoom ? 'md:border-s' : 'xl:border-s'}`}
     >
       <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-fluux-bg ps-4 pe-2">
         <h2 className="type-view-title min-w-0 truncate text-fluux-text">{title}</h2>

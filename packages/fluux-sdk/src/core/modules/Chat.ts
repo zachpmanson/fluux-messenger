@@ -11,6 +11,9 @@ import { generateUUID, generateStableMessageId } from '../../utils/uuid'
 import { toCodePointOffset } from '../../utils/xep0426'
 import { roomMessageLinkReferences } from '../../utils/roomMessageLink'
 import { forwardedCopyQuoteRange } from '../../utils/forwardedCopyQuote'
+import { composeForward, composeForwardWithCopy, forwardQuote, forwardRequiresEncryption, isReadableSource } from '../../utils/forwardMessage'
+import { quoteAuthor } from '../../utils/quoteAuthor'
+import { isEncryptedSource } from '../../utils/encryptedSource'
 import {
   NS_CHATSTATES,
   NS_CARBONS,
@@ -66,6 +69,8 @@ import type {
   ForwardedCopy,
   FileAttachment,
   SendMessageOptions,
+  ForwardMessageOptions,
+  QuotedMessage,
   ChatStateNotification,
   HistoryQueryOptions,
   HistoryResult,
@@ -80,7 +85,7 @@ import type {
   PollClosedData,
 } from '../types'
 import { getCorrectionStanzaIds, withCorrectionStanzaId, type StoredMessage, type StoredRoomMessage } from '../types/message-internal'
-import { directThreadMetadata, parseMessageContent, parseForwardedCopy, forwardedCopyElement, parseMessageReferences, parseOgpFastening, applyRetraction, applyCorrection, createOriginIdElement, parseOriginId, parseStanzaId, hasRenderableContent, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, correctionMarks } from './messagingUtils'
+import { directThreadMetadata, isDelayStampedByOwnServer, parseMessageContent, parseForwardedCopy, forwardedCopyElement, parseMessageReferences, parseOgpFastening, applyRetraction, applyCorrection, createOriginIdElement, parseOriginId, parseStanzaId, hasRenderableContent, parseReactionsSignal, parseRetractionSignal, parseCorrectionSignal, correctionMarks } from './messagingUtils'
 import { checkForMention } from '../mentionDetection'
 import { parsePollElement, parsePollClosedElement } from '../poll'
 import { logWarn } from '../logger'
@@ -90,6 +95,7 @@ import { archiveReference, senderReference } from '../../utils/messageIdentity'
 import { getRoomModerationId } from '../../utils/roomStanzaId'
 import type { MAM } from './MAM'
 import type { CorrectionReceipts } from './CorrectionReceipts'
+import { hasInboundRecovery, holdInboundRecovery, shareInboundRecovery } from './inboundRecovery'
 import type { StanzaClaim } from '../stanzaRouting'
 
 /**
@@ -111,15 +117,13 @@ import type { StanzaClaim } from '../stanzaRouting'
  * await client.messages.sendMessage('room@conference.example.com', 'Hello room!')
  * ```
  *
- * @example Sending a reply
+ * @example Replying to a direct message
  * ```typescript
- * await client.messages.sendMessage('user@example.com', 'I agree!', {
- *   replyTo: {
- *     id: 'original-message-id',
- *     to: 'user@example.com',
- *     fallback: { author: 'User', body: 'What do you think?' }
- *   }
- * })
+ * async function replyToMessage(original: Message) {
+ *   await client.messages.sendMessage(original.conversationId, 'I agree!', {
+ *     replyTo: { message: original }
+ *   })
+ * }
  * ```
  *
  * @example Typing indicators
@@ -283,6 +287,10 @@ export class Chat extends BaseModule {
   // Live encrypted messages still being decrypted: they reach the store only
   // when their decrypt ends.
   private liveDecrypts = new Set<Promise<void>>()
+  // Stanzas that arrived while a resumed stream replayed its queue. Read at
+  // receipt, since a decrypt can end after the replay window closes; a decrypt
+  // re-enters with the same stanza object.
+  private replayedStanzas = new WeakSet<Element>()
 
   constructor(deps: ModuleDependencies, mamModule: MAM) {
     super(deps)
@@ -304,6 +312,7 @@ export class Chat extends BaseModule {
   }
 
   private handleMessage(stanza: Element): boolean {
+    if (this.deps.stores?.connection?.isReceivingReplay?.()) this.replayedStanzas.add(stanza)
     const { handled } = this.handleMessageInternal(stanza)
     return handled
   }
@@ -338,6 +347,8 @@ export class Chat extends BaseModule {
         const forwardedDelay = forwarded?.getChild('delay', NS_DELAY)
           ?? stanza.getChild('delay', NS_DELAY)
           ?? delayEl
+        if (this.replayedStanzas.has(stanza)) this.replayedStanzas.add(forwardedMessage)
+        shareInboundRecovery(stanza, forwardedMessage)
         return this.handleMessageInternal(forwardedMessage, {
           isCarbonCopy: true,
           isSentCarbon: !!carbonSent,
@@ -435,7 +446,7 @@ export class Chat extends BaseModule {
         // Consume even if it matches no stored message — the body is just the
         // XEP-0428 fallback notice, never shown as a new whisper.
         this.handleIncomingRetraction(
-          whisperRetraction.targetId, from!, bareFrom, bareTo, 'groupchat', isSentCarbon,
+          stanza, whisperRetraction.targetId, from!, bareFrom, bareTo, 'groupchat', isSentCarbon,
           stanza.getChild('occupant-id', NS_OCCUPANT_ID)?.attrs.id,
         )
         return { handled: true }
@@ -443,6 +454,7 @@ export class Chat extends BaseModule {
 
       const receiveWhisper = (whisper: RoomMessage | null) => {
         if (!whisper) return null
+        shareInboundRecovery(stanza, whisper)
         this.deps.emitSDK('room:whisper', {
           roomJid: whisper.roomJid,
           message: whisper,
@@ -458,7 +470,8 @@ export class Chat extends BaseModule {
         const correctWhisper = () => this.handleIncomingCorrection(
           stanza, whisperCorrection.targetId!, from!, bareFrom, bareTo, body, 'groupchat', isSentCarbon, delayEl,
         )
-        const pending = this.deps.stores?.room.waitForMessageArrivals?.(bareFrom)
+        const recover = holdInboundRecovery(stanza)
+        const pending = this.deps.stores?.room.waitForMessageArrivals?.(bareFrom, recover)
         if (pending) {
           const fallback = this.parseRoomWhisper(stanza, from!, bareFrom, body, isSentCarbon)
           const scope = captureStorageScope()
@@ -467,10 +480,13 @@ export class Chat extends BaseModule {
           void pending.then(current => {
             if (!current || !scope.isCurrent() || jid !== this.deps.getCurrentJid() || manager !== this.deps.getE2EEManager?.()) return
             if (!correctWhisper()) receiveWhisper(fallback)
+            recover?.()
           })
           return { handled: true }
         }
-        if (correctWhisper()) return { handled: true }
+        const handled = correctWhisper()
+        recover?.()
+        if (handled) return { handled: true }
       }
 
       // Genuine new whisper (body or media), or a correction that matched no stored
@@ -516,11 +532,9 @@ export class Chat extends BaseModule {
     const moderation = parseModerationSignal(stanza)
     if (moderation) {
       if (type === 'groupchat' && !getResource(from)) {
-        this.deps.emitSDK('room:message-updated', {
-          roomJid: from,
-          messageId: moderation.targetId,
-          updates: { isRetracted: true, retractedAt: new Date(), ...moderation.moderation },
-        })
+        const updates = { isRetracted: true, retractedAt: new Date(), ...moderation.moderation }
+        shareInboundRecovery(stanza, updates)
+        this.deps.emitSDK('room:message-updated', { roomJid: from, messageId: moderation.targetId, updates })
       }
       return { handled: true }
     }
@@ -557,6 +571,7 @@ export class Chat extends BaseModule {
     const retraction = parseRetractionSignal(stanza)
     if (retraction?.targetId) {
       this.handleIncomingRetraction(
+        stanza,
         retraction.targetId,
         from,
         bareFrom,
@@ -696,6 +711,7 @@ export class Chat extends BaseModule {
       ? this.deps.stores?.connection?.beginUpdate?.(room ? [`room:${peer}`, 'rooms'] : [`chat:${peer}`, 'messages'])
       : undefined
     const finish = this.correctionReceipts.begin(stanza)
+    const recover = holdInboundRecovery(stanza)
     try {
       await decryptStanzaInPlace(stanza, manager, peer, 'live', {
         isSelfOutgoing, entityKind: this.badgeEntityKind(stanza),
@@ -703,6 +719,7 @@ export class Chat extends BaseModule {
       if (!scope.isCurrent() || jid !== this.deps.getCurrentJid() || manager !== this.deps.getE2EEManager?.()) return
       this.handleMessageInternal(stanza, context)
       if (room && delayed) await this.deps.stores?.room.waitForMessageArrivals?.(peer)
+      recover?.()
     } finally {
       endUpdate?.()
       finish()
@@ -1047,6 +1064,8 @@ export class Chat extends BaseModule {
    * @param body - Message text content
    * @param options - Reply, mentions and attachment. See {@link SendMessageOptions}.
    * @returns The message ID. For a threaded room send, resolves only after its own room echo.
+   * @throws When the replied-to room message is a whisper, which only the private room route may
+   * answer, or does not say whether it is one
    *
    * @example Simple message
    * ```typescript
@@ -1067,6 +1086,13 @@ export class Chat extends BaseModule {
    */
   async sendMessage(to: string, body: string, options?: SendMessageOptions): Promise<string> {
     const { replyTo, attachment, threadId, threadProtection } = options ?? {}
+    const quoted = replyTo?.message
+    if (quoted?.type === 'groupchat' && quoted.isPrivate !== false) {
+      // A public quote and reply reference would show the room what was said to one occupant, so
+      // a room row that does not say it is public is not taken for one.
+      throw new Error('Only a room message marked as public can be quoted in a public message')
+    }
+    const reply = replyTo?.message ? { id: replyTo.message.id, to: replyTo.message.from, stanzaId: replyTo.message.stanzaId } : replyTo
     const references = [...(options?.references ?? [])]
     if (options?.forwarded && this.conversationKind(to) !== 'chat') {
       // A room's support says nothing about every present and future reader: rooms get the quoted copy.
@@ -1105,9 +1131,9 @@ export class Chat extends BaseModule {
     const recipient = type === 'chat' ? getBareJid(to) : to
     let fullBody = body
     let fallbackEnd = 0
-    if (replyTo?.fallback) {
-      const quotedLines = replyTo.fallback.body.split('\n').map(line => `> ${line}`).join('\n')
-      const fallbackText = `> ${replyTo.fallback.author} wrote:\n${quotedLines}\n`
+    if (quoted) {
+      const quotedLines = quoted.body.split('\n').map(line => `> ${line}`).join('\n')
+      const fallbackText = `> ${quoteAuthor(quoted, this.deps.stores?.connection.getOwnNickname())} wrote:\n${quotedLines}\n`
       fallbackEnd = fallbackText.length
       fullBody = fallbackText + body
     }
@@ -1137,15 +1163,15 @@ export class Chat extends BaseModule {
 
     if (threadId !== undefined) children.push(xml('thread', {}, threadId))
 
-    if (replyTo) {
+    if (reply) {
       // For MUC, prefer stanzaId (server-assigned, stable) for the reply reference
-      const replyReferenceId = type === 'groupchat' && replyTo.stanzaId
-        ? replyTo.stanzaId : this.getMessageReferenceId(to, replyTo.id, type)
+      const replyReferenceId = type === 'groupchat' && reply.stanzaId
+        ? reply.stanzaId : this.getMessageReferenceId(to, reply.id, type)
       const replyAttrs: Record<string, string> = { xmlns: NS_REPLY, id: replyReferenceId }
-      if (replyTo.to) replyAttrs.to = replyTo.to
+      if (reply.to) replyAttrs.to = reply.to
       children.push(xml('reply', replyAttrs))
 
-      if (replyTo.fallback) {
+      if (quoted) {
         children.push(
           xml('fallback', { xmlns: NS_FALLBACK, for: NS_REPLY },
             xml('body', { start: '0', end: String(toCodePointOffset(fullBody, fallbackEnd)) })
@@ -1210,9 +1236,9 @@ export class Chat extends BaseModule {
         : undefined
 
     // Never let a quote decrypted from an encrypted message ride in a
-    // cleartext body. Only relevant for 1:1 chat (MUC has no E2EE) and only
-    // when the send actually went out unencrypted (no security context).
-    if (type === 'chat' && !outgoingSecurityContext && replyTo?.fallback?.fromEncrypted) {
+    // cleartext body, whether it goes to a chat or a room. The source's own
+    // protection decides, not its kind: a room row can be encrypted too.
+    if (!outgoingSecurityContext && quoted && isEncryptedSource(quoted)) {
       this.stripEncryptedReplyQuoteFromCleartext(children, {
         fullBody,
         fallbackEnd,
@@ -1222,7 +1248,7 @@ export class Chat extends BaseModule {
       })
     }
 
-    // Guard: a forward whose source came from an encrypted chat carries that plaintext in its
+    // Guard: a forward whose source arrived encrypted carries that plaintext in its
     // body and copy; it never leaves unencrypted, whatever made the encryption step skip.
     if (options?.forwarded?.fromEncrypted && !outgoingSecurityContext) {
       throw new E2EEEncryptionRequiredError({ kind: 'direct', peer: recipient })
@@ -1266,7 +1292,7 @@ export class Chat extends BaseModule {
         ...(directThread && { threadId, ...(outgoingSecurityContext && { threadIsProtected: true as const }) }),
         ...(references.length && { references }),
         ...(forwarded && { forwarded }),
-        ...(replyTo && { replyTo: { id: replyTo.id, to: replyTo.to } }),
+        ...(reply && { replyTo: { id: reply.id, to: reply.to } }),
         ...(attachment && { attachment }),
         ...(outgoingSecurityContext && { securityContext: outgoingSecurityContext }),
       }
@@ -1309,6 +1335,47 @@ export class Chat extends BaseModule {
       if (began) throw new DirectThreadWriteUncertainError(error)
       throw error
     }
+  }
+
+  /**
+   * Forward a message to a one-to-one chat or a room.
+   *
+   * The sent body is the comment, a quote of the source under the name its author published, and
+   * the room link when given; the quote and link are marked as XEP-0428 fallback. A one-to-one
+   * chat also gets a structured copy (XEP-0297) the quote stands in for; a room gets the quote
+   * alone. A source that cannot be read, or has nothing to quote, goes out as the link only, and
+   * an unreadable source's file is not sent.
+   *
+   * @param to - Recipient JID (user for chat, room for groupchat)
+   * @param source - The message being forwarded
+   * @param options - Comment, room link and file. See {@link ForwardMessageOptions}.
+   * @returns The message ID
+   * @throws For a whisper, a room message that does not say it is public or a failed message, when there is neither a quote nor a link, and when
+   * the quote or file of content that arrived encrypted would go to a room or leave unencrypted
+   *
+   * @example Forwarding a direct message
+   * ```typescript
+   * async function forwardToContact(original: Message, recipient: string) {
+   *   await client.messages.forwardMessage(recipient, original, { comment: 'See this' })
+   * }
+   * ```
+   */
+  async forwardMessage(to: string, source: QuotedMessage, { comment = '', link, attachment }: ForwardMessageOptions = {}): Promise<string> {
+    if (source.deliveryError || (source.type === 'groupchat' && source.isPrivate !== false)) {
+      throw new Error('A whisper, a room message not marked as public or a failed message cannot be forwarded')
+    }
+    const file = isReadableSource(source) ? attachment : undefined
+    const quote = forwardQuote(source, file, this.deps.stores?.connection.getOwnNickname())
+    if (!quote && !link) throw new Error('There is nothing to forward')
+    // A chat gets one stanza for every reader, quote and copy together; no device is asked.
+    const copied = this.conversationKind(to) === 'chat' ? composeForwardWithCopy(comment, link, quote) : null
+    // Only a marked copy makes sendMessage refuse an unencrypted send; a room takes none.
+    // A link alone repeats nothing of the source, so it may go anywhere.
+    if (forwardRequiresEncryption(source) && !copied && (quote || file)) {
+      throw new Error('An encrypted message can only be forwarded into an encrypted chat')
+    }
+    const { body, references, forwarded } = copied ?? { ...composeForward(comment, link, quote), forwarded: undefined }
+    return this.sendMessage(to, body, { references, ...(forwarded && { forwarded }), ...(file && { attachment: file }) })
   }
 
   /**
@@ -1440,7 +1507,7 @@ export class Chat extends BaseModule {
       children,
       Chat.E2EE_PROTECTED_CHILD_KEYS,
     )
-    // A forward read from an encrypted chat is never retried unencrypted, even if encryption was turned off since.
+    // A forward of an encrypted source is never retried unencrypted, even if encryption was turned off since.
     if (storedForwarded?.fromEncrypted && !resendSecurityContext) {
       throw new E2EEEncryptionRequiredError({ kind: 'direct', peer: recipient })
     }
@@ -2200,7 +2267,7 @@ export class Chat extends BaseModule {
    * archive by exact id, or by time when the entry has no archive id).
    * A failed query is `unknown`, never `absent`.
    */
-  async locateChatMessage(conversationId: string, ref: { id?: string; stanzaId?: string; originId?: string; sentAt?: number; from?: string }) {
+  async locateChatMessage(conversationId: string, ref: { id?: string; stanzaId?: string; stanzaIdBy?: string; originId?: string; sentAt?: number; from?: string }) {
     return this.mamModule.locateChatMessage(conversationId, ref)
   }
 
@@ -2604,20 +2671,26 @@ export class Chat extends BaseModule {
       const original = candidate && this.isSameMucAuthor(candidate, from, senderOccupantId) ? candidate : undefined
       if (!original && !onMissing) return false
       const updates = this.correctionUpdates(stanza, body, original, delayEl, correctionStanzaId, correctionExpectedBy, true)
-      if (updates) this.deps.emitSDK('room:message-updated', {
-        roomJid: conversationId, messageId: originalId, updates,
-        correctionActor: { actorJid: from, actorOccupantId: senderOccupantId }, ...(!original && { onCorrectionMissing }),
-        onCorrectionResolved: this.mamModule.correctionCompletion(conversationId, true, updates.correctionRevision),
-      })
+      if (updates) {
+        shareInboundRecovery(stanza, updates)
+        this.deps.emitSDK('room:message-updated', {
+          roomJid: conversationId, messageId: originalId, updates,
+          correctionActor: { actorJid: from, actorOccupantId: senderOccupantId }, ...(!original && { onCorrectionMissing }),
+          onCorrectionResolved: this.mamModule.correctionCompletion(conversationId, true, updates.correctionRevision),
+        })
+      }
     } else {
       const candidate = this.deps.stores.chat.getMessage(conversationId, originalId)
       const original = candidate?.from === bareFrom ? candidate : undefined
       if (!original && !onMissing) return false
       const updates = this.correctionUpdates(stanza, body, original, delayEl, correctionStanzaId, correctionExpectedBy)
-      if (updates) this.deps.emitSDK('chat:message-updated', {
-        conversationId, messageId: originalId, updates, correctionActor: { actorJid: bareFrom }, ...(!original && { onCorrectionMissing }),
-        onCorrectionResolved: this.mamModule.correctionCompletion(conversationId, false, updates.correctionRevision),
-      })
+      if (updates) {
+        shareInboundRecovery(stanza, updates)
+        this.deps.emitSDK('chat:message-updated', {
+          conversationId, messageId: originalId, updates, correctionActor: { actorJid: bareFrom }, ...(!original && { onCorrectionMissing }),
+          onCorrectionResolved: this.mamModule.correctionCompletion(conversationId, false, updates.correctionRevision),
+        })
+      }
     }
     return true
   }
@@ -2662,7 +2735,7 @@ export class Chat extends BaseModule {
    * IS loaded but was written by someone else is an unauthorized retraction and
    * is dropped outright.
    */
-  private handleIncomingRetraction(originalId: string, from: string, bareFrom: string, bareTo: string | undefined, type: string, isSentCarbon: boolean, senderOccupantId?: string): void {
+  private handleIncomingRetraction(stanza: Element, originalId: string, from: string, bareFrom: string, bareTo: string | undefined, type: string, isSentCarbon: boolean, senderOccupantId?: string): void {
     const myBareJid = getBareJid(this.deps.getCurrentJid() ?? '')
     const isOutgoing = isSentCarbon || bareFrom === myBareJid
     const conversationId = isOutgoing ? bareTo : bareFrom
@@ -2673,22 +2746,32 @@ export class Chat extends BaseModule {
       const original = this.deps.stores?.room.getMessage(conversationId, originalId)
       const retractionData = applyRetraction(!!original && this.isSameMucAuthor(original, from, senderOccupantId))
       if (retractionData) {
+        shareInboundRecovery(stanza, retractionData)
         this.deps.emitSDK('room:message-updated', { roomJid: conversationId, messageId: originalId, updates: retractionData })
       } else if (!original) {
-        this.deps.emitSDK('room:retraction-pending', {
+        const pending = {
           roomJid: conversationId,
           targetId: originalId,
           actorJid: from,
           ...(senderOccupantId ? { actorOccupantId: senderOccupantId } : {}),
-        })
+        }
+        shareInboundRecovery(stanza, pending)
+        this.deps.emitSDK('room:retraction-pending', pending)
       }
     } else {
       const original = this.deps.stores?.chat.getMessage(conversationId, originalId)
       const retractionData = applyRetraction(!!original && original.from === bareFrom)
-      if (retractionData) {
-        this.deps.emitSDK('chat:message-updated', { conversationId, messageId: originalId, updates: retractionData })
+      if (retractionData && original) {
+        shareInboundRecovery(stanza, retractionData)
+        // The row may leave memory while the binding waits behind earlier arrivals.
+        const target = hasInboundRecovery(stanza)
+          ? { id: original.id, stanzaId: original.stanzaId, originId: original.originId, from: original.from }
+          : undefined
+        this.deps.emitSDK('chat:message-updated', { conversationId, messageId: originalId, updates: retractionData, ...(target && { target }) })
       } else if (!original) {
-        this.deps.emitSDK('chat:retraction-pending', { conversationId, targetId: originalId, actorJid: bareFrom })
+        const pending = { conversationId, targetId: originalId, actorJid: bareFrom }
+        shareInboundRecovery(stanza, pending)
+        this.deps.emitSDK('chat:retraction-pending', pending)
       }
     }
   }
@@ -2839,8 +2922,15 @@ export class Chat extends BaseModule {
       this.deps.emitSDK('chat:conversation', { conversation })
     }
 
+    // A resumed stream's resend can repeat a copy the client already stored,
+    // so the chat store checks such a resend against the local archive.
+    const resentAfterResume = !!message.isDelayed && !isOutgoing
+      && this.replayedStanzas.has(stanza)
+      && isDelayStampedByOwnServer(stanza, this.deps.getCurrentJid(), delayEl)
+
     // SDK event only - binding calls store.addMessage
-    this.deps.emitSDK('chat:message', { message, isLiveArrival: true })
+    shareInboundRecovery(stanza, message)
+    this.deps.emitSDK('chat:message', { message, isLiveArrival: true, ...(resentAfterResume && { resentAfterResume: true }) })
     return message
   }
 
@@ -2981,6 +3071,16 @@ export class Chat extends BaseModule {
       }
     }
 
+    // A resumed stream's replay that carries a delay stamped only by the
+    // account's own server is the resend of a live message this client never
+    // acknowledged. The user has not seen it, so it counts unread like the live
+    // message it was. It still is not an arrival: it is not notified, and keeps
+    // its delay for deduplication.
+    const missedLive = !!message.isDelayed && !message.isOutgoing
+      && this.replayedStanzas.has(stanza)
+      && isDelayStampedByOwnServer(stanza, this.deps.getCurrentJid())
+
+    shareInboundRecovery(stanza, message)
     // SDK event only - binding calls store.addMessage
     this.deps.emitSDK('room:message', {
       roomJid,
@@ -2993,6 +3093,7 @@ export class Chat extends BaseModule {
       isLiveArrival: !message.isDelayed,
       incrementUnread: !message.isOutgoing,
       incrementMentions: message.isMention,
+      ...(missedLive && { treatDelayedAsNew: true }),
     })
     this.trackRoomRetrievalIntegration(message)
     return message

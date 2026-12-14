@@ -17,7 +17,6 @@ import { UnlockEncryptionDialog } from './components/UnlockEncryptionDialog'
 import { BackupRecoveryDialog } from './components/BackupRecoveryDialog'
 import { KeyPickerDialog } from './components/KeyPickerDialog'
 import { IdentityChoiceDialog } from './components/IdentityChoiceDialog'
-import { KeychainRetryOffer } from './components/KeychainRetryPanel'
 import { RestorePassphraseDialog } from './components/RestorePassphraseDialog'
 import { useWebUnlockDialogStore } from './stores/webUnlockDialogStore'
 import { detectRenderLoop } from '@/utils/renderLoopDetector'
@@ -33,7 +32,6 @@ import { useTauriCloseHandler } from './hooks/useTauriCloseHandler'
 import { useTauriFocusRestore } from './hooks/useTauriFocusRestore'
 import { useAutoUpdate } from './hooks'
 import { SETTINGS_ROUTE_PATH } from './hooks/useRouteSync'
-import { useIgnoreSync } from './hooks/useIgnoreSync'
 import { useExternalLinkHandler } from './hooks/useExternalLinkHandler'
 import { usePlatformState } from './hooks/usePlatformState'
 import { useFinishSendsInBackground } from './hooks/useFinishSendsInBackground'
@@ -104,7 +102,6 @@ function App() {
   })
   useTauriCloseHandler()
   useTauriFocusRestore()
-  useIgnoreSync()
   useExternalLinkHandler()
   useNativeContextMenuSuppression()
   useWindowBehaviorSync()
@@ -443,14 +440,6 @@ function App() {
     addToast('success', t('settings.encryption.restoreSuccess'))
   }, [client, pendingIdentityChoice, t, addToast])
 
-  // FLM-304: the macOS keychain retry inside the choice unlocked the existing key.
-  // Only the choice that asked closes; a newer one opened meanwhile stays.
-  const handleIdentityKeychainUnlocked = useCallback((choice: NonNullable<typeof pendingIdentityChoice>) => {
-    if (client.e2ee !== choice.manager) return
-    setPendingIdentityChoice(current => current === choice ? null : current)
-    addToast('success', t('settings.encryption.keychainRetry.success'))
-  }, [client, t, addToast])
-
   // Check if we have a stored session (for reconnect scenarios)
   const hasSession = getSession() !== null
 
@@ -465,7 +454,7 @@ function App() {
     return (
       <>
         <TitleBar />
-        <div className="flex h-screen items-center justify-center bg-fluux-bg">
+        <div className="edge-top flex h-screen items-center justify-center bg-fluux-bg">
           <div className="text-center">
             <div className="animate-spin rounded-full size-8 border-b-2 border-fluux-brand mx-auto mb-4" />
             <p className="text-fluux-muted">{t('status.reconnecting')}</p>
@@ -587,14 +576,6 @@ function App() {
           onImportFromFile={handleIdentityImportFromFile}
           onReplaceIdentity={handleIdentityReplaceIdentity}
           onCancel={() => setPendingIdentityChoice(null)}
-          advanced={pendingIdentityChoice.reason === 'local-key-unrecoverable' ? ({ onBusyChange }) => (
-            <KeychainRetryOffer
-              plugin={pendingIdentityChoice.manager.getPlugin('openpgp')}
-              hintAction={t('settings.encryption.identityChoice.importFromFileTitle')}
-              onBusyChange={onBusyChange}
-              onUnlocked={() => handleIdentityKeychainUnlocked(pendingIdentityChoice)}
-            />
-          ) : undefined}
         />
       )}
       {pendingImportFile && client.e2ee === pendingImportFile.manager && (

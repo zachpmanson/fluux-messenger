@@ -24,7 +24,7 @@ export type ConnectionStatus = 'disconnected' | 'connecting' | 'online' | 'recon
  * The transport method used for the XMPP connection.
  *
  * @remarks
- * - `proxy`: Native TCP/TLS connection via the always-on proxy (Tauri desktop)
+ * - `proxy`: Native TCP/TLS connection via a local WebSocket bridge (Tauri desktop)
  * - `websocket`: WebSocket connection (web browser or explicit ws:// URL)
  * - `null`: Not yet connected or unknown
  *
@@ -121,6 +121,8 @@ export interface ConnectOptions {
   server: string
   /** XMPP resource identifier (e.g., 'desktop', 'web', 'mobile') */
   resource?: string
+  /** One native certificate review, scoped to this sign-in only. */
+  certificateApproval?: string
   /**
    * XEP-0198 Stream Management state for session resumption.
    * Used internally to restore sessions after page reload.

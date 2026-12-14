@@ -19,7 +19,7 @@ function compileNotificationTests(scratch, main, ios = false, realEngine = false
     fileURLToPath(new URL('../apps/fluux/src-tauri/plugins/push/ios/Sources/ShareSuggestions.swift', import.meta.url)),
     ...['UnreadList.swift', 'WidgetPublication.swift'].map(name =>
       fileURLToPath(new URL(`../apps/fluux/src-tauri/plugins/widgets/ios/Sources/${name}`, import.meta.url))),
-    ...['PreviewKeychain.swift', 'PreviewDelivery.swift', 'PreviewLedger.swift', 'PreviewResult.swift', 'PreviewTrace.swift'].map(name =>
+    ...['PreviewKeychain.swift', 'PreviewDelivery.swift', 'PreviewLedger.swift', 'PreviewResult.swift', 'PreviewTrace.swift', 'WidgetDiagnostic.swift'].map(name =>
       fileURLToPath(new URL(`../apps/fluux/src-tauri/plugins/push/ios/Sources/NotificationPreviews/${name}`, import.meta.url))),
     fileURLToPath(new URL(realEngine ? '../apps/fluux/src-tauri/mobile/ios/NotificationPreviewEngine.swift' : './native-tests/NotificationPreviewEngineStub.swift', import.meta.url)),
     fileURLToPath(new URL(`./native-tests/${main}`, import.meta.url)),
@@ -105,7 +105,7 @@ test('iOS notification conversation grouping', { skip: process.platform !== 'dar
   const scratch = mkdtempSync(join(tmpdir(), 'fluux-notification-test-'))
   try {
     const binary = compileNotificationTests(scratch, 'NotificationServiceTests.swift')
-    for (const scenario of ['room-first', 'room-participants', 'signed-out', 'account-guard', 'stalled-mirror-cleanup', 'widget-reload', 'uncovered-body', 'skip-journal', 'server-plaintext', 'direct', 'room', 'existing', 'missing', 'mirror', 'intents', 'suggestion-launch', 'conversations', 'muc-nick']) {
+    for (const scenario of ['room-first', 'room-participants', 'signed-out', 'account-guard', 'stalled-mirror-cleanup', 'widget-reload', 'uncovered-body', 'skip-journal', 'transport-export', 'account-switch', 'server-plaintext', 'direct', 'room', 'existing', 'missing', 'mirror', 'intents', 'suggestion-launch', 'conversations', 'muc-nick']) {
       await t.test(scenario, () => {
         const output = execFileSync(binary, [scenario], { timeout: 60000 }).toString()
         assert.match(output, /passed/)
@@ -162,6 +162,7 @@ test('notification extension serializes FAST sign-ins without a keychain', { ski
     const binary = compileNotificationTests(scratch, 'NotificationPreviewEngineTests.swift', false, true)
     const output = execFileSync(binary, { encoding: 'utf8', timeout: 30000 })
     assert.match(output, /passed/)
+    assert.match(output, /retired snapshot: engine gate stopped authentication/)
     console.log(output.trim())
     compileNotificationTests(scratch, 'NotificationPreviewEngineTests.swift', true, true)
   } finally { rmSync(scratch, { recursive: true, force: true }) }

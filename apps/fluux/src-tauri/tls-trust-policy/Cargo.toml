@@ -1,0 +1,15 @@
+[package]
+name = "tls-trust-policy"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[features]
+certificate-pin = ["dep:rustls", "dep:rustls-webpki", "dep:sha2"]
+rustls-offer = ["dep:rustls", "rustls/ring", "rustls/tls12"]
+mobile-hybrid = ["rustls-offer", "rustls/aws_lc_rs"]
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["std"], optional = true }
+rustls-webpki = { version = "0.103", default-features = false, features = ["alloc"], optional = true }
+sha2 = { version = "0.11", optional = true }

@@ -1,8 +1,6 @@
 import { iosHaptic } from '@/platform/ios/haptics'
-import { editableForward } from '../utils/forwardMessage'
 import type { ChatMessageTarget, GapInterval } from '@fluux/sdk'
 import type { MessageRowRef } from '@fluux/sdk'
-import { NS_MAM } from '@fluux/sdk/xmpp'
 import { messageRowId } from './conversation/messageRowIdentity'
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, memo, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,7 +8,7 @@ import { format } from 'date-fns'
 import { detectRenderLoop } from '@/utils/renderLoopDetector'
 import type { CopyMessageMeta } from '@/utils/buildCopyText'
 import { deriveCopyBody } from '@/utils/copyMessageBody'
-import { useChatActive, useContactIdentities, useRosterActions, useBlocking, useReferencedMessage, getBareJid, getLocalPart, getMyReactions, useXMPPContext, chatStore, getStorageScopeJid, type Message, type ContactIdentity } from '@fluux/sdk'
+import { useChatActive, useContactIdentities, useRosterActions, useBlocking, useReferencedMessage, getBareJid, getLocalPart, getMyReactions, useXMPPContext, chatStore, connectionSelectors, getStorageScopeJid, editableForward, isEncryptedSource, type Message, type ContactIdentity } from '@fluux/sdk'
 import { useToastStore } from '@/stores/toastStore'
 import { useConversationPlaintextOverrideStore } from '@/stores/conversationPlaintextOverrideStore'
 import { VerifyPeerDialog } from './VerifyPeerDialog'
@@ -35,7 +33,6 @@ import { useSlashCommands } from '@/hooks/useSlashCommands'
 import { visibleCommands } from '@/commands/registry'
 import { CommandHelpPanel } from './composer/CommandHelpPanel'
 import type { CommandContext } from '@/commands/types'
-import { isEncryptedSource } from '@/utils/replyEncryption'
 import { ConfirmDialog } from './ConfirmDialog'
 import { computeMediaAutoload } from '@/utils/mediaAutoload'
 import { useSettingsStore } from '@/stores/settingsStore'
@@ -80,7 +77,7 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
   const [localThreadDrafts] = useState(createRoomThreadDrafts)
   // Use useChatActive instead of useChat to avoid subscribing to the conversation list.
   // This prevents re-renders during background MAM sync of other conversations.
-  const { activeConversation, firstNewMessageRow, firstNewMessageIsProvisional, firstNewMessageCount, readPointerRow, activeMessages, activeMessageIngressVersion, activeTypingUsers, sendMessage, sendReaction, sendCorrection, retractMessage, retryMessage, sendChatState, isArchived, archiveConversation, unarchiveConversation, setDraft, getDraft, clearDraft, activeAnimation, sendEasterEgg, clearAnimation, clearFirstNewMessageId, advanceReadPointer, activeHistoryState, fetchOlderHistory, loadMessagesAround, loadNewer, recenterToLatest, windowAtLiveEdge, continueChatCatchUp, targetMessageId, clearTargetMessageId } = useChatActive()
+  const { activeConversation, firstNewMessageRow, firstNewMessageIsProvisional, firstNewMessageCount, readPointerRow, openingReadAnchor, activeMessages, activeMessageIngressVersion, activeTypingUsers, sendMessage, sendReaction, sendCorrection, retractMessage, retryMessage, sendChatState, isArchived, archiveConversation, unarchiveConversation, setDraft, getDraft, clearDraft, activeAnimation, sendEasterEgg, clearAnimation, clearFirstNewMessageId, advanceReadPointer, activeHistoryState, fetchOlderHistory, loadMessagesAround, loadNewer, recenterToLatest, windowAtLiveEdge, continueChatCatchUp, targetMessageId, clearTargetMessageId } = useChatActive()
   detectRenderLoop('ChatView', activeMessageIngressVersion)
   const interiorPlacementVersion = useChatStore((state) => {
     const id = state.activeConversationId
@@ -107,7 +104,7 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
   const activeMessagesRef = useRef(activeMessages)
   useLayoutEffect(() => { activeMessagesRef.current = activeMessages }, [activeMessages])
   const readActiveMessages = useCallback(() => activeMessagesRef.current, [])
-  const serverInfo = useConnectionStore((state) => state.serverInfo)
+  const archiveAvailable = useConnectionStore(connectionSelectors.archiveSupport)
 
   const thread = useConversationThread<Message>({
     kind: 'chat',
@@ -118,7 +115,7 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
     fetchOlderHistory,
     isLoadingOlder: activeHistoryState?.isLoading,
     historyGaps: activeHistoryState?.gaps,
-    archiveAvailable: serverInfo ? serverInfo.features.includes(NS_MAM) : undefined,
+    archiveAvailable,
     windowAtLiveEdge,
     recenterToLatest,
     isHistoryComplete: activeHistoryState?.isHistoryComplete,
@@ -386,6 +383,7 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
           firstNewMessageIsProvisional={firstNewMessageIsProvisional}
           firstNewMessageCount={firstNewMessageCount}
           readPointerRow={readPointerRow}
+          openingReadAnchor={openingReadAnchor}
           unreadCount={activeConversation.unreadCount}
           targetMessageId={targetMessageId}
           clearTargetMessageId={clearTargetMessageId}
@@ -455,7 +453,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onReply,
   onEdit,
   lastOutgoingMessageId,
-  lastMessageId,
+  replyDisabled = false,
   activeReactionPickerMessageId = null,
   onReactionPickerChange,
   retractMessage,
@@ -467,6 +465,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   firstNewMessageIsProvisional,
   firstNewMessageCount,
   readPointerRow,
+  openingReadAnchor,
   unreadCount,
   targetMessageId,
   clearTargetMessageId,
@@ -511,7 +510,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onReply?: (message: Message) => void
   onEdit?: (message: Message) => void
   lastOutgoingMessageId?: string | null
-  lastMessageId?: string | null
+  replyDisabled?: boolean
   activeReactionPickerMessageId?: string | null
   onReactionPickerChange?: (messageId: string, isOpen: boolean) => void
   retractMessage?: (conversationId: string, messageId: ChatMessageTarget) => Promise<void>
@@ -523,6 +522,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   firstNewMessageIsProvisional?: boolean
   firstNewMessageCount?: number
   readPointerRow?: MessageRowRef
+  openingReadAnchor?: { conversationId: string; row: MessageRowRef }
   /** The canonical unread count fed to every numeric surface
    *  MessageList renders (divider, floating pill, FAB badge) via the shared formatUnreadCount. */
   unreadCount?: number
@@ -603,7 +603,7 @@ export const ChatMessageList = memo(function ChatMessageList({
       onReply={onReply}
       onEdit={onEdit}
       isLastOutgoing={messageRowId(msg) === lastOutgoingMessageId}
-      isLastMessage={messageRowId(msg) === lastMessageId}
+      replyDisabled={replyDisabled}
       hideToolbar={activeReactionPickerMessageId !== null && activeReactionPickerMessageId !== messageRowId(msg)}
       onReactionPickerChange={onReactionPickerChange}
       retractMessage={retractMessage}
@@ -663,6 +663,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         firstNewIsProvisional: firstNewMessageIsProvisional,
         firstNewCount: firstNewMessageCount,
         readPointerRow,
+        openingReadAnchor,
         unreadCount,
         onSeen: onMessageSeen,
         onClear: clearFirstNewMessageId,
@@ -704,7 +705,7 @@ interface ChatMessageBubbleProps {
   onReply?: (message: Message) => void
   onEdit?: (message: Message) => void
   isLastOutgoing: boolean
-  isLastMessage: boolean
+  replyDisabled?: boolean
   hideToolbar?: boolean
   // Receives the row's own id so the row can be passed a STABLE handler (the id
   // is bound inside the row, not via a per-render closure in the parent).
@@ -750,7 +751,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
   onReply,
   onEdit,
   isLastOutgoing,
-  isLastMessage,
+  replyDisabled,
   hideToolbar,
   onReactionPickerChange,
   retractMessage,
@@ -816,7 +817,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
       if (originalMsg) {
         return contactsByJid.get(getBareJid(originalMsg.from))?.name || getLocalPart(originalMsg.from)
       }
-      return fallbackId ? getLocalPart(fallbackId) : 'Unknown'
+      return fallbackId ? getLocalPart(fallbackId) : t('contacts.unknown')
     },
     (originalMsg, fallbackId, dark) => {
       // Own messages: use the dedicated AA-safe self color
@@ -840,6 +841,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
         avatarIdentifier: senderId || 'unknown',
       }
     },
+    t,
     isDarkMode
   )
 
@@ -866,7 +868,7 @@ const ChatMessageBubble = memo(function ChatMessageBubble({
         showToolbarForSelection={showToolbarForSelection}
         hideToolbar={hideToolbar}
         isLastOutgoing={isLastOutgoing}
-        isLastMessage={isLastMessage}
+        replyDisabled={replyDisabled}
         isDarkMode={isDarkMode}
         isHovered={isHovered}
         onMouseEnter={() => rowId && onMouseEnter?.(rowId)}
@@ -976,7 +978,7 @@ export const MessageInput = memo(function MessageInput({
   onCancelReply: () => void
   editingMessage: Message | null
   onCancelEdit: () => void
-  sendMessage: (to: string, body: string, options?: { replyTo?: { id: string; to?: string; fallback?: { author: string; body: string; fromEncrypted?: boolean } }; attachment?: import('@fluux/sdk').FileAttachment }) => Promise<string>
+  sendMessage: (to: string, body: string, options?: { replyTo?: { message: Message }; attachment?: import('@fluux/sdk').FileAttachment }) => Promise<string>
   sendCorrection: (conversationId: string, messageId: ChatMessageTarget, newBody: string, attachment?: import('@fluux/sdk').FileAttachment) => Promise<void>
   retractMessage: (conversationId: string, messageId: ChatMessageTarget) => Promise<void>
   sendChatState: (to: string, state: import('@fluux/sdk').ChatStateNotification, type?: 'chat' | 'groupchat') => Promise<void>
@@ -988,7 +990,7 @@ export const MessageInput = memo(function MessageInput({
   clearFirstNewMessageId: (conversationId: string) => void
   contactsByJid: Map<string, ContactIdentity>
   onComposingChange?: (isComposing: boolean) => void
-  sendEasterEgg: (to: string, type: 'chat' | 'groupchat', animation: string) => Promise<void>
+  sendEasterEgg: ReturnType<typeof useChatActive>['sendEasterEgg']
   isConnected: boolean
   onEditLastMessage?: () => void
   uploadState?: { isUploading: boolean; progress: number; error: string | null; clearError: () => void }
@@ -1009,9 +1011,8 @@ export const MessageInput = memo(function MessageInput({
   const { t } = useTranslation()
   const openWebUnlockDialog = useWebUnlockDialogStore((s) => s.openWebUnlockDialog)
 
-  // Slash commands. A 1:1 chat supports /me, /say, /help, and /christmas; the
-  // room-only commands are context-gated out of this 'chat' context, so their
-  // sdk methods are never reached (they throw defensively if ever called).
+  // The registry gates out room-only commands before dispatch. The room
+  // operations below also reject calls in case that gate is bypassed.
   const [helpOpen, setHelpOpen] = useState(false)
   const chatCommandContext = useMemo<CommandContext>(() => {
     const notInRoom = async () => {
@@ -1031,11 +1032,11 @@ export const MessageInput = memo(function MessageInput({
         invite: notInRoom,
       },
       ui: { openInviteModal: () => {}, openRoomConfig: () => {}, openHelp: () => setHelpOpen(true) },
-      app: { sendEasterEgg: (animation) => sendEasterEgg(conversationId, type, animation) },
+      app: { sendEasterEgg: (animation) => sendEasterEgg(conversationId, animation) },
       resolveNick: () => undefined,
       t,
     }
-  }, [conversationId, type, sendEasterEgg, t])
+  }, [conversationId, sendEasterEgg, t])
   const { resolveInput, classifyInput } = useSlashCommands(chatCommandContext)
 
   // Draft persistence - saves on conversation change, restores on load
@@ -1137,20 +1138,8 @@ export const MessageInput = memo(function MessageInput({
       onSwitchToMessages?.(conversationId)
     }
 
-    // Include reply info if replying to a message (with XEP-0428 fallback for compatibility)
-    // SDK resolves stanzaId vs id for the protocol reference (XEP-0461)
-    let replyTo: { id: string; to: string; fallback?: { author: string; body: string; fromEncrypted?: boolean } } | undefined
-    if (replyingTo) {
-      // The quote is sent with the reply, so it must not carry the private name you gave the
-      // contact in your contact list (the reply preview above may keep it: it stays on this device).
-      // Quote the contact by address; your own messages keep your local part.
-      const authorName = replyingTo.isOutgoing ? getLocalPart(replyingTo.from) : getBareJid(replyingTo.from)
-      replyTo = {
-        id: replyingTo.id,
-        to: replyingTo.from,
-        fallback: { author: authorName, body: replyingTo.body, fromEncrypted: isEncryptedSource(replyingTo) }
-      }
-    }
+    // The SDK quotes the message for clients that cannot render the reply.
+    const replyTo = replyingTo ? { message: replyingTo } : undefined
 
     // If there's a pending attachment, upload it first (privacy: only upload when user explicitly sends).
     // When the conversation is E2EE-active we encrypt the file bytes
@@ -1216,7 +1205,6 @@ export const MessageInput = memo(function MessageInput({
         onComposingChange={onComposingChange}
         onConsumeDraft={consumeDraft}
         onSend={(text) => trackSend(handleSend(text))}
-        onSendEasterEgg={(animation) => sendEasterEgg(conversationId, type, animation)}
         onSendTypingState={handleTypingState}
         typingNotificationsEnabled={true}
         onFileSelect={onFileSelect}
