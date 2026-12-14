@@ -937,6 +937,8 @@
         "transparencySystemDescription": "اتبع إعداد تقليل الشفافية في نظامك.",
         "theme": "السمة",
         "themeDefault": "السمة الافتراضية",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "تخصيص متقدم",
         "activeCss": "CSS المفعّل: {{count}}",
         "importTheme": "استيراد سمة",

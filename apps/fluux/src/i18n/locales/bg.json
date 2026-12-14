@@ -929,6 +929,8 @@
         "transparencySystemDescription": "Следвайте системната настройка за намалена прозрачност.",
         "theme": "Тема",
         "themeDefault": "Тема по подразбиране",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Разширено персонализиране",
         "activeCss": "Активни CSS: {{count}}",
         "importTheme": "Импортиране на тема",

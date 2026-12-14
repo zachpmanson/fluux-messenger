@@ -933,6 +933,8 @@
         "transparencySystemDescription": "Выкарыстоўваць сістэмны параметр зніжэння празрыстасці.",
         "theme": "Тэма",
         "themeDefault": "Тэма па змаўчанні",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Пашыраная персаналізацыя",
         "activeCss": "Актыўныя CSS: {{count}}",
         "importTheme": "Імпартаваць тэму",

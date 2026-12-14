@@ -70,6 +70,8 @@ interface SettingsState {
   archiveOverrides: Record<string, ArchiveOverride>
   setArchiveOverride: (account: string, override: ArchiveOverride) => void
   clearArchiveOverride: (account: string) => void
+  replyToLatest: boolean
+  setReplyToLatest: (enabled: boolean) => void
 }
 
 export interface ArchiveOverride {
@@ -95,6 +97,15 @@ const READING_WIDTH_ENABLED_KEY = 'fluux-reading-width-enabled'
 const KEEP_IN_TRAY_KEY = 'fluux-keep-in-tray'
 const ARCHIVE_OVERRIDES_KEY = 'fluux-archive-overrides'
 const COLLAPSE_LONG_KEY = 'fluux-collapse-long'
+const REPLY_TO_LATEST_KEY = 'fluux-reply-to-latest'
+
+function getInitialReplyToLatest(): boolean {
+  try {
+    return localStorage.getItem(REPLY_TO_LATEST_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
 
 /**
  * Get initial theme mode from localStorage, default to 'system'
@@ -471,6 +482,13 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setKeepInSystemTray: (enabled) => {
     try { localStorage.setItem(KEEP_IN_TRAY_KEY, String(enabled)) } catch { /* localStorage not available */ }
     set({ keepInSystemTray: enabled })
+  },
+
+  replyToLatest: getInitialReplyToLatest(),
+
+  setReplyToLatest: (enabled) => {
+    try { localStorage.setItem(REPLY_TO_LATEST_KEY, String(enabled)) } catch { /* localStorage not available */ }
+    set({ replyToLatest: enabled })
   },
 
   archiveOverrides: getInitialArchiveOverrides(),

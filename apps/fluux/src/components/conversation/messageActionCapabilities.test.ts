@@ -13,8 +13,14 @@ describe('computeMessageActions', () => {
     expect(a).toEqual({ canReply: true, canEdit: true, canDelete: true, canReact: true })
   })
 
-  it('whisper with the counterpart gone: every action disabled', () => {
-    const a = computeMessageActions({ ...base, isPrivate: true, inThread: true, counterpartGone: true })
+  it('only allows explicit reply to the latest public message when enabled', () => {
+    const latest = { ...base, isLastMessage: true }
+    expect(computeMessageActions(latest).canReply).toBe(false)
+    expect(computeMessageActions({ ...latest, replyToLatest: true }).canReply).toBe(true)
+  })
+
+  it('whisper with the counterpart gone: every action disabled even with latest replies enabled', () => {
+    const a = computeMessageActions({ ...base, isLastMessage: true, isPrivate: true, inThread: true, counterpartGone: true, replyToLatest: true })
     expect(a).toEqual({ canReply: false, canEdit: false, canDelete: false, canReact: false })
   })
 

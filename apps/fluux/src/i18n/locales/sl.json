@@ -935,6 +935,8 @@
         "transparencySystemDescription": "Upoštevaj sistemsko nastavitev zmanjšane prosojnosti.",
         "theme": "Tema",
         "themeDefault": "Privzeta tema",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Napredna prilagoditev",
         "activeCss": "Aktivni CSS: {{count}}",
         "importTheme": "Uvozi temo",

@@ -929,6 +929,8 @@
         "transparencySystemDescription": "跟随系统的减少透明度设置。",
         "theme": "主题",
         "themeDefault": "默认主题",
+        "replyToLatest": "Reply to the newest message",
+        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "高级自定义",
         "activeCss": "已启用的 CSS：{{count}}",
         "importTheme": "导入主题",
