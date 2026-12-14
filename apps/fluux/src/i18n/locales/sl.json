@@ -23,6 +23,29 @@
         "dismiss": "Opusti"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Vnesite prstni odtis SHA-256, ki ste ga prejeli od skrbnika strežnika, ne tistega, ki je prikazan tukaj.",
+            "administratorFingerprint": "Prstni odtis od skrbnika strežnika",
+            "review": "Preglej potrdilo",
+            "intro": "Fluux ni mogel preveriti, kdo je izdal to potrdilo. Če vam je skrbnik strežnika dal njegov prstni odtis SHA-256, ga lahko preverite spodaj. Geslo se pošlje šele, ko potrdilu zaupate in je povezava preverjena.",
+            "account": "Račun",
+            "domain": "Strežnik",
+            "address": "Naslov",
+            "validity": "Veljavno od {{from}} do {{to}}",
+            "fingerprint": "Prstni odtis SHA-256",
+            "paste": "Prstni odtis od skrbnika strežnika (neobvezno)",
+            "risk": "Če to pustite prazno, zaupate prikazanemu potrdilu, ne da bi ga preverili. Vsakdo, ki lahko prestreže to povezavo, bi lahko predstavil drugo potrdilo.",
+            "mismatch": "Prstni odtis se ne ujema.",
+            "trust": "Zaupaj in poskusi znova",
+            "cancel": "Prekliči",
+            "changedTitle": "Potrdilo se je spremenilo",
+            "trusted": "Potrdilo, ki ste mu zaupali",
+            "sent": "Potrdilo, ki ga je poslal strežnik",
+            "forget": "Pozabi potrdilo",
+            "forgotten": "Potrdilo je pozabljeno. Naslednja prijava bo uporabila običajna preverjanja potrdil.",
+            "notReviewable": "To potrdilo je poteklo ali je izdano za drugo ime, zato mu ni mogoče zaupati.",
+            "failed": "Tega koraka ni bilo mogoče dokončati: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Povežite se s svojim XMPP strežnikom",
         "jidLabel": "JID (Jabber ID)",
@@ -59,7 +82,8 @@
                 "expired": "Potrdilo strežnika je poteklo. Obrnite se na skrbnika strežnika. Če je naslov napačen, uredite polje strežnika spodaj.",
                 "nameMismatch": "Potrdilo strežnika je bilo izdano za drugo ime gostitelja. Preverite naslov strežnika spodaj ali se obrnite na skrbnika strežnika.",
                 "untrusted": "Potrdilo strežnika je samopodpisano ali izdano s strani neznane ustanove, zato mu ni mogoče zaupati. Preverite naslov strežnika ali se obrnite na skrbnika strežnika.",
-                "generic": "Varnostnega potrdila strežnika ni mogoče preveriti. Preverite naslov strežnika spodaj ali se obrnite na skrbnika strežnika."
+                "generic": "Varnostnega potrdila strežnika ni mogoče preveriti. Preverite naslov strežnika spodaj ali se obrnite na skrbnika strežnika.",
+                "changed": "Strežnik je poslal drugo potrdilo, kot ste mu zaupali za ta račun, zato je bila prijava ustavljena. Preden zaupate novemu, se posvetujte s skrbnikom strežnika."
             }
         },
         "advancedMode": "Napredni način"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Kaj se dogaja?",
         "active": "Aktiven",
         "activeNow": "Trenutno aktiven",
-        "idle": "Neaktiven",
+        "idleMinutes": "Neaktiven {{count}} min",
+        "idleHours": "Neaktiven {{count}}h",
+        "idleDays": "Neaktiven {{count}}d",
         "lastSeen": "Nazadnje viden {{time}}",
         "justNow": "pravkar",
         "minutesAgo": "pred {{count}} min",
@@ -135,6 +161,7 @@
         "deleteConfirmMessage": "Zgodovina sporočil bo trajno izbrisana.",
         "draft": "Osnutek",
         "messageRequestPreview": "Zahteva za sporočilo",
+        "messageRequestCapNotice": "Prikazanih je {{limit}} najnovejših sporočil. Preostala se ob sprejemu premaknejo v klepet.",
         "messageRequestsHeading": "Zahteve za sporočila"
     },
     "contacts": {
@@ -689,10 +716,12 @@
         "scrollToBottom": "Pomakni se na dno",
         "edited": "(urejeno)",
         "originalMessage": "Izvirnik: {{body}}",
+        "originalMessageNotFound": "Izvirnega sporočila ni bilo mogoče najti",
         "messageWasEdited": "Sporočilo je bilo urejeno",
         "audioFile": "Zvočna datoteka",
         "audio": "Zvok",
         "file": "Datoteka",
+        "fileTypeText": "Besedilna datoteka",
         "loadingPreview": "Nalaganje predogleda...",
         "previewUnavailable": "Predogled ni na voljo",
         "truncated": "skrajšano",
@@ -871,6 +900,9 @@
     "oxNotificationPreviewNeedsPassword": "Vnesite geslo, da bo razširitev obvestil lahko pridobivala šifrirana sporočila.",
     "oxNotificationPreviewKeyUnavailable": "Vašega ključa OpenPGP ni mogoče uporabiti za predoglede. Preverite, ali je OpenPGP odklenjen in ali ima ključ podključ za šifriranje, ki ni potekel.",
     "oxNotificationPreviewServerUnreachable": "Za nastavitev predogledov ni bilo mogoče vzpostaviti povezave s strežnikom. Preverite povezavo in poskusite znova.",
+    "oxNotificationPreviewPolicyRefused": "Vaš strežnik ni mogel izpolniti izbrane najnižje ravni povezave, zato predogledi niso nastavljeni. Obvestila ostajajo splošna.",
+    "oxNotificationPreviewPolicyUnsupported": "Ta naprava ne more ponuditi vaše najnižje ravni povezave, zato predogledi niso bili nastavljeni. Obvestila ostajajo splošna.",
+    "oxNotificationPreviewCertificateUntrusted": "Potrdilo strežnika je bilo zavrnjeno, zato predogledi niso bili nastavljeni. Obvestila ostajajo splošna.",
     "oxNotificationPreviewPasswordRefused": "Strežnik je zavrnil to geslo.",
     "oxNotificationPreviewPasswordSubmit": "Vklopi predoglede",
         "title": "Nastavitve",
@@ -1069,7 +1101,11 @@
             "indexRebuilt": "{{count}} sporočil indeksiranih",
             "logs": "Dnevniki",
             "logsDescription": "Odpri mapo z diagnostičnimi dnevniki Fluux.",
-            "openLogs": "Odpri mapo dnevnikov"
+            "openLogs": "Odpri mapo dnevnikov",
+            "saveDiagnostics": "Shrani diagnostiko…",
+            "saveDiagnosticsDescription": "Shrani eno besedilno datoteko s podatki o sistemu in dnevnikom zadnjih 7 dni. Naslovi klepeta so zamenjani in nič se ne naloži. Imena sob in vzdevki lahko ostanejo. Pred deljenjem jo preglejte.",
+            "diagnosticsSaved": "Diagnostika shranjena",
+            "diagnosticsSaveFailed": "Diagnostike ni bilo mogoče shraniti"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1363,6 +1399,7 @@
             "toolLocations": "Kje najdete ta orodja",
             "consoleLocation": "Ko omogočite ta način, odprite konzolo v paleti ukazov.",
             "serverLocation": "Polje za strežnik po meri se prikaže na prijavnem zaslonu.",
+            "minimumLocation": "Najnižja raven povezave je prikazana na zaslonu za prijavo, po prijavi pa v razdelku Povezava v Profil › Račun.",
             "title": "Napredno",
             "warning": "Te možnosti so namenjene naprednim uporabnikom. Njihova sprememba lahko prekine povezavo ali oslabi varnost.",
             "empty": "Napredne možnosti bodo prikazane tukaj.",
@@ -1403,6 +1440,7 @@
         "whatsNew": "Kaj je novega",
         "keyboardShortcuts": "Bližnjice na tipkovnici",
         "about": "O programu",
+        "helpAndInfo": "Pomoč in informacije",
         "reportIssue": "Prijavi težavo",
         "logOut": "Odjava",
         "logoutConfirm": "Ali ste prepričani, da se želite odklopiti?",
@@ -1429,6 +1467,8 @@
         "copyVersionInfo": "Kopiraj informacije o različici"
     },
     "profile": {
+        "trustedCertificate": "Zaupanja vredno potrdilo",
+        "trustedCertificateDescription": "Zaupali ste temu potrdilu strežnika za {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Preverjanje pristnosti",
         "deviceDetails": "Podrobnosti naprav",
         "sessionId": "ID seje",
@@ -1458,6 +1498,38 @@
         "priority": "Prioriteta",
         "offlineNotice": "Urejanje profila ni na voljo brez povezave",
         "connection": "Povezava",
+        "tls": {
+            "level0": "Raven 0 · Šifrirano z zastarelim algoritmom",
+            "level1": "Raven 1 · Klasični TLS 1.2",
+            "level2": "Raven 2 · Klasični TLS 1.3",
+            "level3": "Raven 3 · Hibridni postkvantni TLS 1.3",
+            "unknown": "Šifrirano · neznana raven",
+            "outside-defined-levels": "Šifrirano · zunaj določenih ravni",
+            "plaintext": "Ni šifrirano",
+            "encrypted": "Šifrirano",
+            "identity-unverified": "Identiteta strežnika ni preverjena",
+            "checking": "Preverjanje povezave",
+            "disconnected": "Ni povezave",
+            "details": "Varnost povezave",
+            "unavailable": "Ni na voljo",
+            "route": "Prenos",
+            "route_websocket": "WebSocket, ki ga upravlja brskalnik",
+            "route_direct-tls": "Izvorni TCP · neposredni TLS",
+            "route_starttls": "Izvorni TCP · STARTTLS",
+            "version": "Različica TLS",
+            "suite": "Nabor šifer",
+            "group": "Skupina za izmenjavo ključev",
+            "identity": "Identiteta strežnika",
+            "identity_pinned": "Potrdilo, ki ste mu zaupali",
+            "identity_verified": "Preverjena",
+            "identity_bypassed": "Preskočeno",
+            "identity_unknown": "Ni na voljo",
+            "identity_browser": "Upravlja brskalnik",
+            "retired-draft": "Umaknjeni osnutek izmenjave ključev; ni nujno zlomljen",
+            "prohibited-rc4": "Nabor RC4, prepovedan z RFC 7465",
+            "hybridNote": "Raven 3 zajema izmenjavo ključev, ne postkvantnega preverjanja pristnosti strežnika.",
+            "reportingOnly": "Raven aktivne povezave je ločena od izbranega minimuma."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Spletna obvestila",
@@ -1546,6 +1618,18 @@
         "chooseDifferentSource": "Izberite drug vir",
         "takePhoto": "Posnemi fotografijo"
     },
+    "pins": {
+        "group": "Pripeti pogovori",
+        "pinChat": "Pripni klepet",
+        "unpinChat": "Odpni klepet",
+        "pinRoom": "Pripni sobo",
+        "unpinRoom": "Odpni sobo",
+        "pinned": "Pripeto",
+        "unpin": "Odpni",
+        "moveLeft": "Premakni levo",
+        "moveRight": "Premakni desno",
+        "more": "Več pripetih pogovorov"
+    },
     "shortcuts": {
         "title": "Bližnjice na tipkovnici",
         "navigation": "Navigacija",
@@ -1557,12 +1641,15 @@
         "toggleLightDarkMode": "Preklopi svetli/temni način",
         "javascriptConsole": "JavaScript konzola (če je na voljo)",
         "nextUnread": "Naslednji neprebrani pogovor",
+        "openPinned": "Odpri pripeti pogovor",
+        "togglePin": "Pripni ali odpni pogovor",
         "messagesView": "Sporočila",
         "roomsView": "Sobe",
         "connectionsView": "Stiki",
         "archiveView": "Arhiv",
         "eventsView": "Dogodki",
         "adminView": "Upravljanje",
+        "closeConversation": "Zapri pogovor",
         "findInConversation": "Najdi v pogovoru",
         "nextMatch": "Naslednje ujemanje",
         "previousMatch": "Prejšnje ujemanje",
@@ -1583,6 +1670,9 @@
         "notSupported": "Ta strežnik ne podpira nalaganja datotek",
         "fileTooLarge": "Datoteka je prevelika (največ {{max}}MB)",
         "failed": "Nalaganje ni uspelo",
+        "uploadingFile": "Nalaganje datoteke {{name}}",
+        "cancelUpload": "Prekliči nalaganje",
+        "timedOut": "Čas za nalaganje je potekel",
         "dropToUpload": "Spustite datoteko za nalaganje"
     },
     "admin": {
@@ -1964,6 +2054,7 @@
         "previewBanner": "Ogledujete si predogled rezultata iskanja",
         "goToMessage": "Pojdi na sporočilo",
         "loadingContext": "Nalaganje sporočil …",
+        "previewCapNotice": "Predogled je omejen na {{limit}} sporočil. Starejša sporočila so v pogovoru.",
         "errors": {
             "serverNeedsWords": "Arhiv strežnika potrebuje besede za iskanje, razen v pogovoru med dvema osebama",
             "failed": "Iskanje ni uspelo",
@@ -2028,10 +2119,11 @@
         "reload": "Znova naloži"
     },
     "readMarkers": {
-        "shareInRoom": "Deli moj položaj branja v tej sobi",
+        "sharingRequirements": "Pogoji za deljenje",
+        "shareInRoom": "Deli moj položaj branja",
         "roomDescription": "Pošiljaj le v preverjenih, neobjavljenih, neanonimnih sobah samo za člane, z manj kot 20 prisotnimi s stalnimi identitetami v sobi. Šifrirana sporočila so izključena.",
-        "offHidesReaders": "Izklop deljenja skrije tudi položaje branja drugih v tej sobi.",
-        "metadata": "Soba in prisotni vidijo vašo dejavnost branja. Arhiv lahko te metapodatke ohrani. Izklop ustavi prihodnje posodobitve, ne odstrani pa shranjenih oznak.",
+        "offHidesReaders": "Izklop deljenja skrije položaje drugih in ustavi posodobitve, ne izbriše pa položajev iz arhiva.",
+        "metadata": "Soba prejme tvoj položaj branja in ga lahko shrani v arhiv. Ljudje v sobi ga lahko vidijo.",
         "readThroughHere": "Prebrano do tu:",
         "others_one": "+{{count}} druga oseba",
         "others_other": "+{{count}} drugih oseb",
@@ -2045,7 +2137,89 @@
         "readThrough": "Prebrano do tega sporočila",
         "readers": "Prebrano do tega sporočila: {{names}}",
         "saveFailed": "Izbire ni bilo mogoče shraniti v tej napravi. Skupna raba je tukaj izklopljena, vendar se lahko po ponovnem odprtju aplikacije nadaljuje. Preverite dostop do shrambe.",
-        "sharedChoice": "Ta izbira se sinhronizira z drugimi posodobljenimi aplikacijami tega računa. Starejše aplikacije lahko še vedno uporabljajo svojo lokalno nastavitev.",
+        "sharedChoice": "Nastavitev se sinhronizira med posodobljenimi aplikacijami tega računa. Starejše aplikacije lahko uporabljajo svojo lokalno nastavitev.",
         "syncFailed": "Skupna raba je v tej napravi izklopljena. Izbire računa ali zadnje spremembe ni bilo mogoče potrditi. Druge naprave lahko še vedno delijo."
+    },
+    "connectionMinimum": {
+        "label": "Najnižja raven povezave",
+        "none": "Brez minimuma",
+        "atLeast": "Raven {{level}} ali višja",
+        "only": "Samo raven 3",
+        "saveReconnect": "Shrani in znova poveži",
+        "description": "Velja za ta račun na tej napravi.",
+        "checkingLevels": "Preverjanje razpoložljivih ravni TLS…",
+        "levelCheckFailed": "Fluux ni mogel preveriti ravni TLS. Izbira »Brez minimuma« se shrani za ta račun.",
+        "webSocketChoice": "Za prijavo prek WebSocketa izberite »Brez minimuma«. Pri wss:// se potrdilo strežnika preveri; ws:// ni šifriran.",
+        "storageUnavailable": "Fluux ni mogel prebrati lokalne shrambe. Pred ponovnim poskusom znova zaženite aplikacijo.",
+        "invalid": "Shranjeni minimum ni veljaven ali ni podprt",
+        "notSaved": "Izbrana raven ni bila shranjena, zato še vedno velja prejšnja. Poskusite znova.",
+        "accountAddress": "Za ta naslov računa ni mogoče shraniti ravni. Vnesite ga v obliki name@example.com, brez vrat ali poti.",
+        "refusal": {
+            "server": {
+                "title": "Strežnik ne dosega vaše najnižje ravni",
+                "body": "Podatki za prijavo niso bili poslani. Če želite ohraniti minimum, se znova povežite ali uredite naslov strežnika. Če želite ta strežnik vseeno uporabiti, izberite nižjo raven."
+            },
+            "unavailable": {
+                "title": "Najnižja raven v tej napravi ni na voljo",
+                "body": "Ta naprava ne more zagotoviti najnižje ravni, shranjene za ta račun, zato podatki za prijavo niso bili poslani. Izberite drugo raven in se nato povežite."
+            },
+            "endpoint": {
+                "title": "Najnižja raven zahteva neposredno povezavo",
+                "body": "Najnižja raven deluje le prek neposredne povezave TLS ali STARTTLS, ne prek naslova WebSocket, zato podatki za prijavo niso bili poslani. Pustite naslov strežnika prazen, vnesite naslov tls:// ali tcp:// ali izberite »Brez minimuma«."
+            },
+            "changed": {
+                "title": "Najnižja raven se je med prijavo spremenila",
+                "body": "Ta prijava se je ustavila, preden so bili poslani kakršni koli podatki za prijavo. Znova se povežite, da uporabite zdaj izbrano raven."
+            },
+            "notSaved": {
+                "title": "Najnižja raven ni bila shranjena",
+                "body": "Vaše zadnje spremembe najnižje ravni ni bilo mogoče shraniti, zato še vedno velja prejšnja raven. Podatki za prijavo niso bili poslani. Znova izberite raven ali se povežite in prijavite s prejšnjo ravnjo."
+            },
+            "invalid": {
+                "title": "Najnižje ravni ni bilo mogoče prebrati",
+                "body": "Najnižje ravni, shranjene za ta račun, ni bilo mogoče prebrati, zato podatki za prijavo niso bili poslani. Izberite raven in se nato povežite."
+            },
+            "setup": {
+                "title": "Povezave ni bilo mogoče pripraviti",
+                "body": "Aplikacija ni mogla pripraviti povezave na vaši najnižji ravni, zato podatki za prijavo niso bili poslani. Znova se povežite. Če težava ostaja, znova zaženite aplikacijo."
+            },
+            "account": {
+                "title": "Preverite naslov računa",
+                "body": "Tega naslova računa ni mogoče uporabiti za prijavo, zato podatki za prijavo niso bili poslani. Vnesite ga v obliki name@example.com, brez vrat ali poti, in se nato povežite."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "O ravneh TLS",
+        "minimumTitle": "O najnižjih ravneh",
+        "rule": "Če nastavite najnižjo raven, Fluux prepreči prijavo, kadar je povezava ne dosega.",
+        "scope": "Te ravni opisujejo TLS med Fluux in vašim strežnikom, ne šifriranja sporočil od konca do konca ali povezav med strežniki.",
+        "requirements": "Ravni 1–3 zahtevajo preverjeno identiteto strežnika, odobreno šifrirno zbirko in odobreno metodo izmenjave ključev. V namizni aplikaciji šteje tudi potrdilo, ki ste mu za ta račun zaupali, tudi če niste primerjali njegovega prstnega odtisa.",
+        "requirementsMobile": "Ravni 1–3 zahtevajo preverjeno identiteto strežnika, odobreno šifrirno zbirko in odobreno metodo izmenjave ključev. Potrdilo, ki mu zaupate za ta račun po preverjanju ujemanja s prstnim odtisom skrbnika strežnika, potrjuje identiteto strežnika. Povezava mora še vedno izpolnjevati zahteve ravni glede šifriranja.",
+        "level": "Raven {{level}}",
+        "level1": "TLS 1.2 s klasično izmenjavo ključev.",
+        "level2": "TLS 1.3 s klasično izmenjavo ključev.",
+        "level3": "TLS 1.3 s hibridno postkvantno izmenjavo ključev (klasično in ML-KEM).",
+        "level0": "Raven 0 opozarja na zastarel algoritem; ni je mogoče izbrati kot najnižjo raven.",
+        "none": "Ohrani običajno pogajanje brez dodatne zahteve po ravni TLS.",
+        "accept1": "Sprejema ravni 1, 2 in 3.",
+        "accept2": "Sprejema ravni 2 in 3.",
+        "accept3": "Sprejema samo raven 3.",
+        "availability": "Nove možnosti so odvisne od tega, kaj lahko ta različica aplikacije uveljavi, ne od ravni trenutne povezave."
+    },
+    "preview": {
+        "pollClosed": "Anketa zaprta: {{title}}",
+        "photo": "Fotografija",
+        "video": "Video",
+        "audio": "Zvok",
+        "code": "Koda",
+        "text": "Besedilo",
+        "pdf": "PDF",
+        "book": "Knjiga",
+        "spreadsheet": "Preglednica",
+        "presentation": "Predstavitev",
+        "document": "Dokument",
+        "archive": "Arhiv",
+        "file": "Datoteka"
     }
 }

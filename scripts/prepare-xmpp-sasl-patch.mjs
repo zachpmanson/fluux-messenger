@@ -1,10 +1,14 @@
 import { copyFileSync, mkdtempSync, renameSync, rmSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-// patch-package writes index.js in place. Break this hardlink first so it
-// cannot change pnpm's content-addressed store or another worktree's install.
-const target = 'node_modules/@xmpp/sasl-plain/index.js'
-if (statSync(target, { throwIfNoEntry: false })?.nlink > 1) {
+// patch-package writes in place. Break hardlinks to pnpm's store before
+// applying the upstream SASL and emoji picker patches.
+for (const target of [
+  'node_modules/@xmpp/sasl-plain/index.js',
+  'node_modules/emoji-mart/dist/module.js',
+  'node_modules/emoji-mart/dist/main.js',
+]) {
+  if ((statSync(target, { throwIfNoEntry: false })?.nlink ?? 0) < 2) continue
   const tmp = mkdtempSync(join(dirname(target), '.patch-'))
   try {
     const copy = join(tmp, 'index.js')

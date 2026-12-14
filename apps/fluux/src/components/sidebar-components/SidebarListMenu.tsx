@@ -20,7 +20,8 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { SidebarMenuPortal } from './SidebarMenuPortal'
+import { SidebarMenuPortal, getKeyboardMenuPosition } from './SidebarMenuPortal'
+import { useIosSidebarTouchRelease } from './useIosSidebarTouchRelease'
 import { useClickOutside, useMenuViewportClamp } from '@/hooks'
 import { useMenuScrollDismiss } from '@/hooks/useMenuScrollDismiss'
 import { useCloseOnEscape } from '@/hooks/useCloseOnEscape'
@@ -39,8 +40,9 @@ export interface SidebarListMenuState<T> {
   isOpen: boolean
   /** Position where the menu should be rendered */
   position: MenuPosition
-  /** The item that was right-clicked/long-pressed */
+  /** The item whose menu is open. */
   targetItem: T | null
+  keyboardAnchor: HTMLElement | null
   /** Ref to attach to the menu element (for click-outside detection) */
   menuRef: RefObject<HTMLDivElement | null>
   /** Whether a long press was triggered (use to prevent click after long press) */
@@ -55,10 +57,11 @@ export interface SidebarListMenuState<T> {
 
 export interface ItemMenuProps {
   onContextMenu: (e: React.MouseEvent) => void
+  onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => void
   onTouchStart: (e: React.TouchEvent) => void
-  onTouchEnd: () => void
-  onTouchMove: () => void
-  onTouchCancel: () => void
+  onTouchEnd: (e: React.TouchEvent) => void
+  onTouchMove: (e: React.TouchEvent) => void
+  onTouchCancel: (e: React.TouchEvent) => void
 }
 
 interface SidebarListMenuProviderProps {
@@ -85,7 +88,9 @@ export function SidebarListMenuProvider<T>({
   const [isOpen, setIsOpen] = useState(false)
   const [position, setPosition] = useState<MenuPosition>({ x: 0, y: 0 })
   const [targetItem, setTargetItem] = useState<T | null>(null)
+  const [keyboardAnchor, setKeyboardAnchor] = useState<HTMLElement | null>(null)
 
+  const guardTouchRelease = useIosSidebarTouchRelease()
   const menuRef = useRef<HTMLDivElement>(null)
   const longPressTimeout = useRef<ReturnType<typeof setTimeout> | null>(null)
   const longPressTriggered = useRef(false)
@@ -116,8 +121,9 @@ export function SidebarListMenuProvider<T>({
   useCloseOnEscape(close, isOpen)
 
   // Open menu for an item
-  const openMenu = (item: T, pos: MenuPosition, anchor: Element | null = null) => {
+  const openMenu = (item: T, pos: MenuPosition, anchor: Element | null = null, keyboard = false) => {
     anchorRef.current = anchor
+    setKeyboardAnchor(keyboard && anchor instanceof HTMLElement ? anchor : null)
     clickPosition.current = pos
     setTargetItem(item)
     setPosition(pos)
@@ -135,8 +141,14 @@ export function SidebarListMenuProvider<T>({
       openMenu(item, { x: e.clientX, y: e.clientY }, e.currentTarget instanceof Element ? e.currentTarget : null)
     }
 
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+      const pos = getKeyboardMenuPosition(e)
+      if (pos) openMenu(item, pos, e.currentTarget, true)
+    }
+
     // Long-press start (mobile)
     const handleTouchStart = (e: React.TouchEvent) => {
+      guardTouchRelease(e)
       if (longPressTimeout.current) clearTimeout(longPressTimeout.current)
       longPressTriggered.current = false
       pendingItemRef.current = null
@@ -156,8 +168,10 @@ export function SidebarListMenuProvider<T>({
       }, longPressDuration)
     }
 
-    // Cancel long-press on move or end
-    const handleTouchEnd = () => {
+    const handleTouchEnd = (event: React.TouchEvent) => {
+      guardTouchRelease(event)
+      // The release that opened the menu must not click an action underneath the finger.
+      if (event.type === 'touchend' && longPressTriggered.current) event.preventDefault()
       if (longPressTimeout.current) {
         clearTimeout(longPressTimeout.current)
         longPressTimeout.current = null
@@ -167,6 +181,7 @@ export function SidebarListMenuProvider<T>({
 
     return {
       onContextMenu: handleContextMenu,
+      onKeyDown: handleKeyDown,
       onTouchStart: handleTouchStart,
       onTouchEnd: handleTouchEnd,
       onTouchMove: handleTouchEnd,
@@ -178,6 +193,7 @@ export function SidebarListMenuProvider<T>({
     isOpen,
     position,
     targetItem,
+    keyboardAnchor,
     menuRef,
     longPressTriggered,
     close,
@@ -217,12 +233,12 @@ interface SidebarListMenuPortalProps {
  * Place this at the end of your list, inside the provider.
  */
 export function SidebarListMenuPortal({ children }: SidebarListMenuPortalProps) {
-  const { isOpen, position, menuRef } = useSidebarListMenu()
+  const { isOpen, position, menuRef, keyboardAnchor } = useSidebarListMenu()
 
   if (!isOpen) return null
 
   return (
-    <SidebarMenuPortal menuRef={menuRef} position={position}>
+    <SidebarMenuPortal menuRef={menuRef} position={position} keyboardAnchor={keyboardAnchor}>
       {children}
     </SidebarMenuPortal>
   )
@@ -238,18 +254,19 @@ interface MenuButtonProps {
   icon: ReactNode
   label: string
   variant?: 'default' | 'danger'
+  disabled?: boolean
   /** Extra classes appended to the row, e.g. `py-3` for a comfortable touch target. */
   className?: string
 }
 
-export function MenuButton({ onClick, icon, label, variant = 'default', className = '', buttonRef }: MenuButtonProps) {
+export function MenuButton({ onClick, icon, label, variant = 'default', className = '', buttonRef, disabled }: MenuButtonProps) {
   const baseClasses = 'focus-ring-inset w-full px-3 py-2 touch:py-3 flex items-center gap-3 text-start transition-colors'
   const variantClasses = variant === 'danger'
     ? 'text-fluux-error hover:bg-fluux-red hover:text-white'
     : 'text-fluux-text hover:bg-fluux-brand hover:text-fluux-text-on-accent'
 
   return (
-    <button ref={buttonRef} type="button" onClick={onClick} className={`${baseClasses} ${variantClasses} ${className}`}>
+    <button ref={buttonRef} type="button" onClick={onClick} disabled={disabled} className={`${baseClasses} ${variantClasses} ${className} disabled:opacity-40 disabled:pointer-events-none`}>
       {icon}
       <span>{label}</span>
     </button>

@@ -23,6 +23,29 @@
         "dismiss": "닫기"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "여기에 표시된 지문이 아니라 서버 관리자에게 받은 SHA-256 지문을 입력하세요.",
+            "administratorFingerprint": "서버 관리자에게 받은 지문",
+            "review": "인증서 검토",
+            "intro": "Fluux가 이 인증서의 발급자를 확인하지 못했습니다. 서버 관리자가 SHA-256 지문을 알려 주었다면 아래에서 확인할 수 있습니다. 비밀번호는 인증서를 신뢰하고 연결이 확인된 후에만 전송됩니다.",
+            "account": "계정",
+            "domain": "서버",
+            "address": "주소",
+            "validity": "{{from}}부터 {{to}}까지 유효",
+            "fingerprint": "SHA-256 지문",
+            "paste": "서버 관리자에게 받은 지문 (선택 사항)",
+            "risk": "비워 두면 표시된 인증서를 확인하지 않고 신뢰하게 됩니다. 이 연결을 가로챌 수 있는 누구든 다른 인증서를 제시할 수 있습니다.",
+            "mismatch": "지문이 일치하지 않습니다.",
+            "trust": "신뢰하고 다시 시도",
+            "cancel": "취소",
+            "changedTitle": "인증서가 변경됨",
+            "trusted": "신뢰한 인증서",
+            "sent": "서버가 보낸 인증서",
+            "forget": "인증서 잊기",
+            "forgotten": "인증서를 잊었습니다. 다음 로그인부터는 일반적인 인증서 확인을 사용합니다.",
+            "notReviewable": "이 인증서는 만료되었거나 다른 이름으로 발급되어 신뢰할 수 없습니다.",
+            "failed": "이 단계를 완료하지 못했습니다: {{error}}"
+        },
         "title": "Fluux 메신저",
         "subtitle": "XMPP 서버에 연결",
         "jidLabel": "JID (Jabber ID)",
@@ -60,7 +83,8 @@
                 "expired": "서버의 인증서가 만료되었습니다. 서버 관리자에게 문의하세요. 주소가 잘못된 경우 아래 서버 필드를 수정하세요.",
                 "nameMismatch": "서버의 인증서가 다른 호스트 이름으로 발급되었습니다. 아래 서버 주소를 확인하거나 서버 관리자에게 문의하세요.",
                 "untrusted": "서버의 인증서가 자체 서명되었거나 알 수 없는 기관에서 발급되어 신뢰할 수 없습니다. 서버 주소를 확인하거나 서버 관리자에게 문의하세요.",
-                "generic": "서버의 보안 인증서를 확인할 수 없습니다. 아래 서버 주소를 확인하거나 서버 관리자에게 문의하세요."
+                "generic": "서버의 보안 인증서를 확인할 수 없습니다. 아래 서버 주소를 확인하거나 서버 관리자에게 문의하세요.",
+                "changed": "서버가 이 계정에 대해 신뢰한 인증서와 다른 인증서를 보내 로그인이 중단되었습니다. 새 인증서를 신뢰하기 전에 서버 관리자에게 확인하세요."
             }
         }
     },
@@ -98,7 +122,9 @@
         "statusPlaceholder": "무슨 일이 있나요?",
         "active": "활동 중",
         "activeNow": "지금 활동 중",
-        "idle": "유휴",
+        "idleMinutes": "유휴 {{count}}분",
+        "idleHours": "유휴 {{count}}시간",
+        "idleDays": "유휴 {{count}}일",
         "lastSeen": "마지막 접속 {{time}}",
         "justNow": "방금",
         "minutesAgo": "{{count}}분 전",
@@ -133,7 +159,8 @@
         "deleteConfirmMessage": "메시지 기록이 영구적으로 삭제됩니다.",
         "draft": "임시저장",
         "messageRequestsHeading": "메시지 요청",
-        "messageRequestPreview": "메시지 요청"
+        "messageRequestPreview": "메시지 요청",
+        "messageRequestCapNotice": "최신 메시지 {{limit}}개를 표시하고 있습니다. 나머지는 수락하면 채팅으로 이동합니다."
     },
     "contacts": {
         "noContacts": "아직 연락처가 없습니다",
@@ -683,10 +710,12 @@
         "scrollToBottom": "맨 아래로 스크롤",
         "edited": "(수정됨)",
         "originalMessage": "원본: {{body}}",
+        "originalMessageNotFound": "원본 메시지를 찾을 수 없습니다",
         "messageWasEdited": "메시지가 수정되었습니다",
         "audioFile": "오디오 파일",
         "audio": "오디오",
         "file": "파일",
+        "fileTypeText": "텍스트 파일",
         "loadingPreview": "미리보기 불러오는 중...",
         "previewUnavailable": "미리보기 사용 불가",
         "truncated": "잘림",
@@ -865,6 +894,9 @@
     "oxNotificationPreviewNeedsPassword": "알림 확장 프로그램이 암호화된 메시지를 가져올 수 있도록 비밀번호를 입력하세요.",
     "oxNotificationPreviewKeyUnavailable": "OpenPGP 키를 미리보기에 사용할 수 없습니다. OpenPGP가 잠금 해제되어 있고 키에 만료되지 않은 암호화 하위 키가 있는지 확인하세요.",
     "oxNotificationPreviewServerUnreachable": "미리보기를 설정하기 위해 서버에 연결할 수 없습니다. 연결을 확인하고 다시 시도하세요.",
+    "oxNotificationPreviewPolicyRefused": "서버가 설정한 최소 연결 수준을 충족하지 못해 미리보기를 설정하지 못했습니다. 알림은 일반 알림으로 유지됩니다.",
+    "oxNotificationPreviewPolicyUnsupported": "이 기기는 설정한 최소 연결 수준을 제공할 수 없어 미리보기가 설정되지 않았습니다. 알림은 일반 형태로 유지됩니다.",
+    "oxNotificationPreviewCertificateUntrusted": "서버 인증서가 거부되어 미리보기가 설정되지 않았습니다. 알림은 일반 형태로 유지됩니다.",
     "oxNotificationPreviewPasswordRefused": "서버가 이 비밀번호를 거부했습니다.",
     "oxNotificationPreviewPasswordSubmit": "미리 보기 켜기",
         "title": "설정",
@@ -925,6 +957,7 @@
             "toolLocations": "도구를 찾을 수 있는 곳",
             "consoleLocation": "이 모드를 활성화한 후 명령 팔레트에서 콘솔을 여세요.",
             "serverLocation": "사용자 지정 서버 입력란은 로그인 화면에 표시됩니다.",
+            "minimumLocation": "최소 연결 수준은 로그인 화면에 표시되며, 로그인 후에는 프로필 › 계정의 연결 아래에 표시됩니다.",
             "title": "고급",
             "warning": "이러한 옵션은 고급 사용자를 위한 것입니다. 변경하면 연결이 끊어지거나 보안이 약화될 수 있습니다.",
             "empty": "고급 옵션이 여기에 표시됩니다.",
@@ -1363,7 +1396,11 @@
             "indexRebuilt": "{{count}}개의 메시지가 인덱싱되었습니다",
             "logs": "로그",
             "logsDescription": "Fluux 진단 로그가 포함된 폴더를 엽니다.",
-            "openLogs": "로그 폴더 열기"
+            "openLogs": "로그 폴더 열기",
+            "saveDiagnostics": "진단 정보 저장…",
+            "saveDiagnosticsDescription": "시스템 세부 정보와 최근 7일간의 로그를 담은 텍스트 파일 하나를 저장합니다. 채팅 주소는 대체되며 아무것도 업로드되지 않습니다. 대화방 이름과 별명은 남아 있을 수 있습니다. 공유하기 전에 내용을 확인하세요.",
+            "diagnosticsSaved": "진단 정보를 저장했습니다",
+            "diagnosticsSaveFailed": "진단 정보를 저장할 수 없습니다"
         },
         "systemTray": {
             "title": "시스템 트레이",
@@ -1397,6 +1434,7 @@
         "whatsNew": "새로운 기능",
         "keyboardShortcuts": "키보드 단축키",
         "about": "정보",
+        "helpAndInfo": "도움말 및 정보",
         "reportIssue": "문제 보고",
         "logOut": "로그아웃",
         "logoutConfirm": "연결을 끊으시겠습니까?",
@@ -1423,6 +1461,8 @@
         "copyVersionInfo": "버전 정보 복사"
     },
     "profile": {
+        "trustedCertificate": "신뢰한 인증서",
+        "trustedCertificateDescription": "{{domain}}에 대한 이 서버 인증서를 신뢰했습니다. SHA-256: {{fingerprint}}",
         "authentication": "인증",
         "deviceDetails": "기기 세부 정보",
         "sessionId": "세션 ID",
@@ -1452,6 +1492,38 @@
         "priority": "우선순위",
         "offlineNotice": "오프라인 상태에서는 프로필 편집을 사용할 수 없습니다",
         "connection": "연결",
+        "tls": {
+            "level0": "수준 0 · 구식 알고리즘으로 암호화됨",
+            "level1": "수준 1 · 기존 TLS 1.2",
+            "level2": "수준 2 · 기존 TLS 1.3",
+            "level3": "수준 3 · 하이브리드 양자 내성 TLS 1.3",
+            "unknown": "암호화됨 · 수준 알 수 없음",
+            "outside-defined-levels": "암호화됨 · 정의된 수준에 해당하지 않음",
+            "plaintext": "암호화되지 않음",
+            "encrypted": "암호화됨",
+            "identity-unverified": "서버 신원이 확인되지 않음",
+            "checking": "연결 확인 중",
+            "disconnected": "연결되지 않음",
+            "details": "연결 보안",
+            "unavailable": "확인할 수 없음",
+            "route": "전송 방식",
+            "route_websocket": "브라우저가 관리하는 WebSocket",
+            "route_direct-tls": "네이티브 TCP · 직접 TLS",
+            "route_starttls": "네이티브 TCP · STARTTLS",
+            "version": "TLS 버전",
+            "suite": "암호 스위트",
+            "group": "키 교환 그룹",
+            "identity": "서버 신원",
+            "identity_pinned": "신뢰한 인증서",
+            "identity_verified": "확인됨",
+            "identity_bypassed": "우회됨",
+            "identity_unknown": "확인할 수 없음",
+            "identity_browser": "브라우저에서 관리",
+            "retired-draft": "폐기된 키 교환 초안이며 반드시 해독되었다는 뜻은 아닙니다",
+            "prohibited-rc4": "RFC 7465에서 금지한 RC4 암호 스위트",
+            "hybridNote": "수준 3은 키 교환에 관한 것이며 서버의 양자 내성 인증을 의미하지 않습니다.",
+            "reportingOnly": "현재 연결 수준은 선택한 최소 수준과 별개입니다."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "웹 푸시",
@@ -1540,6 +1612,18 @@
         "chooseDifferentSource": "다른 소스 선택",
         "takePhoto": "사진 찍기"
     },
+    "pins": {
+        "group": "고정된 대화",
+        "pinChat": "채팅 고정",
+        "unpinChat": "채팅 고정 해제",
+        "pinRoom": "대화방 고정",
+        "unpinRoom": "대화방 고정 해제",
+        "pinned": "고정됨",
+        "unpin": "고정 해제",
+        "moveLeft": "왼쪽으로 이동",
+        "moveRight": "오른쪽으로 이동",
+        "more": "고정된 대화 더 보기"
+    },
     "shortcuts": {
         "title": "키보드 단축키",
         "navigation": "탐색",
@@ -1551,12 +1635,15 @@
         "toggleLightDarkMode": "라이트/다크 모드 토글",
         "javascriptConsole": "JavaScript 콘솔 (활성화된 경우)",
         "nextUnread": "다음 읽지 않은 대화",
+        "openPinned": "고정된 대화 열기",
+        "togglePin": "대화 고정 또는 고정 해제",
         "messagesView": "메시지 보기",
         "roomsView": "대화방 보기",
         "connectionsView": "연결 보기",
         "archiveView": "보관 보기",
         "eventsView": "이벤트 보기",
         "adminView": "관리자 보기",
+        "closeConversation": "대화 닫기",
         "findInConversation": "대화에서 찾기",
         "nextMatch": "다음 일치",
         "previousMatch": "이전 일치",
@@ -1577,6 +1664,9 @@
         "notSupported": "이 서버에서는 파일 업로드가 지원되지 않습니다",
         "fileTooLarge": "파일이 너무 큽니다 (최대 {{max}}MB)",
         "failed": "업로드 실패",
+        "uploadingFile": "{{name}} 업로드 중",
+        "cancelUpload": "업로드 취소",
+        "timedOut": "업로드 시간이 초과되었습니다",
         "dropToUpload": "업로드할 파일 드롭"
     },
     "admin": {
@@ -1958,6 +2048,7 @@
         "previewBanner": "검색 결과 미리보기를 보고 있습니다",
         "goToMessage": "메시지로 이동",
         "loadingContext": "메시지 불러오는 중…",
+        "previewCapNotice": "미리보기는 메시지 {{limit}}개로 제한됩니다. 이전 메시지는 대화에 있습니다.",
         "errors": {
             "serverNeedsWords": "일대일 대화가 아니면 서버 보관함 검색에는 검색어가 필요합니다",
             "failed": "검색에 실패했습니다",
@@ -2022,10 +2113,11 @@
         "reload": "새로고침"
     },
     "readMarkers": {
-        "shareInRoom": "이 방에서 내 읽은 위치 공유",
+        "sharingRequirements": "공유 조건",
+        "shareInRoom": "내 읽은 위치 공유",
         "roomDescription": "검증된 회원 전용 비익명 방 중 목록에 공개되지 않고, 안정적인 방 식별자를 가진 참여자가 20명 미만인 방에서만 전송합니다. 암호화된 메시지는 제외됩니다.",
-        "offHidesReaders": "공유를 끄면 이 방에서 다른 사람들의 읽은 위치도 숨겨집니다.",
-        "metadata": "방과 참여자는 읽기 활동을 볼 수 있습니다. 방의 기록에 이 메타데이터가 보관될 수 있습니다. 공유를 꺼도 저장된 표시는 삭제되지 않으며 이후 업데이트만 중지됩니다.",
+        "offHidesReaders": "공유를 끄면 다른 사람의 읽은 위치가 숨겨지고 새 업데이트가 중단되지만, 보관된 위치는 삭제되지 않습니다.",
+        "metadata": "대화방은 내 읽은 위치를 받아 기록에 보관할 수 있습니다. 대화방에 있는 사람들도 볼 수 있습니다.",
         "readThroughHere": "여기까지 읽음:",
         "others_one": "+{{count}}명 더",
         "others_other": "+{{count}}명 더",
@@ -2035,7 +2127,89 @@
         "readThrough": "이 메시지까지 읽음",
         "readers": "이 메시지까지 읽음: {{names}}",
         "saveFailed": "이 기기에 선택을 저장하지 못했습니다. 여기서는 공유가 꺼져 있지만 앱을 다시 열면 공유가 재개될 수 있습니다. 저장소 접근 권한을 확인하세요.",
-        "sharedChoice": "이 선택은 같은 계정의 다른 업데이트된 앱과 동기화됩니다. 이전 앱은 여전히 자체 로컬 설정을 사용할 수 있습니다.",
+        "sharedChoice": "이 계정의 업데이트된 앱 간에 설정이 동기화됩니다. 이전 버전 앱은 자체 설정을 사용할 수 있습니다.",
         "syncFailed": "이 기기에서는 공유가 꺼져 있습니다. 계정의 선택 또는 최근 변경 사항을 확인하지 못했습니다. 다른 기기에서는 계속 공유할 수 있습니다."
+    },
+    "connectionMinimum": {
+        "label": "최소 연결 수준",
+        "none": "최솟값 없음",
+        "atLeast": "수준 {{level}} 이상",
+        "only": "수준 3만",
+        "saveReconnect": "저장 후 다시 연결",
+        "description": "이 기기의 이 계정에 적용됩니다.",
+        "checkingLevels": "사용 가능한 TLS 수준 확인 중…",
+        "levelCheckFailed": "Fluux가 TLS 수준을 확인하지 못했습니다. ‘최솟값 없음’을 선택하면 이 계정에 해당 선택이 저장됩니다.",
+        "webSocketChoice": "WebSocket으로 로그인하려면 ‘최솟값 없음’을 선택하세요. wss://에서는 서버 인증서를 확인하지만 ws://는 암호화되지 않습니다.",
+        "storageUnavailable": "Fluux가 로컬 저장소를 읽지 못했습니다. 다시 시도하기 전에 앱을 재시작하세요.",
+        "invalid": "저장된 최솟값이 잘못되었거나 지원되지 않습니다",
+        "notSaved": "선택한 수준이 저장되지 않아 이전 수준이 계속 적용됩니다. 다시 시도하세요.",
+        "accountAddress": "이 계정 주소에는 수준을 저장할 수 없습니다. 포트나 경로 없이 name@example.com 형식으로 입력하세요.",
+        "refusal": {
+            "server": {
+                "title": "서버가 최소 수준을 충족하지 않습니다",
+                "body": "로그인 데이터가 전송되지 않았습니다. 최솟값을 유지하려면 다시 연결하거나 서버 주소를 수정하세요. 그래도 이 서버를 사용하려면 더 낮은 수준을 선택하세요."
+            },
+            "unavailable": {
+                "title": "이 기기에서 최소 수준을 사용할 수 없습니다",
+                "body": "이 기기는 이 계정에 저장된 최소 수준을 제공할 수 없어 로그인 데이터가 전송되지 않았습니다. 다른 수준을 선택한 후 연결하세요."
+            },
+            "endpoint": {
+                "title": "최소 수준에는 직접 연결이 필요합니다",
+                "body": "최소 수준은 WebSocket 주소가 아닌 직접 TLS 또는 STARTTLS 연결에서만 작동하므로 로그인 데이터가 전송되지 않았습니다. 서버 주소를 비워 두거나, tls:// 또는 tcp:// 주소를 입력하거나, '최솟값 없음'을 선택하세요."
+            },
+            "changed": {
+                "title": "로그인 중에 최소 수준이 변경되었습니다",
+                "body": "로그인 데이터가 전송되기 전에 이 로그인이 중단되었습니다. 지금 선택한 수준을 사용하려면 다시 연결하세요."
+            },
+            "notSaved": {
+                "title": "최소 수준이 저장되지 않았습니다",
+                "body": "최소 수준에 대한 마지막 변경 사항을 저장할 수 없어 이전 수준이 계속 적용됩니다. 로그인 데이터가 전송되지 않았습니다. 수준을 다시 선택하거나, 연결하여 이전 수준으로 로그인하세요."
+            },
+            "invalid": {
+                "title": "최소 수준을 읽을 수 없습니다",
+                "body": "이 계정에 저장된 최소 수준을 읽을 수 없어 로그인 데이터가 전송되지 않았습니다. 수준을 선택한 후 연결하세요."
+            },
+            "setup": {
+                "title": "연결을 준비할 수 없습니다",
+                "body": "앱이 최소 수준으로 연결을 준비할 수 없어 로그인 데이터가 전송되지 않았습니다. 다시 연결하세요. 계속 실패하면 앱을 다시 시작하세요."
+            },
+            "account": {
+                "title": "계정 주소를 확인하세요",
+                "body": "이 계정 주소로는 로그인할 수 없어 로그인 데이터가 전송되지 않았습니다. 포트나 경로 없이 name@example.com 형식으로 입력한 후 연결하세요."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "TLS 수준 안내",
+        "minimumTitle": "최소 수준 안내",
+        "rule": "최소 수준을 설정하면 연결이 해당 수준을 충족하지 못할 때 Fluux가 로그인을 차단합니다.",
+        "scope": "이 수준은 Fluux와 서버 사이의 TLS를 설명하며, 메시지의 종단 간 암호화나 서버 간 연결을 설명하는 것이 아닙니다.",
+        "requirements": "수준 1–3은 검증된 서버 신원, 승인된 암호 스위트 및 승인된 키 교환 방식을 요구합니다. 데스크톱 앱에서는 이 계정에 대해 신뢰한 인증서도 지문을 비교하지 않았더라도 인정됩니다.",
+        "requirementsMobile": "수준 1–3은 검증된 서버 신원, 승인된 암호 스위트 및 승인된 키 교환 방식을 요구합니다. 서버 관리자가 알려 준 지문과 일치하는지 확인하고 이 계정에서 신뢰한 인증서는 서버 신원을 검증한 것으로 인정됩니다. 연결은 여전히 해당 수준의 암호화 요건을 충족해야 합니다.",
+        "level": "수준 {{level}}",
+        "level1": "고전적 키 교환을 사용하는 TLS 1.2.",
+        "level2": "고전적 키 교환을 사용하는 TLS 1.3.",
+        "level3": "하이브리드 양자 내성 키 교환(고전적 방식 및 ML-KEM)을 사용하는 TLS 1.3.",
+        "level0": "수준 0은 오래된 알고리즘을 경고하며, 최소 수준으로 선택할 수 없습니다.",
+        "none": "TLS 수준 요구 사항을 추가하지 않고 일반적인 협상을 유지합니다.",
+        "accept1": "수준 1, 2, 3을 허용합니다.",
+        "accept2": "수준 2, 3을 허용합니다.",
+        "accept3": "수준 3만 허용합니다.",
+        "availability": "새 선택 항목은 현재 연결 수준이 아니라 이 앱 빌드가 강제할 수 있는 수준에 따라 달라집니다."
+    },
+    "preview": {
+        "pollClosed": "투표 종료됨: {{title}}",
+        "photo": "사진",
+        "video": "동영상",
+        "audio": "오디오",
+        "code": "코드",
+        "text": "텍스트",
+        "pdf": "PDF",
+        "book": "도서",
+        "spreadsheet": "스프레드시트",
+        "presentation": "프레젠테이션",
+        "document": "문서",
+        "archive": "아카이브 파일",
+        "file": "파일"
     }
 }

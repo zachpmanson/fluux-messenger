@@ -55,8 +55,16 @@ fn mechanisms(parent: &Node, ns: &str) -> Vec<String> {
         .collect()
 }
 
-fn local_part(r: &Request) -> Result<&str> {
-    r.account.split('@').next().context("user")
+/// Sends a credential-bearing element only while the caller's policy is current, and holds the
+/// policy against retirement for the write itself: the floor can change while the server is still
+/// answering features or a FAST verdict, and a check made earlier would not cover the write.
+fn send_credential(x: &mut Xmpp, r: &Request, text: &str) -> Result<()> {
+    admitted(r, || x.send(text))
+}
+
+fn local_part(r: &Request) -> Result<String> {
+    let account = r.wire_account();
+    Ok(account.split('@').next().context("user")?.to_owned())
 }
 
 /// XEP-0484: `authcid NUL HMAC-SHA-256(token, "Initiator" || cb-data)`, with no channel binding.
@@ -87,7 +95,10 @@ fn verdict(x: &mut Xmpp, r: &Request) -> Result<Option<Option<FastToken>>> {
                 .child("authorization-identifier", SASL2)
                 .context("authorization identifier")?;
             let (bare, resource) = jid.text.split_once('/').context("bound resource")?;
-            ensure!(bare == r.account && !resource.is_empty(), "bound account");
+            ensure!(
+                same_bare_jid(bare, &r.account) && !resource.is_empty(),
+                "bound account"
+            );
             let token = reply.child("token", FAST).map(|t| FastToken {
                 token: t.attr("token").to_owned(),
                 expiry: t.attr("expiry").to_owned(),
@@ -120,12 +131,16 @@ fn sasl2(
             Purpose::Session => format!("<fast xmlns='{FAST}'/>{request}"),
             Purpose::Invalidate => format!("<fast xmlns='{FAST}' invalidate='true'/>"),
         };
-        x.send(&authenticate_element(
+        send_credential(
+            x,
             r,
-            FAST_MECHANISM,
-            &token_response(user, &r.fast_token),
-            &extra,
-        ))?;
+            &authenticate_element(
+                r,
+                FAST_MECHANISM,
+                &token_response(&user, &r.fast_token),
+                &extra,
+            ),
+        )?;
         if let Some(token) = verdict(x, r)? {
             if purpose == Purpose::Session {
                 *issued = token;
@@ -140,12 +155,16 @@ fn sasl2(
         mechanisms(auth, SASL2).iter().any(|m| m == "PLAIN"),
         "PLAIN unavailable"
     );
-    x.send(&authenticate_element(
+    send_credential(
+        x,
         r,
-        "PLAIN",
-        &B64.encode(format!("\0{user}\0{}", r.password)),
-        if fast { &request } else { "" },
-    ))?;
+        &authenticate_element(
+            r,
+            "PLAIN",
+            &B64.encode(format!("\0{user}\0{}", r.password)),
+            if fast { &request } else { "" },
+        ),
+    )?;
     *issued = verdict(x, r)?.ok_or(Refused)?;
     Ok(())
 }
@@ -160,10 +179,14 @@ fn legacy(x: &mut Xmpp, r: &Request, features: &Node, opening: &str) -> Result<(
         "PLAIN unavailable"
     );
     ensure!(!r.password.is_empty(), "no password");
-    x.send(&format!(
-        "<auth xmlns='{SASL}' mechanism='PLAIN'>{}</auth>",
-        B64.encode(format!("\0{}\0{}", local_part(r)?, r.password))
-    ))?;
+    send_credential(
+        x,
+        r,
+        &format!(
+            "<auth xmlns='{SASL}' mechanism='PLAIN'>{}</auth>",
+            B64.encode(format!("\0{}\0{}", local_part(r)?, r.password))
+        ),
+    )?;
     let auth = stanza(&x.next()?)?;
     ensure!(auth.ns == SASL, "SASL reply");
     if auth.name == "failure" {
@@ -182,7 +205,10 @@ fn legacy(x: &mut Xmpp, r: &Request, features: &Node, opening: &str) -> Result<(
         .and_then(|b| b.child("jid", BIND))
         .context("bind JID")?;
     ensure!(
-        jid.text.split('/').next() == Some(r.account.as_str()),
+        jid.text
+            .split('/')
+            .next()
+            .is_some_and(|bare| same_bare_jid(bare, &r.account)),
         "bound account"
     );
     Ok(())
@@ -214,9 +240,15 @@ pub(super) fn sign_in(
     if (fast_only || purpose == Purpose::Invalidate) && !fast {
         return Err(FastUnavailable.into());
     }
-    match auth {
+    let result = match auth {
         Some(auth) => sasl2(x, r, auth, fast, purpose, issued),
         None => legacy(x, r, features, opening),
+    };
+    if !fast && r.password.is_empty() && !r.fast_token.is_empty() {
+        // No credential was sent. Keep the existing error for retry and token bookkeeping.
+        result.context(Reason::FastUnavailable)
+    } else {
+        result
     }
 }
 
@@ -274,11 +306,6 @@ mod tests {
         features: Node,
     ) -> (Result<()>, Option<FastToken>, Vec<String>) {
         exchange_for(Purpose::Session, replies, r, features)
-    }
-
-    fn fast_only(r: Request, features: Node) -> (Result<()>, Vec<String>) {
-        let (result, _, sent) = exchange_with((Purpose::Session, true), vec![], r, features);
-        (result, sent)
     }
 
     fn exchange_for(
@@ -488,22 +515,52 @@ mod tests {
         assert!(result.unwrap_err().is::<Refused>());
     }
 
+    fn request_without_credential_write(password: &str) -> Request {
+        let mut r = request("stored-token", password);
+        r.gate = Some(Arc::new(|_| {
+            panic!("a missing mechanism must not reach the credential gate")
+        }));
+        r
+    }
+
     #[test]
     fn an_endpoint_without_fast_is_skipped_while_another_may_offer_it() {
-        let (result, sent) = fast_only(request("stored-token", "synthetic"), features(false));
+        let (result, _, _) = exchange_with(
+            (Purpose::Session, true),
+            vec![],
+            request_without_credential_write("synthetic"),
+            features(false),
+        );
         assert!(result.unwrap_err().is::<FastUnavailable>());
-        assert!(sent.is_empty());
+    }
+
+    #[test]
+    fn token_only_lookup_reports_absent_fast_without_sending_a_credential() {
+        // Missing FAST and an explicit token refusal need different diagnostic reasons.
+        let sasl2_without_fast = xml::parse(format!(
+            "<features xmlns='{STREAM}'><authentication xmlns='{SASL2}'><mechanism>PLAIN</mechanism><inline><bind xmlns='{BIND2}'/></inline></authentication></features>"
+        ).as_bytes()).unwrap();
+        for (offered, refused_before_diagnostics) in
+            [(features(false), false), (sasl2_without_fast, true)]
+        {
+            let (result, _, _) = exchange(vec![], request_without_credential_write(""), offered);
+            let error = result.unwrap_err();
+            assert!(matches!(
+                Reason::failure(&error, false),
+                Reason::FastUnavailable
+            ));
+            assert_eq!(error.is::<Refused>(), refused_before_diagnostics);
+        }
     }
 
     #[test]
     fn invalidation_needs_fast_on_the_endpoint() {
-        let (result, _, sent) = exchange_for(
+        let (result, _, _) = exchange_for(
             Purpose::Invalidate,
             vec![],
-            request("stored-token", ""),
+            request_without_credential_write(""),
             features(false),
         );
         assert!(result.unwrap_err().is::<FastUnavailable>());
-        assert!(sent.is_empty());
     }
 }

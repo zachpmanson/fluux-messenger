@@ -16,23 +16,9 @@ overrides:
   esbuild: ^0.28.2
   eslint-plugin-react>eslint: ^10.0.0
   # pnpm import does not preserve npm's resolutions for `latest` tags.
-  react-scan>react-doctor: 0.9.18
+  react-scan>react-doctor: 0.9.23
   react-scan>react-grab: 0.2.0
 
 allowBuilds:
   esbuild@0.28.2: true
   fsevents@2.3.3: true
-
-minimumReleaseAgeExclude:
-  - '@tauri-apps/cli-darwin-arm64@2.13.0'
-  - '@tauri-apps/cli-darwin-x64@2.13.0'
-  - '@tauri-apps/cli-linux-arm-gnueabihf@2.13.0'
-  - '@tauri-apps/cli-linux-arm64-gnu@2.13.0'
-  - '@tauri-apps/cli-linux-arm64-musl@2.13.0'
-  - '@tauri-apps/cli-linux-riscv64-gnu@2.13.0'
-  - '@tauri-apps/cli-linux-x64-gnu@2.13.0'
-  - '@tauri-apps/cli-linux-x64-musl@2.13.0'
-  - '@tauri-apps/cli-win32-arm64-msvc@2.13.0'
-  - '@tauri-apps/cli-win32-ia32-msvc@2.13.0'
-  - '@tauri-apps/cli-win32-x64-msvc@2.13.0'
-  - '@tauri-apps/cli@2.13.0'

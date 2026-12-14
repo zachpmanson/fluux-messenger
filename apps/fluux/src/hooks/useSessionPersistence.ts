@@ -1,13 +1,13 @@
 import { prepareNativePushAccount } from '@/hooks/useNativePush'
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { connectionStore, useXMPPContext, useConnectionActions, getBareJid, getDomain, deleteFastToken } from '@fluux/sdk'
-import { useRosterStore, useConnectionStore } from '@fluux/sdk/react'
+import { ConnectionCancelledError, connectionStore, useXMPPContext, useConnectionActions, getBareJid, getDomain, deleteFastToken, classifyConnectionError } from '@fluux/sdk'
+import { useConnectionStore } from '@fluux/sdk/react'
 import type { ConnectOptions, LoginPrefill } from '@fluux/sdk'
 import { getResource } from '@/utils/xmppResource'
 import { platform } from '@/platform'
 import { getCredentials, hasSavedCredentials } from '@/utils/keychain'
-import { getReconnectIntent } from '@/utils/reconnectIntent'
+import { isStartupReconnectAllowed } from '@/utils/reconnectIntent'
 import { isShuttingDown } from '@/utils/appShutdown'
 import { getConnectionServerOptions } from '@/config/wellKnownServers'
 import { standaloneStartupReconnect } from '@/utils/startupReconnect'
@@ -20,10 +20,6 @@ import {
   clearSession,
   getSession,
   saveSession,
-  getSavedRoster,
-  getSavedServerInfo,
-  getSavedProfile,
-  getSavedOwnResources,
   type SessionData,
 } from '@/utils/sessionStorage'
 
@@ -42,11 +38,11 @@ export interface SessionPersistence {
 
 /**
  * Whether a reopen will reconnect by itself: a tab session, a remembered FAST
- * token or a native keychain password, unless the user logged out, the app is
- * quitting, or a login link (web: URL parameters) names another account.
+ * token or a native keychain password, unless the user stopped reconnecting,
+ * the app is quitting, or a login link (web: URL parameters) names another account.
  */
 export function startupReconnectExpected(): boolean {
-  if (getReconnectIntent() === 'logged-out' || isShuttingDown()) return false
+  if (!isStartupReconnectAllowed() || isShuttingDown()) return false
   if (useLoginPrefillStore.getState().prefill) return false
   return getSession() !== null || standaloneStartupReconnect() !== null
 }
@@ -70,15 +66,6 @@ export function useSessionPersistence(claimConnection?: (jid: string) => Promise
   // All other values are read via getState() to avoid render loops during connection
   // when serverInfo, httpUploadService, ownAvatarHash, etc. update frequently.
   const status = useConnectionStore((s) => s.status)
-  // NOTE: We intentionally do NOT subscribe to contacts or rooms Maps here.
-  // Subscribing to entire Maps causes render loops during connection when many
-  // contacts/rooms are loaded. Instead, we access them via .getState() when
-  // needed (in beforeunload handler) and save periodically with an interval.
-  const setContacts = useRosterStore((s) => s.setContacts)
-  const setServerInfo = useConnectionStore((s) => s.setServerInfo)
-  const setHttpUploadService = useConnectionStore((s) => s.setHttpUploadService)
-  const setOwnNickname = useConnectionStore((s) => s.setOwnNickname)
-  const updateOwnResource = useConnectionStore((s) => s.updateOwnResource)
   const autoReconnectCheckedRef = useRef(false)
   const isResumptionRef = useRef(false)
   const keychainRetryAttempted = useRef(false)
@@ -101,11 +88,6 @@ export function useSessionPersistence(claimConnection?: (jid: string) => Promise
   // Note: SM state is now managed by SDK's storage adapter.
   // The SDK automatically loads SM state on connect and persists it on enable/resume.
 
-  // Restore avatar from cache without subscribing to store
-  const restoreOwnAvatarFromCache = useCallback(async (avatarHash: string) => {
-    return client.profile.restoreOwnAvatarFromCache(avatarHash)
-  }, [client])
-
   // Every way a startup ends goes through here.
   const endStartup = useCallback(() => {
     setStartupPending(false)
@@ -113,13 +95,13 @@ export function useSessionPersistence(claimConnection?: (jid: string) => Promise
   }, [])
 
   const startupObsolete = useCallback(
-    (epoch: number) => epoch !== startupEpochRef.current || getReconnectIntent() === 'logged-out' || isShuttingDown(),
+    (epoch: number) => epoch !== startupEpochRef.current || !isStartupReconnectAllowed() || isShuttingDown(),
     [],
   )
 
   // The one place a startup path connects. Nothing happens for an attempt that
-  // was replaced by a login link, logged out or overtaken by a shutdown in the
-  // meantime. With `saveForReload`, the tab session that reloads sign in from
+  // was replaced by a login link, cancelled, logged out or overtaken by shutdown.
+  // With `saveForReload`, the tab session that reloads sign in from
   // is saved with this sign-in's credentials as soon as the server accepts it,
   // so a password changed during the setup that follows replaces them; nothing
   // is saved for an attempt that was replaced, logged out or overtaken by then.
@@ -150,55 +132,20 @@ export function useSessionPersistence(claimConnection?: (jid: string) => Promise
     startupEpochRef.current += 1
     clearQueuedDeepLinks()
     useLoginPrefillStore.getState().setPrefill(prefill)
-    if (connectionStore.getState().status !== 'disconnected') void clientRef.current.disconnect()
+    if (connectionStore.getState().status !== 'disconnected') {
+      // The link replaces the saved account, so the session being signed in with goes now.
+      if (getSession()) clearSession()
+      void clientRef.current.disconnect()
+    }
     endStartup()
   }, [endStartup])
 
   // ── Path A: sessionStorage has credentials (page reload within same tab) ──
-  // SM resumption is attempted first by the SDK. We restore cached state
-  // in case SM succeeds (server only sends deltas).
   const reconnectFromSession = useCallback(async (epoch: number, session: SessionData) => {
     isResumptionRef.current = true
 
-    // Restore roster (for SM resumption case where server sends deltas)
-    const savedRoster = getSavedRoster(session.jid)
-    if (savedRoster) {
-      setContacts(savedRoster, getBareJid(session.jid))
-    }
-
-    // Restore server discovery info
-    const savedServerInfo = getSavedServerInfo(session.jid)
-    if (savedServerInfo) {
-      if (savedServerInfo.serverInfo) {
-        setServerInfo(savedServerInfo.serverInfo)
-      }
-      if (savedServerInfo.httpUploadService) {
-        setHttpUploadService(savedServerInfo.httpUploadService)
-      }
-    }
-
-    // Note: Presence state is now restored by XState machine's native persistence
-    // in XMPPProvider (key: 'fluux:presence-machine')
-
-    // Restore profile data (nickname, avatar from cache)
-    const savedProfile = getSavedProfile(session.jid)
-    if (savedProfile) {
-      if (savedProfile.ownNickname) {
-        setOwnNickname(savedProfile.ownNickname)
-      }
-    }
-
-    // Restore own resources (other connected devices)
-    const savedOwnResources = getSavedOwnResources(session.jid)
-    if (savedOwnResources && savedOwnResources.size > 0) {
-      savedOwnResources.forEach((resource, resourceKey) => {
-        updateOwnResource(resourceKey, resource.show, resource.priority, resource.status, resource.lastInteraction, resource.client)
-      })
-    }
-
     // Auto-reconnect with stored credentials (password from sessionStorage)
-    // Note: SDK automatically loads SM state from storage and attempts resumption
-    // Room joining is now handled by the SDK's readStateStorage, not sessionStorage
+    // The SDK restores its own snapshot and stream-management state before it connects.
     const resource = getResource()
     const hasNativeConnectionKeepalive = platform().hasNativeConnectionKeepalive
     console.log('[Auth] Reconnecting on page reload with password (SDK will attempt SM resumption first)')
@@ -219,21 +166,20 @@ export function useSessionPersistence(claimConnection?: (jid: string) => Promise
 
     try {
       await prepareNativePushAccount(session.jid)
-      const connecting = startupConnect(epoch, buildStartupConnectionOptions(
+      await startupConnect(epoch, buildStartupConnectionOptions(
         { jid: session.jid, password: session.password, ...serverOptions, resource, lang: i18n.language },
         { kind: 'session', hasNativeConnectionKeepalive, rememberSession },
       ))
-      if (savedProfile?.ownAvatarHash) {
-        // The SDK establishes account ownership before accepting cached avatar results.
-        restoreOwnAvatarFromCache(savedProfile.ownAvatarHash).catch(() => {})
-      }
-      await connecting
     } catch (err) {
-      console.log('[Auth] Reconnection failed:', err instanceof Error ? err.message : err)
-      clearSession()
+      // A retired request may finish after its replacement signed in, whose session this is now.
+      if (err instanceof ConnectionCancelledError) return
+      const message = err instanceof Error ? err.message : String(err)
+      console.log('[Auth] Reconnection failed:', message)
+      // A refused transport does not invalidate the saved account credentials.
+      if (classifyConnectionError(err) !== 'connection-policy') clearSession()
       isResumptionRef.current = false
     }
-  }, [claimConnection, i18n.language, restoreOwnAvatarFromCache, setContacts, setHttpUploadService, setOwnNickname, setServerInfo, startupConnect, updateOwnResource])
+  }, [claimConnection, i18n.language, startupConnect])
 
   // ── Path B: FAST token auto-connect (new tab, no sessionStorage) ──
   // When the user closed the tab, sessionStorage is lost but a FAST token
@@ -381,14 +327,9 @@ export function useSessionPersistence(claimConnection?: (jid: string) => Promise
     if (autoReconnectCheckedRef.current || status !== 'disconnected') return
     autoReconnectCheckedRef.current = true
 
-    // Single source of truth: if the user deliberately logged out, never
-    // auto-reconnect — no matter which credential (sessionStorage session,
-    // FAST token or keychain password) happened to survive cleanup, and
-    // regardless of the webview reload that resets the in-memory guard above.
-    // The intent is persisted in localStorage so it survives that reload;
-    // logout sets it synchronously before any cleanup runs. This replaces the
-    // previous "delete the credential fast enough to beat the reload" race
-    // with a guard that runs first. `startupPending` already folded it in.
+    // Surviving credentials do not override logout or this desktop session's
+    // cancellation. Both stops survive reload; only logout survives a fresh
+    // launch. `startupPending` already applied that startup-only gate.
     if (!startupPending) return
     void runStartup(startupEpochRef.current)
   }, [status, startupPending, runStartup])
@@ -435,7 +376,10 @@ export function useSessionPersistence(claimConnection?: (jid: string) => Promise
     }
     const savedJid = localStorage.getItem('xmpp-last-jid')
     const savedServer = localStorage.getItem('xmpp-last-server')
-    if (!platform().nativeKeychain || !hasSavedCredentials() || keychainRetryAttempted.current || !savedJid) {
+    // A policy refusal says nothing about the password, and retrying would sign in
+    // under the floor the person was replacing.
+    const refusedByPolicy = classifyConnectionError(connectionStore.getState().error ?? '') === 'connection-policy'
+    if (refusedByPolicy || !platform().nativeKeychain || !hasSavedCredentials() || keychainRetryAttempted.current || !savedJid) {
       endStartup()
       return
     }
