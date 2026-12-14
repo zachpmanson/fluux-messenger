@@ -38,6 +38,29 @@ stop, not an invitation to reset `master`. Git writes temporary tree objects.
 - `master` is the reviewed deploy tree. Naboo pins a specific commit on this
   branch. Publishing source is not permission to switch the host.
 
+## Guard pushes in each clone
+
+Read [AGENTS.md](AGENTS.md). From a reviewed `origin/master` checkout, run
+`./scripts/sync-upstream.sh --install-hook`. This installs a standalone copy of
+that script as the clone's `pre-push` hook, shared across its linked worktrees.
+It is safe to repeat for an identical copy. A different existing hook or custom
+`core.hooksPath` needs manual review. When updating, compare the installed copy
+with the previously reviewed version before replacing it; never discard another
+hook. Git doesn't propagate hooks to new clones.
+
+For pushes to `master`, `main`, `nix`, `feat/*`, `stack/*` or `fix/*`, the hook
+reads the destination heads, overlays Git's proposed ref updates and replays the
+manifest **from the proposed master commit**. It doesn't run code from those
+commits or trust the current checkout or cached `origin/*` refs. Missing objects,
+conflicts, deletions, non-fast-forwards and a different resulting tree stop the
+push. Fetch the fork and review the inputs if it fails. Scratch pushes such as
+`beltino/example` don't change the stack. `bash scripts/test-fork-push.sh` tests
+real pushes to a temporary local bare repository.
+
+This is a local check, not a server policy. Git doesn't tell `pre-push` whether
+`--atomic` was requested. Use it explicitly, coordinate ref holds and verify
+afterward: another writer can still move a ref between inspection and publication.
+
 ## Reading and changing the stack
 
 The ordered manifest is the **only** list of inputs. Each row is
