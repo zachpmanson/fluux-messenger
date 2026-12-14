@@ -53,6 +53,14 @@ describe('useStaticContextLanding', () => {
     expect(row.classList.contains('message-highlight-persistent')).toBe(true)
   })
 
+  it('positions a thread row without adding a persistent highlight', () => {
+    mount({ rowId: 'row-1', key: 'thread-open', highlight: false })
+    runFrames(3)
+
+    expect(scroller.scrollTop).toBe(1000 - 600 / 3)
+    expect(row.classList.contains('message-highlight-persistent')).toBe(false)
+  })
+
   it('waits while the preview context is still loading, then lands once', () => {
     const { rerender } = mount({ rowId: 'row-1', key: 'result-1', holding: true })
     runFrames(3)
