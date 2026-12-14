@@ -9,6 +9,7 @@ import { describe, it, expect, vi, test, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import type { PresenceShow } from '@fluux/sdk'
 import { Avatar, getConsistentTextColor } from './Avatar'
+import { useSettingsStore } from '@/stores/settingsStore'
 
 // Mock the SDK color generation
 vi.mock('@fluux/sdk', () => ({
@@ -326,6 +327,10 @@ describe('Avatar', () => {
   })
 
   describe('Shape', () => {
+    afterEach(() => {
+      useSettingsStore.getState().setAvatarShape('circle')
+    })
+
     test('Avatar defaults to a circle', () => {
       const { container } = render(<Avatar identifier="emma@fluux.chat" name="Emma" />)
       expect((container.firstChild as HTMLElement).className).toContain('rounded-full')
@@ -336,6 +341,35 @@ describe('Avatar', () => {
       const root = container.firstChild as HTMLElement
       expect(root.className).toContain('rounded-[28%]')
       expect(root.className).not.toContain('rounded-full')
+    })
+
+    test('a person follows the avatarShape setting, and their square is a TRUE square', () => {
+      useSettingsStore.getState().setAvatarShape('square')
+      const { container } = render(<Avatar identifier="emma@fluux.chat" name="Emma" />)
+      const root = container.firstChild as HTMLElement
+      expect(root.className).toContain('rounded-none')
+      expect(root.className).not.toContain('rounded-full')
+      expect(root.className).not.toContain('rounded-[28%]')
+    })
+
+    test('a room respects the square setting: TRUE square when it is on', () => {
+      // #11 — a MUC icon must honor the square setting too, not stay a squircle.
+      useSettingsStore.getState().setAvatarShape('square')
+      const { container } = render(
+        <Avatar identifier="team@conference.fluux.chat" name="Team" shape="square" />
+      )
+      const root = container.firstChild as HTMLElement
+      expect(root.className).toContain('rounded-none')
+      expect(root.className).not.toContain('rounded-[28%]')
+      expect(root.className).not.toContain('rounded-full')
+    })
+
+    test('a room keeps its rounded square when the setting is circle, to stay distinct from people', () => {
+      useSettingsStore.getState().setAvatarShape('circle')
+      const { container } = render(
+        <Avatar identifier="team@conference.fluux.chat" name="Team" shape="square" />
+      )
+      expect((container.firstChild as HTMLElement).className).toContain('rounded-[28%]')
     })
 
     test('square avatar uses a proportional radius so it stays square at every size (a fixed 12px is a circle at 24px)', () => {

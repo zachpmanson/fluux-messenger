@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { generateConsistentColorHexSync, type PresenceStatus, type PresenceShow } from '@fluux/sdk'
 import { APP_OFFLINE_PRESENCE_COLOR, PRESENCE_COLORS, PRESENCE_CSS_VARS } from '@/constants/ui'
 import { resolvePresenceDisplay } from '@/utils/presence'
+import { useSettingsStore } from '@/stores/settingsStore'
 import { ensureContrastWithWhite } from '@/utils/contrastColor'
 
 /**
@@ -120,8 +121,12 @@ export interface AvatarProps {
   forceOffline?: boolean
 
   /**
-   * Avatar shape. People are circular; rooms/groups are rounded squares.
-   * @default 'circle'
+   * Avatar shape. Rooms/groups pass 'square' explicitly (the "room" marker,
+   * see SQUARE_RADIUS). Its effective shape follows the user's `avatarShape`
+   * setting: a rounded square (28%) when the setting is circle — so a room
+   * stays distinguishable from a circular person — and a true square when the
+   * setting is square, so MUC icons respect the square setting too. Left unset,
+   * a person's avatar follows the setting directly (circle or true square).
    */
   shape?: 'circle' | 'square'
 }
@@ -297,8 +302,14 @@ export function Avatar({
   fallbackTextColor,
   presenceHalo = false,
   forceOffline = false,
-  shape = 'circle',
+  shape,
 }: AvatarProps) {
+  // Rooms pass shape="square" explicitly; a person leaves it unset and follows
+  // the setting. The shape setting applies to BOTH: when it's 'square', rooms
+  // and people alike are true squares. When it's 'circle', a person is a
+  // circle (rounded-full) while a room keeps its rounded square (SQUARE_RADIUS)
+  // so the two stay distinguishable in the sidebar.
+  const preferredShape = useSettingsStore((s) => s.avatarShape)
   // Generate consistent background color from identifier, or use custom fallbackColor
   const backgroundColor = fallbackColor
     || ensureContrastWithWhite(generateConsistentColorHexSync(identifier, { saturation: 60, lightness: 45 }))
@@ -310,7 +321,12 @@ export function Avatar({
   // Get size classes
   const sizeClasses = SIZES[size]
 
-  const radiusClass = shape === 'square' ? SQUARE_RADIUS : 'rounded-full'
+  // Square setting wins: true square for people AND rooms alike. Otherwise a
+  // room (shape="square") keeps its rounded square and a person is a circle.
+  const radiusClass =
+    preferredShape === 'square' ? 'rounded-none'
+      : shape === 'square' ? SQUARE_RADIUS
+        : 'rounded-full'
 
   // Determine presence color
   // Uses CSS custom properties for smooth color transitions between states
