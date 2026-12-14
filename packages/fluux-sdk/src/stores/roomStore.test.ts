@@ -4095,6 +4095,18 @@ describe('roomStore', () => {
       )
     })
 
+    it.each([false, true])('uses the room stanza ID even when another row has it as its client ID (target first: %s)', async (targetFirst) => {
+      const jid = 'test@conference.example.com'
+      const twin = { ...createMessage('room-id', jid, 'eve', 'different message'), stanzaId: 'different-room-id' }
+      const selected = { ...createMessage('client-id', jid, 'alice', 'thread reply'), stanzaId: 'room-id', threadId: 'thread' }
+      roomStore.getState().addRoom(createRoom(jid), targetFirst ? [selected, twin] : [twin, selected])
+
+      await roomStore.getState().updateReactions(jid, 'room-id', 'bob', ['👍'])
+
+      expect(roomWindow(jid).find(row => row.id === selected.id)?.reactions).toEqual({ '👍': ['bob'] })
+      expect(roomWindow(jid).find(row => row.id === twin.id)?.reactions).toBeUndefined()
+    })
+
     it('should find message by originId when a reaction references the sender id', () => {
       const messages = [createMessage('muc-rewritten-id', 'test@conference.example.com', 'alice', 'Hello')]
       messages[0].originId = 'sender-origin-uuid'

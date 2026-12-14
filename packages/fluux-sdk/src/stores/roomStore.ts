@@ -26,6 +26,7 @@ import { setTypingTimeout, clearTypingTimeout } from './typingTimeout'
 import {
   findMessageById,
   findMessageIndexById,
+  findPublicRoomReactionIndex,
   findMessageRowIndex,
   identityKeys,
   mergeableOccupantCandidates,
@@ -1202,7 +1203,7 @@ export interface RoomState {
     onAccepted?: () => void
   }) => void
   waitForMessageArrivals: (roomJid: string) => Promise<boolean> | undefined
-  updateReactions: (roomJid: string, messageId: string, reactorNick: string, emojis: string[]) => void
+  updateReactions: (roomJid: string, messageId: string, reactorNick: string, emojis: string[], whisper?: true) => void
   resolveCorrectionReferences: (roomJid: string, targetId: string, actor: MessageActor) => Promise<CorrectionReferences | null | undefined>
   saveDateLookupPage: (roomJid: string, messages: RoomMessage[], reachesLive: boolean) => Promise<boolean>
   reconcileHistoryMessages: (messages: RoomMessage[], options?: { retractionsOnly?: boolean }) => Promise<RoomMessage[]>
@@ -2526,7 +2527,7 @@ export const roomStore = createStore<RoomState>()(
     return pending.then(isCurrent)
   },
 
-  updateReactions: async (roomJid, messageId, reactorNick, emojis) => {
+  updateReactions: async (roomJid, messageId, reactorNick, emojis, whisper) => {
     const pending = roomMessageArrivals.get(roomJid)
     if (pending) {
       const isCurrent = captureRoomCacheRead(roomJid)
@@ -2534,7 +2535,15 @@ export const roomStore = createStore<RoomState>()(
       if (!isCurrent()) return
     }
     const isCurrent = captureRoomCacheRead(roomJid)
-    const residentTarget = get().getMessage(roomJid, messageId)
+    const archiveOnly = !whisper && get().rooms.get(roomJid)?.supportsMAM === true
+    const targetIndex = (rows: RoomMessage[]) => whisper
+      ? findMessageIndexById(rows, messageId)
+      : findPublicRoomReactionIndex(rows, messageId, archiveOnly)
+    const currentTarget = () => {
+      const rows = get().messages.get(roomJid) ?? []
+      return rows[targetIndex(rows)]
+    }
+    const residentTarget = currentTarget()
     let residentUpdate: RoomMessage | undefined
     const persistReactions = (persist: () => Promise<unknown>) => {
       void handoffMessageUpdate('room', roomJid, isCurrent, {
@@ -2542,9 +2551,11 @@ export const roomStore = createStore<RoomState>()(
         fields: ['reactions'],
         matchesTarget: message => !!residentTarget && matchesCorrectionTarget(message, residentTarget),
         applyResident: async (_result, isLatest) => {
-          const target = get().getMessage(roomJid, messageId)
+          const target = currentTarget()
           const before = target?.reactions
-          const cached = residentUpdate ?? await messageCache.getMessageByReference('room', roomJid, messageId, target?.from)
+          const cached = residentUpdate ?? (archiveOnly
+            ? await messageCache.getMessageByStanzaId('room', roomJid, messageId)
+            : await messageCache.getMessageByReference('room', roomJid, messageId, target?.from))
           if (!cached || !isCurrent() || !isLatest(cached, 'reactions')) return
           set(state => {
             const rows = state.messages.get(roomJid) ?? []
@@ -2562,9 +2573,8 @@ export const roomStore = createStore<RoomState>()(
       const existing = newRooms.get(roomJid)
       if (!existing) return state
 
-      // Resolve to a single target: id/stanzaId win, origin-id is fallback only.
       const resident = state.messages.get(roomJid) ?? []
-      const targetIdx = findMessageIndexById(resident, messageId)
+      const targetIdx = targetIndex(resident)
       let updatedMessage: RoomMessage | undefined
       const newMessages = targetIdx === -1 ? resident : resident.map((msg, i) => {
         if (i !== targetIdx) return msg
@@ -2614,7 +2624,7 @@ export const roomStore = createStore<RoomState>()(
         // Message not in memory — update reactions directly in IndexedDB cache
         // so the correct state is restored when the message is loaded later
         logInfo(`Reaction for message ${messageId} not in memory — updating in cache`)
-        persistReactions(() => messageCache.updateMessageReactions('room', roomJid, messageId, reactorNick, emojis))
+        persistReactions(() => messageCache.updateMessageReactions('room', roomJid, messageId, reactorNick, emojis, archiveOnly || undefined))
       }
 
       const written = withRoomMessageWindow(state, roomJid, newMessages)

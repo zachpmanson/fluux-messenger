@@ -403,10 +403,29 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
         mediaAutoLoad={mediaAutoLoad}
         rootClassName="flex flex-1 min-h-0 relative"
         xmppMessages={displayMessages}
-        renderXmppList={(messages, listId, landOn) => (
+        renderXmppList={(messages, listId, landOn, selection) => (
           <RoomMessageList
             threadListId={listId}
             threadLanding={landOn}
+            sendReaction={account && selection.type === 'groupchat' && threadSendBlockReason === null ? async (roomJid, archiveId, emojis) => {
+              const readCurrent = () => {
+                if (threadDraftAccount() !== account || connectionStore.getState().status !== 'online' ||
+                    roomJid !== selection.conversationId) return undefined
+                const state = roomStore.getState()
+                const room = state.activeRoom()
+                if (room?.jid !== roomJid) return undefined
+                const candidates = state.activeMessages().filter(row => row.stanzaId === archiveId)
+                if (candidates.length !== 1) return undefined
+                const [row] = candidates
+                return !row.poll && getRoomModerationId(row) === archiveId
+                  ? readRoomThreadReply(account, selection, { stanzaId: archiveId, from: row.from }) : undefined
+              }
+              try {
+                await client.messages.sendReaction(roomJid, archiveId, emojis, { readCurrent })
+              } catch (error) {
+                addToast('error', error instanceof Error ? error.message : t('common.error'))
+              }
+            } : undefined}
             messages={messages.filter(message => message.type === 'groupchat')}
             room={stableRoom ?? activeRoom}
             contactsByJid={contactsByJid}
@@ -1114,7 +1133,7 @@ export const RoomMessageList = memo(function RoomMessageList({
         whisperThread={whisperThreadPosition(groupMessages, idx)}
         roomJid={room.jid}
         myNick={room.nickname}
-        supportsReactions={room.supportsReactions !== false}
+        supportsReactions={room.supportsReactions !== false && (!threadPreview || (!room.isIrcGateway && !msg.poll && !!getRoomModerationId(msg)))}
         supportsMAM={room.supportsMAM === true}
         isIrcGateway={room.isIrcGateway === true}
         occupant={sender.occupant}

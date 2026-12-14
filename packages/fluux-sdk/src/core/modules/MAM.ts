@@ -138,6 +138,7 @@ import {
   occupantConflict,
   type CorrectionReferences,
   resolveMessageReference,
+  findPublicRoomReactionIndex,
   roomMessageAuthor,
   type MessageActor,
   type ResolutionPolicy,
@@ -2960,7 +2961,9 @@ export class MAM extends BaseModule {
       session.assertCurrent()
       const target = canonical
         ? messages.find(message => message.type === 'chat' && !chatArchiveConflict(message, canonical) && sameChatMessage(message, canonical))
-        : this.resolveModificationTarget(messages, reaction.targetId, 'client-id-first')
+        : reaction.conversationId ? this.resolveModificationTarget(messages, reaction.targetId, 'client-id-first')
+          : messages[findPublicRoomReactionIndex(messages, reaction.targetId,
+            this.deps.stores?.room.getRoom(getBareJid(reaction.from))?.supportsMAM === true)]
       if (reaction.conversationId) {
         unresolved.reactions.push({ ...reaction, ...(canonical ? { target: canonical } : target?.type === 'chat' ? { target } : {}) })
       }

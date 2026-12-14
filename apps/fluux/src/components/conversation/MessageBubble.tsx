@@ -755,7 +755,7 @@ export const MessageBubble = memo(function MessageBubble({
   const showSenderHeader = showAvatar && !actionHasInlineSender
   const messageTime = formatTime(message.timestamp)
   const ReplyCard = threadPreview ? 'div' : 'button'
-  const showToolbar = !message.isRetracted && (!threadPreview || roomThreadReply || onCopyMessageLink || onToggleSaved || onForward)
+  const showToolbar = !message.isRetracted && (!threadPreview || handleReaction || roomThreadReply || onCopyMessageLink || onToggleSaved || onForward)
   return (
     <div
       ref={bubbleRef}

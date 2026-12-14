@@ -559,9 +559,10 @@ export function createStoreBindings(
     else stores.room.updateMessage(roomJid, messageId, updates)
   })
 
-  on('room:reactions', ({ roomJid, messageId, reactorNick, emojis }) => {
+  on('room:reactions', ({ roomJid, messageId, reactorNick, emojis, whisper }) => {
     const stores = getStores()
-    stores.room.updateReactions(roomJid, messageId, reactorNick, emojis)
+    if (whisper) stores.room.updateReactions(roomJid, messageId, reactorNick, emojis, whisper)
+    else stores.room.updateReactions(roomJid, messageId, reactorNick, emojis)
   })
 
   on('room:poll-vote', ({ roomJid, messageId, emojis }) => {

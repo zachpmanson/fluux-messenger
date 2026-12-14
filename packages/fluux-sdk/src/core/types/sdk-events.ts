@@ -455,6 +455,8 @@ export interface RoomEvents {
   'room:reactions': {
     roomJid: string
     messageId: string
+    /** XEP-0045 private messages use a sender reference, not the room archive. */
+    whisper?: true
     reactorNick: string
     emojis: string[]
     /** true = live delivery or own-echo; false = MAM history replay */
