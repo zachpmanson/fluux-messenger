@@ -8,6 +8,7 @@ import { Avatar, type AvatarSize } from './Avatar'
  * consistent across every room-avatar call site.
  */
 const HASH_SIZE: Record<AvatarSize, string> = {
+  '2xs': 'size-2.5',
   xs: 'size-3.5',
   sm: 'size-4',
   header: 'size-5',

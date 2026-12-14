@@ -9,6 +9,7 @@ import { ensureContrastWithWhite } from '@/utils/contrastColor'
  * Avatar sizes and their corresponding Tailwind classes
  */
 const SIZES = {
+  '2xs': { container: 'size-4', text: 'text-[9px]', presence: 'size-1.5 -bottom-0 -end-0' },
   xs: { container: 'size-6', text: 'text-xs', presence: 'size-2 -bottom-0 -end-0' },
   sm: { container: 'size-8', text: 'text-sm', presence: 'size-3 -bottom-0.5 -end-0.5' },
   header: { container: 'size-9', text: 'text-base', presence: 'size-3 -bottom-0.5 -end-0.5' },
@@ -50,6 +51,9 @@ export interface AvatarProps {
    * @default 'sm'
    */
   size?: AvatarSize
+
+  /** Use phrasing markup for a decorative avatar inside another control. */
+  as?: 'div' | 'span'
 
   /**
    * Presence status to show as an indicator dot.
@@ -290,6 +294,7 @@ export function Avatar({
   name,
   avatarUrl,
   size = 'sm',
+  as: Element = 'div',
   presence,
   presenceShow,
   className = '',
@@ -378,7 +383,7 @@ export function Avatar({
   ].filter(Boolean).join(' ')
 
   return (
-    <div
+    <Element
       className={containerClasses}
       {...(isClickable
         ? {
@@ -408,7 +413,7 @@ export function Avatar({
         />
       ) : (
         // Icon or letter fallback with consistent color
-        <div
+        <Element
           className={`w-full h-full ${radiusClass} flex items-center justify-center`}
           style={{ backgroundColor }}
         >
@@ -422,14 +427,14 @@ export function Avatar({
               {letter}
             </span>
           )}
-        </div>
+        </Element>
       )}
 
       {/* Custom overlay or presence indicator */}
       {overlay ? (
         overlay
       ) : presenceColor && (
-        <div
+        <Element
           className={`absolute ${sizeClasses.presence} rounded-full border-2 ${presenceBorderColor} ${presenceColor} transition-colors duration-500 ease-in-out`}
           style={{
             ...presenceBgStyle,
@@ -439,7 +444,7 @@ export function Avatar({
           }}
         />
       )}
-    </div>
+    </Element>
   )
 }
 

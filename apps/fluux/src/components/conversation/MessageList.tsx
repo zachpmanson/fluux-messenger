@@ -569,7 +569,7 @@ export function MessageList<T extends BaseMessage>({
     {collapsed && collapsed.openers.size > 0 && (
       <div className="flex flex-wrap gap-2 py-2" data-collapsed-thread-openers>
         {[...collapsed.openers].map(([key, selection]) => (
-          <XmppThreadIndicator key={key} selection={selection} keyboardSelected rowId={undefined} />
+          <XmppThreadIndicator key={key} selection={selection} keyboardSelected />
         ))}
       </div>
     )}
