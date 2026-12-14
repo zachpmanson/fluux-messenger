@@ -3,7 +3,7 @@ import { isSpamModerated } from '@/utils/spamModeration'
 import { SpamModerationOption } from './SpamModerationOption'
 import { RoomReadBadge, roomReadMarkerPresentation } from './RoomReadMarkers'
 import { useXMPPContext, type GapInterval, type MessageRowRef, type PresenceShow, type RoomReadMarkers } from '@fluux/sdk'
-import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useId, useMemo, useSyncExternalStore, memo, type RefObject } from 'react'
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore, memo, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { shallow } from 'zustand/shallow'
 import { useTranslation } from 'react-i18next'
@@ -11,7 +11,7 @@ import { detectRenderLoop } from '@/utils/renderLoopDetector'
 import { getRoomModerationId, archiveReference, senderReference, useRoomActive, usePolls, useRoomModeration, useRoomManagement, useRoomEntity, useContactIdentities, getBareJid, generateConsistentColorHexSync, createMessageLookup, useReferencedMessage, useRoomMessageSnapshots, resolveRoomMessageSnapshot, isMessageFromIgnoredUser, isReplyToIgnoredUser, filterIgnoredReactions, canKick, canBan, getAvailableAffiliations, getAvailableRoles, getMyReactions, WhisperCounterpartGoneError, getStorageScopeJid, editableForward, type RoomMessage, type QuotedMessage, type Room, type RoomOccupant, type MentionReference, type ChatStateNotification, type ContactIdentity, type FileAttachment, type RoomAffiliation, type RoomRole, type PollData } from '@fluux/sdk'
 import { useConnectionStore, useIgnoreStore, useRoomStore } from '@fluux/sdk/react'
 import { connectionStore, ignoreStore, roomStore, type IgnoredUser } from '@fluux/sdk/stores'
-import { useMentionAutocomplete, useMessageHoverState, useConversationDraft, useTimeFormat, useContextMenu, useWhisperCounterpartPresent, useRoomOccupantCountBelow, occupantsCoverRoom } from '@/hooks'
+import { useMessageHoverState, useConversationDraft, useTimeFormat, useContextMenu, useWhisperCounterpartPresent, useRoomOccupantCountBelow, occupantsCoverRoom } from '@/hooks'
 import { MessageBubble, MessageList, RoomSystemLine, shouldShowAvatar, groupHeaderIndex, whisperThreadPosition, whisperCounterpartPresent, resolveWhisperTarget, decideWhisperSend, decideChatStateRoute, buildReplyContext, canClosePoll, PollBanner, type WhisperThreadPosition, type WhisperTarget } from './conversation'
 import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import { selectSelfOccupant, stableNickSet, resolveRoomSender, resolveReplyAvatar, resolveRoomAvatar, resolveSenderColor, rememberRoomNickIdentities, resolveRoomMentionColors, type RoomNickIdentity } from './conversation/roomSenderResolution'
@@ -22,11 +22,9 @@ import type { CopyMessageMeta } from '@/utils/buildCopyText'
 import { deriveCopyBody } from '@/utils/copyMessageBody'
 import { Shield, Crown, Loader2, LogIn, AlertCircle, MessageCircle, EyeOff, User, Settings, Ear, X, Hash } from 'lucide-react'
 import { TextInput } from './ui/TextInput'
-import { MessageComposer, type ReplyInfo, type EditInfo, type MessageComposerHandle, type PendingAttachment, type ComposerAutocompleteAriaProps, type ComposerInputElement, type ComposerChangeEvent, type ComposerKeyEvent, type ComposerSelectEvent } from './MessageComposer'
-import { MentionAutocompleteMenu } from './composer/MentionAutocompleteMenu'
-import { RoomComposerEditor } from './composer/RoomComposerEditor'
+import type { ReplyInfo, EditInfo, MessageComposerHandle, PendingAttachment, ComposerInputElement } from './MessageComposer'
 import { useMentionReferences } from './composer/useMentionReferences'
-import { composerAutocompleteAriaProps } from './composer/autocompleteAria'
+import { RoomComposer, type RoomComposerProps } from './composer/RoomComposer'
 import { usesMobileEnterKey } from './composer/mobileEnter'
 import { createRoomThreadDrafts, type RoomThreadDrafts } from './conversation/roomThreadDrafts'
 import { resolveRoomThreadReply, type RoomThreadReplyTarget, type RoomThreadSelection } from './conversation/xmppThread'
@@ -238,7 +236,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   const thread = useConversationThread<RoomMessage>({
     kind: 'room',
     id: activeRoom?.jid,
-    // The list, find, selection and last row skip ignored and spam rows; the last editable message does not
+    // The list, find and selection skip ignored and spam rows; the last editable message does not.
     displayMessages,
     allMessages: activeMessages,
     readAllMessages: readActiveRoomMessages,
@@ -430,21 +428,22 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
           drafts: roomThreadDrafts ?? localThreadDrafts,
           sendBlockReason: threadSendBlockReason,
           resolveReply: account ? (selection, target) => readRoomThreadReply(account, selection, target) : undefined,
-          send: account && threadSendBlockReason === null ? async (body, selection, target) => {
+          send: account && threadSendBlockReason === null ? async (body, selection, target, references) => {
             const { conversationId, threadId } = selection
             if (threadDraftAccount() !== account || conversationId !== activeRoom.jid ||
                 roomStore.getState().activeRoom()?.jid !== conversationId) throw new Error('Room thread changed')
-            if (!target) return sendMessage(conversationId, body, { threadId })
+            const options = { threadId, ...(references?.length && { references }) }
+            if (!target) return sendMessage(conversationId, body, options)
             const message = readRoomThreadReply(account, selection, target)
             if (!message) throw new Error('Thread reply target unavailable')
-            const { id, from, nick, body: quotedBody } = message
+            const quoted = { ...message, stanzaId: target.stanzaId, isPrivate: false } satisfies QuotedMessage
             return sendMessage(conversationId, body, {
-              threadId,
-              replyTo: { id, stanzaId: target.stanzaId, to: from, fallback: { author: nick, body: quotedBody } },
+              ...options,
+              replyTo: { message: quoted },
               validateRoomThreadQuoteBeforeWrite: () => {
                 if (connectionStore.getState().status !== 'online') return false
                 const current = readRoomThreadReply(account, selection, target)
-                return current?.id === id && current.from === from && current.nick === nick && current.body === quotedBody
+                return current?.id === quoted.id && current.from === quoted.from && current.nick === quoted.nick && current.body === quoted.body
               },
             })
           } : undefined,
@@ -603,7 +602,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
             if (!panel && (!showOccupants || occupantsCoverRoom())) return null
             return <>
               {/* Under lg the shared accessory is a drawer; mobile Threads cover the view.
-                  Mobile Members still use the layout's existing navigable pane. */}
+                  When Members cover the room they use the layout's navigable pane. */}
               <button
                 type="button"
                 aria-hidden="true"
@@ -1430,7 +1429,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
   // The dialog stays open on failure so the error is read where it was caused.
   const confirmModeration = async () => {
     const stanzaId = getRoomModerationId(message)
-    if (moderateBusy || !canModerateMsg || message.roomJid !== roomJid || !stanzaId || message.isRetracted) return
+    if (moderateBusy || !canModerateMsg || !moderateMessage || message.roomJid !== roomJid || !stanzaId || message.isRetracted) return
     const reason = moderateReason.trim() || undefined
     setModerateBusy(true)
     setModerateError(null)
@@ -1441,7 +1440,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
         reportModerateError(t('chat.failedToDeleteMessage'))
         return
       }
-      if (banAfterModerate && senderBareJidForBan) {
+      if (banAfterModerate && canBanUser && senderBareJidForBan && setAffiliation) {
         try {
           await setAffiliation(roomJid, senderBareJidForBan, 'outcast', reason)
         } catch {
@@ -1665,7 +1664,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
         onReaction={supportsReactions && sendReaction ? handleReaction : undefined}
         getReactorName={getReactorName}
         getReactorDetails={(reactorId) => reactorDetails[reactorId]}
-        canModerate={canModerateMsg}
+        canModerate={canModerateMsg && !!moderateMessage}
         supportsMAM={supportsMAM}
         isIrcGateway={isIrcGateway}
         onReply={() => onReply?.(message)}
@@ -1673,13 +1672,13 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
         onDelete={async () => {
           if (message.isOutgoing) {
             setShowDeleteConfirm(true)
-          } else if (canModerateMsg && getRoomModerationId(message)) {
+          } else if (canModerateMsg && moderateMessage && getRoomModerationId(message)) {
             setShowModerateConfirm(true)
           }
         }}
         onMediaLoad={onMediaLoad}
         replyContext={replyContext}
-        roomQuotePending={message.replyTo && !message.isRetracted ? replyTarget === null : undefined}
+        roomQuotePending={!threadPreview && message.replyTo && !message.isRetracted ? replyTarget === null : undefined}
         mentions={message.mentions}
         nickname={myNick}
         knownNicks={knownNicks}
@@ -1758,7 +1757,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
                 />
               </div>
             </div>
-            {canBanUser && senderBareJidForBan && (
+            {canBanUser && senderBareJidForBan && setAffiliation && (
               <label className="flex items-center gap-2 mb-4 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1784,7 +1783,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
               <button
                 type="button"
                 onClick={() => void confirmModeration()}
-                disabled={moderateBusy || !canModerateMsg || !getRoomModerationId(message) || message.isRetracted}
+                disabled={moderateBusy || !canModerateMsg || !moderateMessage || !getRoomModerationId(message) || message.isRetracted}
                 className="px-4 py-2 text-sm text-white bg-fluux-red hover:bg-[color-mix(in_srgb,var(--fluux-status-error),black_10%)] rounded-lg transition-colors"
               >
                 {t('chat.moderateMessage')}
@@ -1956,9 +1955,6 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
 
   // Mention state
   const [cursorPosition, setCursorPosition] = useState(0)
-  // Only an editor edit opens mentions. Bind its caret to that exact text so a
-  // restored/prefilled draft or a later selection report cannot become a query.
-  const [mentionInput, setMentionInput] = useState<{ text: string; position: number } | null>(null)
   const composerRef = useRef<MessageComposerHandle>(null)
 
   // Forward ref to parent for focus after staging attachment
@@ -2000,11 +1996,6 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
       mentionRecovery.current.restore(text, references)
     },
   })
-
-  // External writes (including Send clearing the box) end the typing session.
-  // Merely hiding a mismatched snapshot would revive it if recovery or editing
-  // later restored the same text.
-  if (mentionInput && mentionInput.text !== text) setMentionInput(null)
 
   const { references, setReferences, handleEditorEdit, handleValueChange, insertMention, restoreReferences } = useMentionReferences(setText)
   mentionRecovery.current = { references, restore: restoreReferences }
@@ -2053,44 +2044,6 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
   })
   const { resolveInput, classifyInput } = useSlashCommands(commandContext)
   const commandMenu = useCommandMenu(text, cursorPosition, 'room', commandSelf)
-
-  // Collect mention-candidate nicks (occupants + history authors + affiliated
-  // members). Read NON-reactively from the store on each render: subscribing to
-  // the room's message window would re-render the composer on every message.
-  // Recomputed each render so it stays fresh while typing, without a
-  // subscription. (Do not memoize on [roomJid] — that would freeze the set at
-  // room-entry and miss later authors.)
-  const messageNicks = (() => {
-    const nicks = new Set<string>()
-    const rs = roomStore.getState()
-    for (const msg of rs.messages.get(roomJid) ?? []) nicks.add(msg.nick)
-    for (const member of rs.getRoom(roomJid)?.affiliatedMembers ?? []) {
-      if (member.nick) nicks.add(member.nick)
-    }
-    return nicks
-  })()
-
-  // Mention autocomplete hook
-  const { state: mentionState, selectMatch, moveSelection, dismiss } = useMentionAutocomplete(
-    text,
-    mentionInput?.text === text ? mentionInput.position : null,
-    occupants,
-    roomNickname,
-    roomJid,
-    messageNicks,
-    references
-  )
-  const mentionListboxId = `${useId()}-mention-autocomplete`
-
-  // Handle mention selection
-  const handleMentionSelect = (index: number) => {
-    const { newText, newCursorPosition, reference } = selectMatch(index)
-    markPublicEdit(newText)
-    insertMention(newText, reference)
-    // Restores focus, drops the caret after the mention rather than at the end
-    // of the message, and reports the new position back for the next lookup.
-    composerRef.current?.placeCaret(newText, newCursorPosition)
-  }
 
   // Auto-focus composer when starting a reply
   useEffect(() => {
@@ -2282,19 +2235,6 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
   // handleValueChange and draft recovery update text and references together.
   // An empty-text effect here would erase metadata restored during mounting.
 
-  // Mention autocomplete dropdown
-  const isMentionListboxOpen = mentionState.isActive && mentionState.matches.length > 0
-  const mentionDropdown = isMentionListboxOpen ? (
-    <MentionAutocompleteMenu
-      id={mentionListboxId}
-      matches={mentionState.matches}
-      totalMatches={mentionState.totalMatches}
-      selectedIndex={mentionState.selectedIndex}
-      navSerial={mentionState.navSerial}
-      onSelect={handleMentionSelect}
-    />
-  ) : null
-
   const handleCommandSelect = (index: number) => {
     const command = commandMenu.state.matches[index]
     if (!command) return
@@ -2304,8 +2244,34 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
     commandMenu.dismiss()
   }
 
-  // Popovers rendered above the composer, in priority order: help panel, then
-  // command completion menu, then the mention dropdown.
+  const mentionBindings: Pick<RoomComposerProps, 'onEditorEdit' | 'onInsertMention' | 'onKeyDownBeforeMention'> = {
+    onEditorEdit: (next, edited) => {
+      markPublicEdit(next)
+      handleEditorEdit(next, edited)
+    },
+    onInsertMention: (next, reference) => {
+      markPublicEdit(next)
+      insertMention(next, reference)
+    },
+    // Commands take precedence over mentions, just as they own the overlay.
+    onKeyDownBeforeMention: (event) => {
+      if (!commandMenu.state.isActive) return false
+      const { key } = event
+      if (key === 'ArrowUp' || key === 'ArrowDown') {
+        commandMenu.moveSelection(key === 'ArrowUp' ? 'up' : 'down')
+      } else if (key === 'Tab' || (key === 'Enter' && !event.shiftKey && !usesMobileEnterKey())) {
+        handleCommandSelect(commandMenu.state.selectedIndex)
+      } else if (key === 'Escape') {
+        commandMenu.dismiss()
+      } else {
+        return false
+      }
+      event.preventDefault()
+      return true
+    },
+  }
+
+  // Command popovers override the room composer's normal mention dropdown.
   const aboveInputNode = helpOpen ? (
     <CommandHelpPanel commands={visibleCommands('room', commandSelf)} onClose={() => setHelpOpen(false)} />
   ) : commandMenu.state.isActive ? (
@@ -2316,126 +2282,7 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
       onSelect={handleCommandSelect}
       onDismiss={commandMenu.dismiss}
     />
-  ) : (
-    mentionDropdown
-  )
-
-  // Custom input renderer: the single-layer editor, which colours mentions in
-  // the same element that holds the caret.
-  const renderMentionInput = ({ mergedRef, value, onChange, onKeyDown: baseKeyDown, onSelect, onPaste, placeholder, ariaProps }: {
-    mergedRef: (node: ComposerInputElement | null) => void
-    value: string
-    onChange: (e: ComposerChangeEvent) => void
-    onKeyDown: (e: ComposerKeyEvent) => void
-    onSelect?: (e: ComposerSelectEvent) => void
-    onPaste?: (e: React.ClipboardEvent<HTMLElement>) => void
-    placeholder: string
-    ariaProps: ComposerAutocompleteAriaProps
-  }) => {
-    // While the mention list owns the overlay slot the composer's own emoji
-    // completion is suppressed, so its aria props describe a closed popup.
-    // Announce the list the user can actually see instead.
-    const inputAriaProps = isMentionListboxOpen
-      ? composerAutocompleteAriaProps({
-          label: placeholder,
-          listboxId: mentionListboxId,
-          isOpen: true,
-          activeOptionKey: mentionState.matches[mentionState.selectedIndex]?.nick,
-        })
-      : ariaProps
-
-    // Keyboard handling for the completion menus. Backspace/Delete need nothing
-    // here: a mention is one unit of the editor, so it goes in one keystroke.
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const enterSelectsSuggestion = e.key === 'Enter' && !e.shiftKey && !usesMobileEnterKey()
-
-      // Handle command-menu keyboard navigation. Takes precedence over the mention
-      // menu -- in practice they are mutually exclusive (command menu only triggers
-      // on a bare "/" at position 0, mentions trigger on "@" mid-text) but this makes
-      // the precedence explicit.
-      if (commandMenu.state.isActive) {
-        if (e.key === 'ArrowUp') {
-          e.preventDefault()
-          commandMenu.moveSelection('up')
-          return
-        }
-        if (e.key === 'ArrowDown') {
-          e.preventDefault()
-          commandMenu.moveSelection('down')
-          return
-        }
-        if (enterSelectsSuggestion || e.key === 'Tab') {
-          e.preventDefault()
-          handleCommandSelect(commandMenu.state.selectedIndex)
-          return
-        }
-        if (e.key === 'Escape') {
-          e.preventDefault()
-          commandMenu.dismiss()
-          return
-        }
-      }
-
-      // Handle mention autocomplete keyboard navigation
-      if (mentionState.isActive) {
-        if (e.key === 'ArrowUp') {
-          e.preventDefault()
-          moveSelection('up')
-          return
-        }
-        if (e.key === 'ArrowDown') {
-          e.preventDefault()
-          moveSelection('down')
-          return
-        }
-        if (enterSelectsSuggestion || e.key === 'Tab') {
-          if (mentionState.matches.length > 0) {
-            e.preventDefault()
-            handleMentionSelect(mentionState.selectedIndex)
-            return
-          }
-        }
-        if (e.key === 'Escape') {
-          e.preventDefault()
-          dismiss()
-          return
-        }
-      }
-
-      // Pass to base handler for enter to send
-      baseKeyDown(e)
-    }
-
-    return (
-      <RoomComposerEditor
-        value={value}
-        references={references}
-        placeholder={placeholder}
-        ariaProps={inputAriaProps}
-        mergedRef={mergedRef}
-        onEdit={(text, references) => {
-          markPublicEdit(text)
-          handleEditorEdit(text, references)
-        }}
-        onChange={(e) => {
-          setMentionInput({ text: e.target.value, position: e.target.selectionStart })
-          onChange(e)
-        }}
-        onSelect={(e) => {
-          const { value: selectedText, selectionStart: position, selectionEnd } = e.currentTarget
-          // A duplicate report for the edit's own collapsed caret is not a new move.
-          setMentionInput(previous =>
-            previous?.text === selectedText && previous.position === position && position === selectionEnd
-              ? previous
-              : null
-          )
-          onSelect?.(e)
-        }}
-        onKeyDown={handleKeyDown}
-        onPaste={onPaste}
-      />
-    )
-  }
+  ) : null
 
   return (
     <div
@@ -2491,9 +2338,14 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
           onCancel={() => warningResolve.current?.(false)}
         />
       )}
-      <MessageComposer
+      <RoomComposer
+        {...mentionBindings}
+        roomJid={roomJid}
+        roomNickname={roomNickname}
+        references={references}
+        composerRef={composerRef}
+        overlay={aboveInputNode}
         onExplicitTextEdit={markPublicEdit}
-        ref={composerRef}
         textareaRef={textareaRef}
         placeholder={whisperTarget ? t('rooms.whisperPlaceholder', { nick: whisperTarget.nick }) : t('chat.messageRoom', { name: roomName })}
         replyingTo={replyInfo}
@@ -2512,13 +2364,10 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
         onCreatePoll={() => setShowPollCreator(true)}
         onSendTypingState={handleTypingState}
         typingNotificationsEnabled={shouldSendTypingNotifications}
-        renderInput={renderMentionInput}
-        aboveInput={aboveInputNode}
-        hasExternalOverlay={aboveInputNode !== null}
         resolveInput={resolveInput}
         classifyInput={classifyInput}
         commandsEnabled={!whisperTarget}
-        privateDraft={whisperTarget !== null}
+        privateDraft={!!whisperTarget}
         value={text}
         onValueChange={handleValueChange}
         onSelectionChange={setCursorPosition}

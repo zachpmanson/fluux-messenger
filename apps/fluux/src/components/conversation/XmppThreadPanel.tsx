@@ -1,10 +1,11 @@
-import { createContext, useContext, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
+import type { MentionReference, RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
 import { useStore } from 'zustand'
 import { emptyRoomThreadDraft, type RoomThreadDrafts } from './roomThreadDrafts'
 import { MessagesSquare, X } from 'lucide-react'
-import { MessageComposer, type ComposerInputElement } from '../MessageComposer'
+import { MessageComposer, type ComposerInputElement, type MessageComposerHandle } from '../MessageComposer'
+import { RoomComposer } from '../composer/RoomComposer'
 import { ConversationBody } from './ConversationColumn'
 import type { indexDirectThreads, indexRoomThreads, RoomThreadReplyTarget, ThreadMessage, ThreadProtection, ThreadSelection } from './xmppThread'
 
@@ -61,7 +62,7 @@ interface ComposerProps {
   draftKey: string
   drafts: RoomThreadDrafts
   roomSendBlockReason?: RoomSendBlockReason
-  send?: (body: string, target?: RoomThreadReplyTarget) => Promise<string>
+  send?: (body: string, target?: RoomThreadReplyTarget, references?: MentionReference[]) => Promise<string>
   roomReply?: {
     targetFor: (message: ThreadMessage) => RoomThreadReplyTarget | undefined
     resolve: (target: RoomThreadReplyTarget) => RoomMessage | undefined
@@ -153,19 +154,23 @@ export function XmppThreadPanel({ selection, children, onClose, composer }: {
             </RoomThreadReplyActions>
           ) : children}
         </div>}
-        composer={composer && <ThreadComposer {...composer} direct={!isRoom} input={input} />}
+        composer={composer && <ThreadComposer {...composer} selection={selection} input={input} />}
       />
     </aside>
   )
 }
 
-function ThreadComposer({ draftKey, drafts, roomSendBlockReason, roomReply, send, direct, input }: ComposerProps & {
-  direct: boolean
+const NO_REFERENCES: readonly MentionReference[] = []
+
+function ThreadComposer({ draftKey, drafts, roomSendBlockReason, roomReply, send, selection, input }: ComposerProps & {
+  selection: ThreadSelection
   input: RefObject<ComposerInputElement | null>
 }) {
   const { t, i18n } = useTranslation()
-  const { text, reply, status } = useStore(drafts.store, state => state.get(draftKey) ?? emptyRoomThreadDraft)
+  const { text, references, reply, status } = useStore(drafts.store, state => state.get(draftKey) ?? emptyRoomThreadDraft)
   const sending = status === 'pending'
+  const direct = selection.type === 'chat'
+  const composerRef = useRef<MessageComposerHandle>(null)
   const target = reply && roomReply?.resolve(reply)
   const cancelReply = reply && !sending ? () => drafts.cancelReply(draftKey, reply) : undefined
   if (direct && !send && !text) {
@@ -182,6 +187,26 @@ function ThreadComposer({ draftKey, drafts, roomSendBlockReason, roomReply, send
     }
     return t('chat.xmppThread.unavailable')
   }
+  const composerProps = {
+    textareaRef: input,
+    inputLabel: t('chat.xmppThread.write'),
+    placeholder: t('chat.xmppThread.write'),
+    value: text,
+    onValueChange: (value: string) => drafts.edit(draftKey, value),
+    readOnly: !send || sending,
+    sendDisabled: !!reply && !target,
+    replyingTo: target && reply ? { id: reply.stanzaId, from: target.from, senderName: target.nick, body: target.body } : null,
+    onCancelReply: cancelReply,
+    retainSubmittedText: true,
+    refocusAfterSend: false,
+    hideAttachmentControls: true,
+    commandsEnabled: false,
+    onSend: async () => {
+      if (!send) return false
+      input.current?.focus({ preventScroll: true })
+      return drafts.submit(draftKey, send, direct)
+    },
+  } satisfies ComponentProps<typeof MessageComposer>
   return (
     <div data-xmpp-thread-composer>
       <div className="px-4 py-1 text-xs">
@@ -194,26 +219,15 @@ function ThreadComposer({ draftKey, drafts, roomSendBlockReason, roomReply, send
           <button type="button" className="underline" onClick={cancelReply}>{t('common.cancel')}</button>
         </p>}
       </div>
-      <MessageComposer
-        textareaRef={input}
-        inputLabel={t('chat.xmppThread.write')}
-        placeholder={t('chat.xmppThread.write')}
-        value={text}
-        onValueChange={value => drafts.edit(draftKey, value)}
-        readOnly={!send || sending}
-        sendDisabled={!!reply && !target}
-        replyingTo={target && reply ? { id: reply.stanzaId, from: target.from, senderName: target.nick, body: target.body } : null}
-        onCancelReply={cancelReply}
-        retainSubmittedText
-        refocusAfterSend={false}
-        hideAttachmentControls
-        commandsEnabled={false}
-        onSend={async () => {
-          if (!send) return false
-          input.current?.focus({ preventScroll: true })
-          return drafts.submit(draftKey, send, direct)
-        }}
-      />
+      {direct ? <MessageComposer {...composerProps} /> : <RoomComposer
+        {...composerProps}
+        roomJid={selection.conversationId}
+        threadId={selection.threadId}
+        references={references ?? NO_REFERENCES}
+        composerRef={composerRef}
+        onEditorEdit={(value, edited) => drafts.edit(draftKey, value, edited)}
+        onInsertMention={(value, reference) => drafts.insertMention(draftKey, value, reference)}
+      />}
     </div>
   )
 }
