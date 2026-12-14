@@ -27,7 +27,7 @@ export interface CacheLoaderAdapter<M extends Row, S> {
   residentOf(state: S, entityId: string): M[]
   timelineConfig(): timeline.TimelineConfig<M>
   /** Reconcile a slice read around an anchor against the resident window. */
-  reconcileAround(resident: M[], cached: M[]): M[]
+  reconcileAround(resident: M[], cached: M[], anchor: MessageRowRef): M[]
   /** Reconcile a slice paged in before or after the resident window. */
   reconcilePage(resident: M[], cached: M[]): M[]
   /** Merge a latest slice; the commit of the merged rows. Null when nothing changed. */
@@ -157,7 +157,7 @@ export function createCacheLoaders<M extends Row, S extends { messages: Map<stri
           (candidate) => {
             const resident = withoutRowsPastSlice(adapter.residentOf(get(), entityId), candidate, true)
             return timeline.aroundSlice(
-              adapter.reconcileAround(resident, candidate), candidate,
+              adapter.reconcileAround(resident, candidate, anchorRow), candidate,
               (messages) => findMessageRowIndex(messages as never, anchorRow), contextBefore, adapter.timelineConfig(),
             ).newestEvicted
           }))

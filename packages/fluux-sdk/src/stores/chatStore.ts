@@ -17,6 +17,7 @@ import {
   canonicalReference,
   findMessageIndexById,
   findMessageRowIndex,
+  messageRowRef,
   identityKeys,
   resolveMessageReference,
   messageReferences,
@@ -517,11 +518,22 @@ function chatHistoryConfig(): timeline.TimelineConfig<Message> {
   }
 }
 
-function reconcileCachedChatRows(resident: Message[], cached: Message[]): Message[] {
+function reconcileCachedChatRows(resident: Message[], cached: Message[], anchor?: MessageRowRef): Message[] {
   const config = chatHistoryConfig()
   const held = reconcileChatThreadRefusals(resident, cached)
   const { messages } = backfillArchiveIds(held, cached, config.getKeys, config.sameMessage, config.getMergeCandidates)
-  return reconcileCachedCorrections(messages, cached, getStorageScopeJid())
+  const rows = reconcileCachedCorrections(messages, cached, getStorageScopeJid())
+  if (!anchor || anchor.occupantId || !chatArchivePair(anchor) || findMessageRowIndex(rows, anchor) !== -1) return rows
+
+  // Around-load dedup keeps the resident's client ID. Preserve the requested cache
+  // row as a local navigation alias only after proving both copies name one DM.
+  const targets = cached.filter(row => row.id === anchor.id && isMessageRow(row, anchor))
+  if (targets.length !== 1) return rows
+  const target = targets[0]
+  // The donor cannot corroborate itself through an archive backfill in this pass.
+  const matches = rows.filter((row, i) => verifiedChatThreadArchiveMatch(resident[i], target) && config.sameMessage(row, target))
+  if (matches.length !== 1 || matches[0].localRowRef) return rows
+  return rows.map(row => row === matches[0] ? { ...row, localRowRef: messageRowRef(target) } : row)
 }
 
 /**
@@ -559,7 +571,7 @@ function mergeCachedChatAround(
   tailTruncated = false
 ): Partial<ChatState> | null {
   const { merged, newestEvicted } = timeline.aroundSlice(
-    reconcileCachedChatRows(withoutRowsPastSlice(state.messages.get(conversationId) || [], cachedMessages, tailTruncated), cachedMessages),
+    reconcileCachedChatRows(withoutRowsPastSlice(state.messages.get(conversationId) || [], cachedMessages, tailTruncated), cachedMessages, anchorRow),
     cachedMessages,
     (messages) => findMessageRowIndex(messages, anchorRow),
     contextBefore,

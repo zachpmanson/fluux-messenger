@@ -124,6 +124,22 @@ function rowIdOf(message: { id: string; occupantId?: string; stanzaId?: string }
 })
 
 
+it('resolves a cached DM navigation alias only on its verified archive occurrence', () => {
+  const localRowRef = { id: 'page', ownArchiveBy: 'me@example.com', ownArchiveId: 'entry' }
+  const alias = messageRowId(localRowRef)!
+  const root = document.createElement('div')
+  const row = document.createElement('div')
+  root.append(row)
+  row.dataset.messageRowAlias = alias
+  for (const ownArchiveId of ['entry', 'different']) {
+    const message = { type: 'chat' as const, id: 'held', ownArchiveBy: localRowRef.ownArchiveBy, ownArchiveId, localRowRef }
+    row.dataset.messageRowId = messageRowId(message)
+    const flat = flattenMessageItems([{ date: '2026-09-14', messages: [message] }], { showAvatar: () => true })
+    expect(flat.indexById.get(alias)).toBe(ownArchiveId === 'entry' ? 1 : undefined)
+    expect(findMessageRowElement(root, alias)).toBe(ownArchiveId === 'entry' ? row : null)
+  }
+})
+
 it('resolves only the validated local alias of a confirmed row in the current list', () => {
   vi.stubGlobal('CSS', { escape: (value: string) => value.replaceAll('\\', '\\\\').replaceAll('"', '\\"') })
   const legacy = messageRowId({ id: 'same', occupantId: 'author', stanzaId: 'foreign' })!

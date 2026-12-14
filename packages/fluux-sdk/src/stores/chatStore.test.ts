@@ -4,6 +4,7 @@ import type { Message, Conversation, ConversationMetadata } from '../core/types'
 import { getLocalPart } from '../core/jid'
 import { _resetStorageScopeForTesting, setStorageScopeJid, getStorageScopeJid } from '../utils/storageScope'
 import { setResidentWindowSize } from './shared/residentWindow'
+import { findMessageRowIndex, messageRowRef } from '../utils/messageIdentity'
 import { getMAMQueryState } from './shared/mamState'
 import { selectCatchUpQuery } from '../utils/mamCatchUpUtils'
 import { _clearAllTransientForTesting, transientCounts } from './shared/transientUnread'
@@ -3952,6 +3953,30 @@ describe('chatStore', () => {
           expect(chatStore.getState().messages.get(peer)).toEqual([resident, next])
         },
       )
+
+      it('keeps the exact cached DM jump target when a resident has the same verified pair under another ID', async () => {
+        const peer = 'alice@example.com'
+        const owner = 'owner@example.com'
+        setStorageScopeJid(owner)
+        const held = { ...createMessage(peer, 'resident'), id: 'held', stanzaId: 'live', ownArchiveId: 'entry', ownArchiveBy: owner }
+        const page = { ...held, id: 'page', stanzaId: 'cached' }
+        const anchor = messageRowRef(page)
+        chatStore.setState({ messages: new Map([[peer, [held]]]) })
+        vi.mocked(messageCache.getMessagesAround).mockResolvedValueOnce([page])
+        await chatStore.getState().loadMessagesAroundFromCache(peer, anchor)
+        const rows = chatStore.getState().messages.get(peer)!
+        expect(rows.map(row => row.id)).toEqual(['held'])
+        expect(findMessageRowIndex(rows, anchor)).toBe(0)
+        expect(findMessageRowIndex(rows, { ...anchor, id: 'unseen' })).toBe(-1)
+        expect(findMessageRowIndex(rows, { ...anchor, ownArchiveBy: 'other@example.com' })).toBe(-1)
+
+        // A shared legacy ID cannot corroborate a pair donated by this same cache read.
+        const legacy = { ...held, stanzaId: page.stanzaId, ownArchiveBy: undefined, ownArchiveId: undefined }
+        chatStore.setState({ messages: new Map([[peer, [legacy]]]) })
+        vi.mocked(messageCache.getMessagesAround).mockResolvedValueOnce([page])
+        await chatStore.getState().loadMessagesAroundFromCache(peer, anchor)
+        expect(chatStore.getState().messages.get(peer)?.find(row => row.id === held.id)?.localRowRef).toBeUndefined()
+      })
 
       it('does not hand off a refusal between different full authors even with the same archive pair', () => {
         const peer = 'alice@example.com'

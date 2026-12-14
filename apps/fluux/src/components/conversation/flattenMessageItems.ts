@@ -1,4 +1,4 @@
-import type { MessageRowRef } from '@fluux/sdk'
+import { chatArchivePair, isMessageRow, type MessageRowRef } from '@fluux/sdk'
 import type { MessageListItem } from './messageVirtualizer'
 import { messageRowId, messageRowKey } from './messageRowIdentity'
 
@@ -69,7 +69,9 @@ export function flattenMessageItems<T extends { type?: 'chat' | 'groupchat'; id:
       const originRowId = messageRowId({ id: item.message.id, originId: item.message.originId })
       if (originRowId && !indexById.has(originRowId)) indexById.set(originRowId, index)
     }
-    if (item.message.type === 'chat' || !item.message.localRowRef) return
+    if (!item.message.localRowRef) return
+    if (item.message.type === 'chat' && (!chatArchivePair(item.message.localRowRef) ||
+        !isMessageRow(item.message, item.message.localRowRef))) return
     for (const ref of [item.message.localRowRef, { ...item.message.localRowRef, unconfirmed: undefined }]) {
       const alias = messageRowId(ref)
       if (alias && !indexById.has(alias)) indexById.set(alias, index)
