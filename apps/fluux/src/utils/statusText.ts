@@ -51,16 +51,19 @@ function getPresenceLabel(presence: PresenceStatus, t: TranslateFn): string {
 /**
  * Get translated combined status text for a contact
  */
-export function getTranslatedStatusText(contact: Contact, t: TranslateFn): string {
+export function getTranslatedStatusText(contact: Contact, t: TranslateFn, preferStatusMessage = true): string {
   const { isActive, idleDuration, lastSeenDuration } = getLastSeenInfo(contact)
+  // Custom status replaces the show label, but keep the localized time suffix.
+  const status = preferStatusMessage && contact.statusMessage?.replace(/\s+/g, ' ').trim()
 
   if (contact.presence === 'offline') {
-    return lastSeenDuration === undefined
+    const lastSeen = lastSeenDuration === undefined
       ? t('presence.offline')
       : t('presence.lastSeen', { time: formatDuration(lastSeenDuration, t) })
+    return status ? `${status} · ${lastSeen}` : lastSeen
   }
 
-  const presenceLabel = getPresenceLabel(contact.presence, t)
+  const presenceLabel = status || getPresenceLabel(contact.presence, t)
   if (isActive || idleDuration === undefined) return presenceLabel
 
   return `${presenceLabel} · ${formatIdleDuration(idleDuration, t)}`
