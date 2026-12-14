@@ -6,7 +6,9 @@ import type { Message, RoomMessage } from '../core/types'
 import { _resetStorageScopeForTesting, setStorageScopeJid } from './storageScope'
 import { selectCatchUpQuery } from './mamCatchUpUtils'
 import { directThreadHeadId } from './directThread'
-import { recordChatThreadHistoryEvidence } from '../stores/shared/chatThreadHandoff'
+import {
+  reconcileChatThreadRefusals, recordChatThreadHistoryEvidence, sameCanonicalChatThreadOccurrence, sameChatThreadOccurrence,
+} from '../stores/shared/chatThreadHandoff'
 import { CHAT_SCOPE, canonicalKey, identityKeys, receiptQualifiedKey, roomScope, type RoomIdentityFields } from './messageIdentity'
 import {
   _clearRetractedIdentitiesForTesting,
@@ -179,6 +181,47 @@ describe('messageCache', () => {
     expect(secondRow?.threadMetadataDiscarded).toBeUndefined()
     expect(archiveRow).toMatchObject(page)
     expect(archiveRow?.threadMetadataDiscarded).toBeUndefined()
+  })
+
+  it('commits a history batch when conflicting DM threads have the same verified archive pair', async () => {
+    const peer = 'alice@example.com'
+    const owner = 'owner@example.com'
+    setStorageScopeJid(owner)
+    const held = createMockMessage(peer, { from: peer, id: 'held-client', stanzaId: 'held-alias',
+      ownArchiveId: 'verified-entry', ownArchiveBy: owner, threadId: 'held topic', threadIsProtected: false })
+    const page = { ...held, id: 'page-client', stanzaId: 'page-alias', threadId: 'page topic' }
+    const unrelated = createMockMessage(peer, { from: peer, id: 'unrelated', stanzaId: 'unrelated-entry' })
+    expect(await messageCache.saveMessages('chat', [held])).toBe(true)
+
+    // Put the unrelated row first: a false identity rejection would abort its write too.
+    const reconciled = await messageCache.reconcileHistoryMessages('chat', [unrelated, page], () => [])
+    expect(await messageCache.saveMessages('chat', reconciled)).toBe(true)
+    const refused = { threadId: undefined, threadIsProtected: undefined, threadMetadataDiscarded: true }
+    expect(reconciled[1]).toMatchObject(refused)
+    expect(sameCanonicalChatThreadOccurrence(held, page)).toBe(true)
+    expect(reconcileChatThreadRefusals([held], reconciled)).toEqual([{ ...held, ...refused }])
+
+    messageCache._resetDBForTesting()
+    const rows = await messageCache.getMessages('chat', peer)
+    expect(rows).toHaveLength(2)
+    expect(rows.find(row => row.id === unrelated.id)).toMatchObject(unrelated)
+    expect(rows.find(row => row.ownArchiveId === held.ownArchiveId)).toMatchObject({ ownArchiveBy: owner, ...refused })
+  })
+
+  it.each([
+    { mismatch: 'archive ID', overrides: { ownArchiveId: 'other-entry' } },
+    { mismatch: 'archive authority', overrides: { ownArchiveBy: 'other@example.com' } },
+    { mismatch: 'author', overrides: { from: 'other@example.com' } },
+    { mismatch: 'conversation', overrides: { conversationId: 'other@example.com' } },
+    { mismatch: 'partial conflicting pair', overrides: { ownArchiveId: 'other-entry', ownArchiveBy: undefined } },
+    { mismatch: 'no complete pair or shared aliases', overrides: { ownArchiveBy: undefined, id: 'other', stanzaId: 'other-alias' } },
+  ])('does not match DM thread occurrences with $mismatch', ({ overrides }) => {
+    const peer = 'alice@example.com'
+    const held = createMockMessage(peer, { from: peer, id: 'client', stanzaId: 'alias',
+      ownArchiveId: 'verified-entry', ownArchiveBy: 'owner@example.com' })
+    const candidate = { ...held, ...overrides }
+    expect(sameChatThreadOccurrence(held, candidate)).toBe(false)
+    expect(sameCanonicalChatThreadOccurrence(held, candidate)).toBe(false)
   })
 
   it('stores different account archive pairs separately even when their legacy stanza IDs match', async () => {

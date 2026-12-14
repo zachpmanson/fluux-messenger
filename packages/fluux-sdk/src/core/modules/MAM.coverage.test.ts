@@ -4,6 +4,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { xml, type Element } from '@xmpp/client'
 import { MAM } from './MAM'
 import type { ModuleDependencies } from './BaseModule'
+import { NS_MUC_USER } from '../namespaces'
 import { createMockStores, createMockStoreRefs } from '../test-utils'
 import { createPresenceReader } from '../presenceReader'
 import type { SDKEventSource } from '../types/eventSource'
@@ -26,7 +27,7 @@ const ROOM = 'room@conference.example.test'
 const PEER = 'peer@example.test'
 const SELF = 'me@example.test'
 type Kind = 'room' | 'chat'
-type Entry = { id: string; at: number; body?: string; reaction?: boolean; stanzaAlias?: string }
+type Entry = { id: string; at: number; body?: string; reaction?: boolean; stanzaAlias?: string; whisper?: boolean }
 type Page = { entries: Entry[]; complete?: boolean }
 const first: Entry = { id: 'first', at: 2000, body: 'First message' }
 const latest: Entry = { id: 'latest', at: 3000, body: 'Latest message' }
@@ -112,8 +113,9 @@ function harness(kind: Kind) {
           xml('result', { xmlns: NS, queryid: queryId, id: `archive-${entry.id}` },
             xml('forwarded', { xmlns: 'urn:xmpp:forward:0' },
               xml('delay', { xmlns: 'urn:xmpp:delay', stamp: new Date(entry.at).toISOString() }),
-              xml('message', { xmlns: 'jabber:client', from: row(entry).from, to: SELF,
+              xml('message', { xmlns: 'jabber:client', from: entry.whisper ? `${PEER}/occupant` : row(entry).from, to: SELF,
                 type: kind === 'room' ? 'groupchat' : 'chat', id: entry.id },
+              ...(entry.whisper ? [xml('x', { xmlns: NS_MUC_USER })] : []),
               ...(entry.stanzaAlias ? [xml('stanza-id', { xmlns: 'urn:xmpp:sid:0', by: SELF, id: entry.stanzaAlias })] : []),
               ...(entry.body ? [xml('body', {}, entry.body)]
                 : entry.reaction ? [xml('reactions', { xmlns: 'urn:xmpp:reactions:0', id: 'archive-latest' }, xml('reaction', {}, '👍'))]
@@ -175,6 +177,17 @@ it('opens after the exact archive entry when its stanza alias differs (FLM-1479)
   await h.openAtArchiveMarker('archive-first', [{ entries: [anchor] }, { entries: [latest], complete: true }])
   expect(chatStore.getState().firstNewMessageMarkers.get(PEER)?.id).toBe('latest')
   expect(await cache.getChatMessageByArchiveId(PEER, 'archive-first')).toMatchObject({ stanzaId: 'live-platform-directions' })
+})
+
+it('does not use a position-only whisper as an exact DM read-context anchor', async () => {
+  const h = harness('chat')
+  // The whisper has the same bare sender as the DM; address checks alone would pass.
+  const whisper: Entry = { id: 'whisper', at: 2500, body: 'Private room message', whisper: true }
+  await h.openAtArchiveMarker('archive-whisper', [
+    { entries: [first] }, { entries: [whisper] }, { entries: [latest], complete: true },
+  ])
+  expect(h.sent).toHaveLength(2) // Only predecessor and exact-entry lookups, no read-context fetch.
+  expect(await cache.getChatMessageByArchiveId(PEER, 'archive-whisper')).toBeNull()
 })
 
 describe.each(['room', 'chat'] as const)('%s coverage through MAM and durable store bindings', kind => {
