@@ -3,25 +3,25 @@ import { useTranslation } from 'react-i18next'
 import type { RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
 import { useStore } from 'zustand'
 import { emptyRoomThreadDraft, type RoomThreadDrafts } from './roomThreadDrafts'
-import { MessagesSquare, Reply, X } from 'lucide-react'
+import { MessagesSquare, X } from 'lucide-react'
 import { MessageComposer, type ComposerInputElement } from '../MessageComposer'
 import { ConversationBody } from './ConversationColumn'
 import type { indexDirectThreads, indexRoomThreads, RoomThreadReplyTarget, ThreadMessage, ThreadProtection, ThreadSelection } from './xmppThread'
 
 export const OpenXmppThreadContext = createContext<{
-  open: (thread: ThreadSelection, opener: HTMLElement | null) => void
+  open: (thread: ThreadSelection, opener: HTMLElement | null, rowId: string | undefined) => void
   room?: ReturnType<typeof indexRoomThreads> & { jid: string }
   direct?: ReturnType<typeof indexDirectThreads> & { sendProtection?: ThreadProtection }
 } | null>(null)
 
-export function XmppThreadIndicator({ selection, keyboardSelected }: { selection: ThreadSelection; keyboardSelected: boolean }) {
+export function XmppThreadIndicator({ selection, keyboardSelected, rowId }: { selection: ThreadSelection; keyboardSelected: boolean; rowId: string | undefined }) {
   const context = useContext(OpenXmppThreadContext)
   const { t } = useTranslation()
   if (!context) return null
 
   const open = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
-    context.open(selection, event.currentTarget)
+    context.open(selection, event.currentTarget, rowId)
   }
   // The message focus zone otherwise handles Enter as a row action.
   const stopActivationKey = (event: KeyboardEvent) => {
@@ -74,17 +74,13 @@ const RoomThreadReplyContext = createContext<{
   pending: boolean
 } | null>(null)
 
-export function RoomThreadReplyAction({ message }: { message: ThreadMessage }) {
-  const { t } = useTranslation()
+export function useRoomThreadReply(message: ThreadMessage | undefined) {
   const action = useContext(RoomThreadReplyContext)
-  const target = action?.targetFor(message)
-  if (!action || !target) return null
-  const label = t('chat.reply')
-  return <button type="button" data-xmpp-thread-reply aria-label={label} title={label} disabled={action.pending}
-    className="grid size-7 shrink-0 place-items-center rounded text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text disabled:opacity-50"
-    onClick={event => { event.stopPropagation(); action.select(target) }}>
-    <Reply size={14} className="rtl-mirror" aria-hidden="true" />
-  </button>
+  const target = message && action?.targetFor(message)
+  return action && target ? {
+    pending: action.pending,
+    select: () => action.select(target),
+  } : undefined
 }
 
 function RoomThreadReplyActions({ draftKey, drafts, send, roomReply, input, children }: Pick<ComposerProps, 'draftKey' | 'drafts' | 'send'> & {

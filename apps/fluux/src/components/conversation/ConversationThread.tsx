@@ -16,6 +16,7 @@ import { OpenXmppThreadContext, XmppThreadPanel } from './XmppThreadPanel'
 import { directThreadKey, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadReplyTarget, type RoomThreadReplyTarget, type RoomThreadSelection, type ThreadProtection, type ThreadSelection } from './xmppThread'
 import { ThreadUnderlayCoveredContext } from './threadUnderlayContext'
 import { ResizableRightPanel } from './ResizableRightPanel'
+import type { StaticContextLanding } from './useStaticContextLanding'
 
 function useThreadOverlay(open: boolean, room: boolean): boolean {
   const media = useMemo(() => open && typeof window !== 'undefined' && window.matchMedia
@@ -48,7 +49,7 @@ interface ConversationThreadProps {
   /** The visible resident timeline, in its existing order. No thread-specific fetches. */
   xmppMessages?: readonly (Message | RoomMessage)[]
   /** Render the filtered window with the view’s own message renderer. */
-  renderXmppList?: (messages: (Message | RoomMessage)[], listId: string) => ReactNode
+  renderXmppList?: (messages: (Message | RoomMessage)[], listId: string, landOn: StaticContextLanding) => ReactNode
   /** Room thread index and composer; room access privacy is separate from whispers. */
   xmppRoom?: {
     jid: string; suppressDelayedHeads: boolean; account: string | null; drafts: RoomThreadDrafts
@@ -82,17 +83,17 @@ export function ConversationThread({
   const draftScope = xmppRoom ?? xmppDirect
   const account = draftScope?.account
   const [opened, setOpened] = useState<{
-    id: typeof id; account: typeof account; selection: ThreadSelection; opener: HTMLElement | null; returnToMembers: boolean
+    id: typeof id; account: typeof account; selection: ThreadSelection; opener: HTMLElement | null; rowId: string | undefined; returnToMembers: boolean
   } | null>(null)
   // An explicit switch to Members, or a change of view, discards the temporary thread.
   const selected = opened?.id === id && opened?.account === account && !covered && !roomAccessory?.membersOpen ? opened : null
   if (opened && !selected) setOpened(null)
   const restoreThreadFocus = useRef<{ opener: HTMLElement | null } | null>(null)
   const closeMembers = roomAccessory?.membersOpen ? roomAccessory.closeMembers : undefined
-  const openXmppThread = useCallback((selection: ThreadSelection, opener: HTMLElement | null) => {
+  const openXmppThread = useCallback((selection: ThreadSelection, opener: HTMLElement | null, rowId: string | undefined) => {
     closeMembers?.()
     setOpened(previous => ({
-      id, account, selection, opener,
+      id, account, selection, opener, rowId,
       returnToMembers: !!closeMembers || (!!previous && previous.id === id && previous.account === account && previous.returnToMembers),
     }))
   }, [id, account, closeMembers])
@@ -164,7 +165,7 @@ export function ConversationThread({
           resolve: target => xmppRoom.resolveReply?.(selection, target),
         } : undefined,
       } : undefined}>
-      <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId)}</MediaAutoloadProvider>
+      <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId, { rowId: selected?.rowId, key: selected, highlight: false })}</MediaAutoloadProvider>
     </XmppThreadPanel>
   ) : null
   const accessoryOverlay = useThreadOverlay(!!panel || !!roomAccessory?.membersOpen, !!roomAccessory)

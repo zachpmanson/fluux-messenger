@@ -20,6 +20,8 @@ export interface StaticContextLanding {
   key: unknown
   /** True while the preview's context is still loading; the landing waits. */
   holding?: boolean
+  /** Set false to position the row without a persistent preview highlight. */
+  highlight?: boolean
 }
 
 /**
@@ -43,6 +45,7 @@ export function useStaticContextLanding(
   const rowId = landing?.rowId
   const targetKey = landing?.key
   const holding = landing?.holding ?? false
+  const highlight = landing?.highlight !== false
   useEffect(() => {
     if (!targetKey || !rowId || holding) return
 
@@ -76,7 +79,7 @@ export function useStaticContextLanding(
       }
 
       // Apply persistent highlight (no fade animation — this is a static preview).
-      el.classList.add('message-highlight-persistent')
+      if (highlight) el.classList.add('message-highlight-persistent')
 
       // Position the target message ~1/3 down from the viewport top.
       const scrollerRect = scroller.getBoundingClientRect()
@@ -108,7 +111,7 @@ export function useStaticContextLanding(
       scroller.removeEventListener('touchstart', onUserTakeover)
       scroller.removeEventListener('mousedown', onUserTakeover)
       // Clean up highlight when switching results
-      findMessageRowElement(scroller, rowId)?.classList.remove('message-highlight-persistent')
+      if (highlight) findMessageRowElement(scroller, rowId)?.classList.remove('message-highlight-persistent')
     }
-  }, [targetKey, rowId, holding, scrollerRef])
+  }, [targetKey, rowId, holding, highlight, scrollerRef])
 }

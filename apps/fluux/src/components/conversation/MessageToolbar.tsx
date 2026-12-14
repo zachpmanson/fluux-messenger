@@ -26,6 +26,12 @@ export interface MessageToolbarProps {
   onReply: () => void
   /** Opens a thread on a confirmed groupchat message or an eligible DM. */
   onStartThread?: (opener: HTMLButtonElement) => void
+  /** The inline opener is already the keyboard stop for existing threads. */
+  hasInlineThreadOpener?: boolean
+  /** Allow the thread panel's Tab route to reveal its actions. */
+  threadPanel?: boolean
+  /** Explicit tap on a thread row on a touch device. */
+  touchOpen?: boolean
   /** Handler for edit button click */
   onEdit: () => void
   /** Handler for delete button click */
@@ -43,6 +49,8 @@ export interface MessageToolbarProps {
   myReactions: string[]
   /** Whether the reply button should be shown */
   canReply: boolean
+  /** Keep Reply in place while a thread send is awaiting its echo. */
+  replyDisabled?: boolean
   /** Whether the edit button should be shown */
   canEdit: boolean
   /** Whether deletion is permitted (independent of copying a message link). */
@@ -79,6 +87,9 @@ export const MessageToolbar = memo(function MessageToolbar({
   showAvatar = false,
   onReply,
   onStartThread,
+  hasInlineThreadOpener = false,
+  threadPanel = false,
+  touchOpen = false,
   onEdit,
   onDelete,
   onCopyMessageLink,
@@ -88,6 +99,7 @@ export const MessageToolbar = memo(function MessageToolbar({
   onForward,
   myReactions,
   canReply,
+  replyDisabled = false,
   canEdit,
   canDelete,
   isHidden,
@@ -199,7 +211,7 @@ export const MessageToolbar = memo(function MessageToolbar({
   const useControlledHover = isHovered !== undefined
   const visibility: 'visible' | 'hidden' | 'css' = isHidden
     ? 'hidden'
-    : pointerPressed || actionFocused || showReactionPicker || showMoreMenu || (isSelected && showToolbarForSelection)
+    : touchOpen || pointerPressed || actionFocused || showReactionPicker || showMoreMenu || (isSelected && showToolbarForSelection)
       ? 'visible'
       : hasKeyboardSelection
         ? 'hidden'
@@ -243,7 +255,7 @@ export const MessageToolbar = memo(function MessageToolbar({
       onBlurCapture={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) setActionFocused(false)
       }}
-      className={`hidden can-hover:block absolute ${showAvatar ? '-top-12' : '-top-8'} ${hasTrailingAction ? 'end-10' : 'end-2'} p-4 z-20 select-none pointer-events-none transition-none ${visibilityClass}`}
+      className={`${touchOpen ? 'block' : 'hidden can-hover:block'} absolute ${threadPanel ? '-top-6' : showAvatar ? '-top-12' : '-top-8'} ${hasTrailingAction ? 'end-10' : 'end-2'} p-4 z-20 select-none pointer-events-none transition-none ${visibilityClass}${threadPanel ? ' focus-within:opacity-100 focus-within:translate-x-0' : ''}`}
     >
       {/* Visible toolbar. The p-0.5 inset keeps each control's square hover/active
           fill (hover:bg-fluux-hover, reacted fluux-accent-tint) clear of the
@@ -339,8 +351,8 @@ export const MessageToolbar = memo(function MessageToolbar({
         <Tooltip content={t('chat.reply')} position="top" disabled={showReactionPicker || showMoreMenu}>
           <button
             type="button"
-            disabled={!canReply}
-            onClick={() => { if (canReply) onReply() }}
+            disabled={!canReply || replyDisabled}
+            onClick={() => { if (canReply && !replyDisabled) onReply() }}
             className={`p-1.5 transition-colors ${showReactionPicker || showMoreMenu ? '' : 'hover:bg-fluux-hover'}`}
             aria-label={t('chat.reply')}
           >
@@ -355,7 +367,7 @@ export const MessageToolbar = memo(function MessageToolbar({
             type="button"
             disabled={!onStartThread}
             data-xmpp-thread-trigger
-            tabIndex={isSelected && hasKeyboardSelection && !isHidden ? 0 : -1}
+            tabIndex={isSelected && hasKeyboardSelection && !isHidden && !hasInlineThreadOpener ? 0 : -1}
             aria-label={t('chat.xmppThread.start')}
             onKeyDown={event => {
               if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
