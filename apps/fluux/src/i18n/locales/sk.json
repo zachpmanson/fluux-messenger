@@ -23,6 +23,29 @@
         "dismiss": "Zamietnuť"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Zadajte odtlačok SHA-256 od správcu servera, nie odtlačok zobrazený tu.",
+            "administratorFingerprint": "Odtlačok od správcu servera",
+            "review": "Skontrolovať certifikát",
+            "intro": "Fluux nemohol overiť, kto tento certifikát vydal. Ak vám správca servera dal jeho odtlačok SHA-256, môžete ho skontrolovať nižšie. Heslo sa odošle až potom, čo certifikátu dôverujete a spojenie sa overí.",
+            "account": "Účet",
+            "domain": "Server",
+            "address": "Adresa",
+            "validity": "Platný od {{from}} do {{to}}",
+            "fingerprint": "Odtlačok SHA-256",
+            "paste": "Odtlačok od správcu servera (voliteľné)",
+            "risk": "Ak pole necháte prázdne, dôverujete zobrazenému certifikátu bez overenia. Ktokoľvek, kto dokáže toto spojenie zachytiť, by mohol predložiť iný certifikát.",
+            "mismatch": "Odtlačok nesúhlasí.",
+            "trust": "Dôverovať a skúsiť znova",
+            "cancel": "Zrušiť",
+            "changedTitle": "Certifikát sa zmenil",
+            "trusted": "Certifikát, ktorému ste dôverovali",
+            "sent": "Certifikát, ktorý poslal server",
+            "forget": "Zabudnúť certifikát",
+            "forgotten": "Certifikát bol zabudnutý. Ďalšie prihlásenie použije obvyklé kontroly certifikátov.",
+            "notReviewable": "Platnosť tohto certifikátu vypršala alebo bol vydaný pre iné meno, preto mu nemožno dôverovať.",
+            "failed": "Tento krok sa nepodarilo dokončiť: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Pripojte sa k vášmu XMPP serveru",
         "jidLabel": "JID (Jabber ID)",
@@ -59,7 +82,8 @@
                 "expired": "Platnosť certifikátu servera vypršala. Kontaktujte správcu servera. Ak je adresa nesprávna, upravte pole servera nižšie.",
                 "nameMismatch": "Certifikát servera bol vydaný pre iné meno hostiteľa. Skontrolujte adresu servera nižšie alebo kontaktujte správcu servera.",
                 "untrusted": "Certifikát servera je podpísaný sám sebou alebo vydaný neznámou autoritou, preto mu nemožno dôverovať. Skontrolujte adresu servera alebo kontaktujte správcu servera.",
-                "generic": "Bezpečnostný certifikát servera sa nepodarilo overiť. Skontrolujte adresu servera nižšie alebo kontaktujte správcu servera."
+                "generic": "Bezpečnostný certifikát servera sa nepodarilo overiť. Skontrolujte adresu servera nižšie alebo kontaktujte správcu servera.",
+                "changed": "Server poslal iný certifikát, než ktorému ste pre tento účet dôverovali, preto bolo prihlásenie zastavené. Predtým, než dôverujete novému, poraďte sa so správcom servera."
             }
         },
         "advancedMode": "Pokročilý režim"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Čo sa deje?",
         "active": "Aktívny",
         "activeNow": "Práve aktívny",
-        "idle": "Nečinný",
+        "idleMinutes": "Nečinný {{count}}m",
+        "idleHours": "Nečinný {{count}}h",
+        "idleDays": "Nečinný {{count}}d",
         "lastSeen": "Naposledy videný {{time}}",
         "justNow": "práve teraz",
         "minutesAgo": "pred {{count}}m",
@@ -134,6 +160,7 @@
         "deleteConfirmMessage": "História správ bude natrvalo vymazaná.",
         "draft": "Koncept",
         "messageRequestPreview": "Žiadosť o správu",
+        "messageRequestCapNotice": "Zobrazuje sa {{limit}} najnovších správ. Zvyšok sa presunie do četu po prijatí.",
         "messageRequestsHeading": "Žiadosti o správy"
     },
     "contacts": {
@@ -688,10 +715,12 @@
         "scrollToBottom": "Posunúť nadol",
         "edited": "(upravené)",
         "originalMessage": "Originál: {{body}}",
+        "originalMessageNotFound": "Pôvodná správa sa nenašla",
         "messageWasEdited": "Správa bola upravená",
         "audioFile": "Zvukový súbor",
         "audio": "Zvuk",
         "file": "Súbor",
+        "fileTypeText": "Textový súbor",
         "loadingPreview": "Načítava sa náhľad...",
         "previewUnavailable": "Náhľad nie je dostupný",
         "truncated": "skrátené",
@@ -870,6 +899,9 @@
     "oxNotificationPreviewNeedsPassword": "Zadajte heslo, aby rozšírenie upozornení mohlo načítavať šifrované správy.",
     "oxNotificationPreviewKeyUnavailable": "Váš kľúč OpenPGP nemožno použiť na náhľady. Overte, že je OpenPGP odomknuté a kľúč má šifrovací podkľúč, ktorého platnosť nevypršala.",
     "oxNotificationPreviewServerUnreachable": "Server sa nepodarilo kontaktovať kvôli nastaveniu náhľadov. Skontrolujte pripojenie a skúste to znova.",
+    "oxNotificationPreviewPolicyRefused": "Váš server nesplnil minimálnu úroveň pripojenia, ktorú ste zvolili, preto sa náhľady nenastavili. Oznámenia zostávajú všeobecné.",
+    "oxNotificationPreviewPolicyUnsupported": "Toto zariadenie nemôže ponúknuť vami nastavenú minimálnu úroveň pripojenia, preto sa náhľady nenastavili. Upozornenia zostávajú všeobecné.",
+    "oxNotificationPreviewCertificateUntrusted": "Certifikát servera bol odmietnutý, preto sa náhľady nenastavili. Upozornenia zostávajú všeobecné.",
     "oxNotificationPreviewPasswordRefused": "Server toto heslo odmietol.",
     "oxNotificationPreviewPasswordSubmit": "Zapnúť náhľady",
         "title": "Nastavenia",
@@ -1070,7 +1102,11 @@
             "indexRebuilt": "{{count}} správ indexovaných",
             "logs": "Záznamy",
             "logsDescription": "Otvoriť priečinok s diagnostickými záznamami Fluux.",
-            "openLogs": "Otvoriť priečinok záznamov"
+            "openLogs": "Otvoriť priečinok záznamov",
+            "saveDiagnostics": "Uložiť diagnostiku…",
+            "saveDiagnosticsDescription": "Uloží jeden textový súbor s údajmi o systéme a záznamom za posledných 7 dní. Adresy četu sú nahradené a nič sa nenahráva. Môžu v ňom zostať názvy miestností a prezývky. Pred zdieľaním si ho skontrolujte.",
+            "diagnosticsSaved": "Diagnostika uložená",
+            "diagnosticsSaveFailed": "Diagnostiku sa nepodarilo uložiť"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1364,6 +1400,7 @@
             "toolLocations": "Kde nájsť tieto nástroje",
             "consoleLocation": "Po zapnutí tohto režimu otvorte konzolu z palety príkazov.",
             "serverLocation": "Pole vlastného servera sa zobrazí na prihlasovacej obrazovke.",
+            "minimumLocation": "Minimálna úroveň pripojenia sa zobrazuje na prihlasovacej obrazovke a po prihlásení v časti Pripojenie v Profil › Účet.",
             "title": "Pokročilé",
             "warning": "Tieto možnosti sú určené pre pokročilých používateľov. Ich zmena môže narušiť pripojenie alebo oslabiť zabezpečenie.",
             "empty": "Pokročilé možnosti sa zobrazia tu.",
@@ -1404,6 +1441,7 @@
         "whatsNew": "Čo je nové",
         "keyboardShortcuts": "Klávesové skratky",
         "about": "O aplikácii",
+        "helpAndInfo": "Pomocník a informácie",
         "reportIssue": "Nahlásiť problém",
         "logOut": "Odhlásiť sa",
         "logoutConfirm": "Ste si istí, že sa chcete odpojiť?",
@@ -1430,6 +1468,8 @@
         "copyVersionInfo": "Kopírovať informácie o verzii"
     },
     "profile": {
+        "trustedCertificate": "Dôveryhodný certifikát",
+        "trustedCertificateDescription": "Tomuto certifikátu servera pre {{domain}} ste dôverovali. SHA-256: {{fingerprint}}",
         "authentication": "Overenie",
         "deviceDetails": "Podrobnosti zariadení",
         "sessionId": "Identifikátor relácie",
@@ -1459,6 +1499,38 @@
         "priority": "Priorita",
         "offlineNotice": "Úprava profilu nie je dostupná offline",
         "connection": "Pripojenie",
+        "tls": {
+            "level0": "Úroveň 0 · Šifrované zastaraným algoritmom",
+            "level1": "Úroveň 1 · Klasické TLS 1.2",
+            "level2": "Úroveň 2 · Klasické TLS 1.3",
+            "level3": "Úroveň 3 · Hybridné postkvantové TLS 1.3",
+            "unknown": "Šifrované · neznáma úroveň",
+            "outside-defined-levels": "Šifrované · mimo definovaných úrovní",
+            "plaintext": "Nešifrované",
+            "encrypted": "Šifrované",
+            "identity-unverified": "Identita servera nie je overená",
+            "checking": "Kontrola pripojenia",
+            "disconnected": "Nepripojené",
+            "details": "Zabezpečenie pripojenia",
+            "unavailable": "Nie je k dispozícii",
+            "route": "Prenos",
+            "route_websocket": "WebSocket spravovaný prehliadačom",
+            "route_direct-tls": "Natívne TCP · priame TLS",
+            "route_starttls": "Natívne TCP · STARTTLS",
+            "version": "Verzia TLS",
+            "suite": "Šifrovacia sada",
+            "group": "Skupina výmeny kľúčov",
+            "identity": "Identita servera",
+            "identity_pinned": "Certifikát, ktorému ste dôverovali",
+            "identity_verified": "Overená",
+            "identity_bypassed": "Obídené",
+            "identity_unknown": "Nie je k dispozícii",
+            "identity_browser": "Spravované prehliadačom",
+            "retired-draft": "Stiahnutý návrh výmeny kľúčov; nemusí byť prelomený",
+            "prohibited-rc4": "Sada RC4 zakázaná RFC 7465",
+            "hybridNote": "Úroveň 3 sa týka výmeny kľúčov, nie postkvantového overovania servera.",
+            "reportingOnly": "Úroveň aktívneho pripojenia je oddelená od zvoleného minima."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Webové notifikácie",
@@ -1547,6 +1619,18 @@
         "chooseDifferentSource": "Vybrať iný zdroj",
         "takePhoto": "Urobiť fotografiu"
     },
+    "pins": {
+        "group": "Pripnuté konverzácie",
+        "pinChat": "Pripnúť čet",
+        "unpinChat": "Odopnúť čet",
+        "pinRoom": "Pripnúť miestnosť",
+        "unpinRoom": "Odopnúť miestnosť",
+        "pinned": "Pripnuté",
+        "unpin": "Odopnúť",
+        "moveLeft": "Posunúť doľava",
+        "moveRight": "Posunúť doprava",
+        "more": "Ďalšie pripnuté konverzácie"
+    },
     "shortcuts": {
         "title": "Klávesové skratky",
         "navigation": "Navigácia",
@@ -1558,12 +1642,15 @@
         "toggleLightDarkMode": "Prepnúť svetlý/tmavý režim",
         "javascriptConsole": "Konzola JavaScript (ak je dostupná)",
         "nextUnread": "Ďalšia neprečítaná konverzácia",
+        "openPinned": "Otvoriť pripnutú konverzáciu",
+        "togglePin": "Pripnúť alebo odopnúť konverzáciu",
         "messagesView": "Správy",
         "roomsView": "Miestnosti",
         "connectionsView": "Kontakty",
         "archiveView": "Archív",
         "eventsView": "Udalosti",
         "adminView": "Administrácia",
+        "closeConversation": "Zavrieť konverzáciu",
         "findInConversation": "Hľadať v konverzácii",
         "nextMatch": "Ďalšia zhoda",
         "previousMatch": "Predchádzajúca zhoda",
@@ -1584,6 +1671,9 @@
         "notSupported": "Nahrávanie súborov nie je podporované týmto serverom",
         "fileTooLarge": "Súbor je príliš veľký (max {{max}}MB)",
         "failed": "Nahrávanie zlyhalo",
+        "uploadingFile": "Nahráva sa {{name}}",
+        "cancelUpload": "Zrušiť nahrávanie",
+        "timedOut": "Časový limit nahrávania vypršal",
         "dropToUpload": "Pustite súbor pre nahranie"
     },
     "admin": {
@@ -1965,6 +2055,7 @@
         "previewBanner": "Prezeráte si náhľad výsledku hľadania",
         "goToMessage": "Prejsť na správu",
         "loadingContext": "Načítavajú sa správy…",
+        "previewCapNotice": "Náhľad je obmedzený na {{limit}} správ. Staršie správy sú v konverzácii.",
         "errors": {
             "serverNeedsWords": "Archív servera potrebuje slová na hľadanie, okrem konverzácie medzi dvoma ľuďmi",
             "failed": "Hľadanie zlyhalo",
@@ -2029,10 +2120,11 @@
         "reload": "Znova načítať"
     },
     "readMarkers": {
-        "shareInRoom": "Zdieľať moju pozíciu prečítania v tejto miestnosti",
+        "sharingRequirements": "Podmienky zdieľania",
+        "shareInRoom": "Zdieľať moju pozíciu prečítania",
         "roomDescription": "Odosielať iba v overených, nezverejnených, neanonymných miestnostiach len pre členov, s menej ako 20 prítomnými so stálymi identitami v miestnosti. Šifrované správy sú vylúčené.",
-        "offHidesReaders": "Vypnutie zdieľania skryje aj pozície prečítania ostatných v tejto miestnosti.",
-        "metadata": "Miestnosť a jej prítomní vidia vašu aktivitu čítania. Archív môže tieto metaúdaje uchovať. Vypnutie zastaví budúce aktualizácie, no neodstráni uložené značky.",
+        "offHidesReaders": "Vypnutie zdieľania skryje pozície ostatných a zastaví ďalšie aktualizácie, ale nevymaže archivované pozície.",
+        "metadata": "Miestnosť dostáva vašu pozíciu prečítania a môže ju archivovať. Prítomní ju môžu vidieť.",
         "readThroughHere": "Prečítané potiaľto:",
         "others_one": "+{{count}} ďalšia osoba",
         "others_other": "+{{count}} ďalších osôb",
@@ -2046,7 +2138,89 @@
         "readThrough": "Prečítané po túto správu",
         "readers": "Prečítané po túto správu: {{names}}",
         "saveFailed": "Voľbu sa na tomto zariadení nepodarilo uložiť. Zdieľanie je tu vypnuté, ale po opätovnom otvorení aplikácie môže pokračovať. Skontrolujte prístup k úložisku.",
-        "sharedChoice": "Táto voľba sa synchronizuje s ostatnými aktualizovanými aplikáciami tohto účtu. Staršie aplikácie môžu naďalej používať svoje miestne nastavenie.",
+        "sharedChoice": "Nastavenie sa synchronizuje medzi aktualizovanými aplikáciami tohto účtu. Staršie aplikácie môžu používať vlastné miestne nastavenie.",
         "syncFailed": "Zdieľanie je na tomto zariadení vypnuté. Voľbu účtu alebo poslednú zmenu sa nepodarilo potvrdiť. Iné zariadenia môžu naďalej zdieľať."
+    },
+    "connectionMinimum": {
+        "label": "Minimálna úroveň pripojenia",
+        "none": "Bez minima",
+        "atLeast": "Úroveň {{level}} alebo vyššia",
+        "only": "Iba úroveň 3",
+        "saveReconnect": "Uložiť a znovu pripojiť",
+        "description": "Platí pre tento účet na tomto zariadení.",
+        "checkingLevels": "Zisťujú sa dostupné úrovne TLS…",
+        "levelCheckFailed": "Fluux nemohol overiť úrovne TLS. Voľba „Bez minima“ sa uloží pre tento účet.",
+        "webSocketChoice": "Ak sa chcete prihlásiť cez WebSocket, vyberte „Bez minima“. Certifikát servera sa overuje pri wss://; ws:// nie je šifrované.",
+        "storageUnavailable": "Fluux nemohol prečítať miestne úložisko. Pred ďalším pokusom reštartujte aplikáciu.",
+        "invalid": "Uložené minimum je neplatné alebo nepodporované",
+        "notSaved": "Zvolená úroveň sa neuložila, takže naďalej platí predchádzajúca. Skúste to znova.",
+        "accountAddress": "Pre túto adresu účtu nemožno uložiť úroveň. Zadajte ju v tvare name@example.com bez portu a cesty.",
+        "refusal": {
+            "server": {
+                "title": "Server nespĺňa vašu minimálnu úroveň",
+                "body": "Neboli odoslané žiadne prihlasovacie údaje. Ak chcete minimum zachovať, pripojte sa znova alebo upravte adresu servera. Ak chcete tento server napriek tomu použiť, zvoľte nižšiu úroveň."
+            },
+            "unavailable": {
+                "title": "Minimálna úroveň nie je na tomto zariadení dostupná",
+                "body": "Toto zariadenie nemôže ponúknuť minimálnu úroveň uloženú pre tento účet, takže neboli odoslané žiadne prihlasovacie údaje. Zvoľte inú úroveň a potom sa pripojte."
+            },
+            "endpoint": {
+                "title": "Minimálna úroveň vyžaduje priame pripojenie",
+                "body": "Minimálna úroveň funguje len cez priame pripojenie TLS alebo STARTTLS, nie cez adresu WebSocket, takže neboli odoslané žiadne prihlasovacie údaje. Nechajte adresu servera prázdnu, zadajte adresu tls:// alebo tcp://, alebo zvoľte „Bez minima“."
+            },
+            "changed": {
+                "title": "Minimálna úroveň sa počas prihlasovania zmenila",
+                "body": "Toto prihlásenie sa zastavilo skôr, ako boli odoslané akékoľvek prihlasovacie údaje. Pripojte sa znova, aby sa použila teraz zvolená úroveň."
+            },
+            "notSaved": {
+                "title": "Minimálna úroveň sa neuložila",
+                "body": "Vašu poslednú zmenu minimálnej úrovne sa nepodarilo uložiť, takže naďalej platí predchádzajúca úroveň. Neboli odoslané žiadne prihlasovacie údaje. Zvoľte úroveň znova alebo sa pripojte a prihláste sa s predchádzajúcou úrovňou."
+            },
+            "invalid": {
+                "title": "Minimálnu úroveň nemožno načítať",
+                "body": "Minimálnu úroveň uloženú pre tento účet nemožno načítať, takže neboli odoslané žiadne prihlasovacie údaje. Zvoľte úroveň a potom sa pripojte."
+            },
+            "setup": {
+                "title": "Pripojenie nemožno pripraviť",
+                "body": "Aplikácia nemohla pripraviť pripojenie s vašou minimálnou úrovňou, takže neboli odoslané žiadne prihlasovacie údaje. Pripojte sa znova. Ak sa to stále nedarí, reštartujte aplikáciu."
+            },
+            "account": {
+                "title": "Skontrolujte adresu účtu",
+                "body": "Túto adresu účtu nemožno použiť na prihlásenie, takže neboli odoslané žiadne prihlasovacie údaje. Zadajte ju v tvare name@example.com bez portu a cesty a potom sa pripojte."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "O úrovniach TLS",
+        "minimumTitle": "O minimálnych úrovniach",
+        "rule": "Ak nastavíte minimum, Fluux zablokuje prihlásenie, keď ho spojenie nespĺňa.",
+        "scope": "Tieto úrovne opisujú TLS medzi Fluux a vaším serverom, nie koncové šifrovanie správ ani spojenia medzi servermi.",
+        "requirements": "Úrovne 1–3 vyžadujú overenú identitu servera, schválenú šifrovaciu sadu a schválenú metódu výmeny kľúčov. V aplikácii pre počítač sa počíta aj certifikát, ktorému ste pre tento účet dôverovali, aj keď ste neporovnali jeho odtlačok.",
+        "requirementsMobile": "Úrovne 1–3 vyžadujú overenú identitu servera, schválenú šifrovaciu sadu a schválenú metódu výmeny kľúčov. Certifikát, ktorému pre tento účet dôverujete po overení zhody s odtlačkom od správcu servera, potvrdzuje identitu servera. Pripojenie stále musí spĺňať požiadavky danej úrovne na šifrovanie.",
+        "level": "Úroveň {{level}}",
+        "level1": "TLS 1.2 s klasickou výmenou kľúčov.",
+        "level2": "TLS 1.3 s klasickou výmenou kľúčov.",
+        "level3": "TLS 1.3 s hybridnou postkvantovou výmenou kľúčov (klasickou a ML-KEM).",
+        "level0": "Úroveň 0 varuje pred zastaraným algoritmom; nemožno ju zvoliť ako minimum.",
+        "none": "Zachováva bežné vyjednávanie bez pridania požiadavky na úroveň TLS.",
+        "accept1": "Prijíma úrovne 1, 2 a 3.",
+        "accept2": "Prijíma úrovne 2 a 3.",
+        "accept3": "Prijíma iba úroveň 3.",
+        "availability": "Nové možnosti závisia od toho, čo táto verzia aplikácie dokáže vynútiť, nie od úrovne aktuálneho spojenia."
+    },
+    "preview": {
+        "pollClosed": "Anketa uzavretá: {{title}}",
+        "photo": "Fotka",
+        "video": "Video",
+        "audio": "Zvuk",
+        "code": "Kód",
+        "text": "Text",
+        "pdf": "PDF",
+        "book": "Kniha",
+        "spreadsheet": "Tabuľka",
+        "presentation": "Prezentácia",
+        "document": "Dokument",
+        "archive": "Archív",
+        "file": "Súbor"
     }
 }

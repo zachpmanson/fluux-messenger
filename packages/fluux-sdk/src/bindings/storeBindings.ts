@@ -37,6 +37,7 @@ import {
 } from '../stores/ignoreStore'
 import { findLastNonIgnoredMessage } from '../stores/shared/lastMessageUtils'
 import { recordMessageIngress } from '../stores/shared/messageIngress'
+import { hasInboundRecovery } from '../core/modules/inboundRecovery'
 import { isMarkerDebugEnabled, markerDebugLog } from '../utils/markerDebug'
 import { getBareJid, getLocalPart } from '../core/jid'
 
@@ -234,10 +235,13 @@ export function createStoreBindings(
   // Chat Events (1:1 Messaging)
   // ============================================================================
 
-  on('chat:message', ({ message, isLiveArrival }) => {
+  on('chat:message', ({ message, isLiveArrival, resentAfterResume }) => {
     const stores = getStores()
-    recordMessageIngress('chat', message.conversationId)
-    stores.chat.addMessage(message, { isLiveArrival })
+    stores.chat.addMessage(message, {
+      onAccepted: () => recordMessageIngress('chat', message.conversationId),
+      isLiveArrival,
+      resentAfterResume,
+    })
   })
 
   on('chat:conversation', ({ conversation }) => {
@@ -272,14 +276,18 @@ export function createStoreBindings(
     else stores.chat.updateMessage(conversationId, target ?? messageId, updates)
   })
 
-  on('chat:retraction-pending', ({ conversationId, targetId, actorJid }) => {
+  on('chat:retraction-pending', event => {
+    const { conversationId, targetId, actorJid } = event
     const stores = getStores()
-    stores.chat.recordPendingRetraction(conversationId, targetId, actorJid)
+    if (hasInboundRecovery(event)) stores.chat.recordPendingRetraction(conversationId, targetId, actorJid, event)
+    else stores.chat.recordPendingRetraction(conversationId, targetId, actorJid)
   })
 
-  on('room:retraction-pending', ({ roomJid, targetId, actorJid, actorOccupantId }) => {
+  on('room:retraction-pending', event => {
+    const { roomJid, targetId, actorJid, actorOccupantId } = event
     const stores = getStores()
-    stores.room.recordPendingRetraction(roomJid, targetId, actorJid, actorOccupantId)
+    if (hasInboundRecovery(event)) stores.room.recordPendingRetraction(roomJid, targetId, actorJid, actorOccupantId, undefined, event)
+    else stores.room.recordPendingRetraction(roomJid, targetId, actorJid, actorOccupantId)
   })
 
   on('message:security-updated', ({ conversationId, messageId, securityContext, body }) => {
@@ -517,7 +525,7 @@ export function createStoreBindings(
     if (occupant.role !== previousRole) stores.events.clearRoomVoiceRequests(roomJid)
   })
 
-  on('room:message', ({ roomJid, message, isLiveArrival, incrementUnread, incrementMentions }) => {
+  on('room:message', ({ roomJid, message, isLiveArrival, incrementUnread, incrementMentions, treatDelayedAsNew }) => {
     flushOccupants(roomJid)
     const stores = getStores()
     const ignoredUsers = stores.ignore.getIgnoredForRoom(roomJid)
@@ -531,6 +539,7 @@ export function createStoreBindings(
       isLiveArrival,
       incrementUnread: incrementUnread && !doNotNotify,
       incrementMentions: incrementMentions && !doNotNotify,
+      treatDelayedAsNew,
     })
   })
 

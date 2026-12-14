@@ -1,6 +1,6 @@
 [package]
 name = "fluux"
-version = "0.19.0"
+version = "0.19.1"
 description = "A productive messaging client that's pleasant to use."
 authors = ["ProcessOne"]
 license = "AGPL-3.0-or-later"
@@ -19,6 +19,11 @@ macos-communication = []
 startup-recovery-lab = []
 # Disposable Windows GUI qualification; never enabled by release configuration.
 windows-gui-test = []
+# Lists Levels 1 and 2 on a mobile build after classical qualification.
+mobile-minimum-qualified = []
+mobile-hybrid-crypto = ["tls-trust-policy/mobile-hybrid", "fluux-nse-openpgp/mobile-hybrid"]
+ios-level3-qualified = ["mobile-hybrid-crypto", "fluux-nse-openpgp/level3-qualified"]
+android-level3-qualified = ["mobile-hybrid-crypto"]
 # Enabled by the production Tauri config; local Dev builds keep ring only.
 production-tls = ["rustls/aws_lc_rs", "rustls/prefer-post-quantum"]
 
@@ -26,6 +31,8 @@ production-tls = ["rustls/aws_lc_rs", "rustls/prefer-post-quantum"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
+tls-trust-policy = { path = "tls-trust-policy", features = ["certificate-pin", "rustls-offer"] }
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-opener = "2"
 tauri-plugin-os = "2"
@@ -48,6 +55,8 @@ hickory-resolver = "0.26"
 # calls it directly.
 idna = "1"
 tracing = "0.1"
+# Shared: xmpp_proxy builds on every target and draws random listener ids.
+uuid = { version = "1", features = ["v4"] }
 
 # Permission schemas must be identical on every build host. Runtime registration
 # remains limited to the platforms that support native incoming shares.
@@ -82,12 +91,13 @@ base64 = "0.23"
 # WebCrypto AES-256-GCM shape used by the web build (tag appended).
 aes-gcm = "0.11"
 # Preserve reqwest's non-TLS defaults, but use the provider installed at startup.
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "charset", "http2", "system-proxy", "rustls-no-provider"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "charset", "http2", "stream", "system-proxy", "rustls-no-provider"] }
 # Open Graph extraction for link previews (link_preview.rs).
 scraper = "0.29"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 rustls-platform-verifier = { version = "0.7", default-features = false }
+core-foundation = "0.10"
 tauri-plugin-notification = "2"
 # Keychain items with an explicit accessibility, which `keyring` does not expose.
 security-framework = "3"
@@ -125,11 +135,13 @@ tauri-plugin-process = "2"
 tauri-plugin-decorum = "1"
 async-trait = "0.1"
 axum = "0.8"
-uuid = { version = "1", features = ["v4"] }
 
 rustls-native-certs = "0.8"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
+# Diagnostics export (src/diagnostics.rs); both already in the graph.
+time = "0.3"
+regex = "1"
 dirs = "7"
 
 
@@ -151,10 +163,16 @@ tauri-plugin-updater = "2"
 # 2.5.4 requires the broken deep-link 2.6.2; lift this with the pins above.
 tauri-plugin-single-instance = { version = "=2.5.3", features = ["deep-link"] }
 
+# Log pruning resolves names against an open directory, which std cannot do. Already in the
+# dependency graph; declared here for its direct use.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [target.'cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))'.dependencies]
 keyring = { version = "3", features = ["windows-native", "sync-secret-service", "crypto-rust"] }
 
 [dev-dependencies]
+rustls-webpki = { version = "0.103", default-features = false, features = ["alloc"] }
 # Mock runtime verifies desktop plugin registration without launching an app.
 tauri = { version = "2", features = ["test"] }
 # test-util enables tokio's paused-time test runtime (`#[tokio::test(start_paused = true)]`),
@@ -166,7 +184,7 @@ tower = { version = "0.5", features = ["util"] }
 # Same version the app's windowing already resolves to. The Windows minimize
 # tests drive a real window with it (tests/windows_minimize_to_tray.rs).
 [target.'cfg(target_os = "windows")'.dev-dependencies]
-tao = "0.37"
+tao = "0.38"
 
 # user-idle for Windows (macOS uses ioreg, Linux uses direct X11 calls)
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -175,6 +193,11 @@ user-idle = "0.6"
 # the dependency graph through tauri-plugin-notification; declaring it here
 # makes the Windows backend's API dependency explicit.
 tauri-winrt-notification = "0.8"
+# Installed memory for the [Environment] log line (src/diagnostics.rs) and the
+# process and memory readings for [Resources], and where an exported log's handle
+# is. Newer than the major version tauri and tao use, so the graph holds both;
+# the calls made here are the same in each.
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 # ctor for Linux to set env vars before main() - required for WebKitGTK workaround
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -192,12 +215,12 @@ notify-rust = "4.17"
 # `WebsiteDataManagerExt::set_network_proxy_settings`, used to force the
 # loopback XMPP-bridge hop direct regardless of a system-wide proxy (see
 # apply_loopback_proxy_bypass in main.rs).
-webkit2gtk = { version = "=2.0.2", features = ["v2_32"] }
+webkit2gtk = { version = "=3.1.0", features = ["v2_32"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Reuse the vendored runtime dependency; its narrow startup termination gate
 # preserves Wry's navigation delegate and default behavior after startup.
-wry = { version = "=0.57.3", default-features = false, features = ["fluux-startup-recovery"] }
+wry = { version = "=0.58.2", default-features = false, features = ["fluux-startup-recovery"] }
 # Same Security framework wrapper used by iOS; macOS retains file-based items.
 security-framework = "3"
 # Exact native references for interruption-safe retirement of legacy copies.
@@ -234,7 +257,7 @@ opt-level = "s"
 strip = "debuginfo"  # Use debuginfo instead of true to keep symbols needed by Tauri updater
 
 [patch.crates-io]
-# wry 0.57.3 carries two patches (vendor/wry/FLUUX_PATCH.md): #1856 delivers
+# wry 0.58.2 carries two patches (vendor/wry/FLUUX_PATCH.md): #1856 delivers
 # custom-protocol responses on the main queue, avoiding stopped-task races
 # (#1822/#1502); the macOS fluux-startup-recovery feature gates the runtime's
 # termination reload through the host's single retry budget. Remove this vendor

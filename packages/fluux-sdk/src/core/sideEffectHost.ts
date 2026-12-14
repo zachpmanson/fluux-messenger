@@ -27,7 +27,10 @@ import type { RoomAffiliation } from './types/room'
 import type { ConversationTarget } from './e2ee/types'
 import type { DisplayedMarkerFetchResult } from './modules/Mds'
 import type { SyncedConversation } from './modules/ConversationSync'
+import type { PinnedFetch } from './modules/PinnedConversations'
+import type { PinnedConversation } from './types/pinned'
 import type { PepFetch } from './modules/PepNode'
+import type { IgnoreListRead } from './modules/Ignore'
 import type { SavedMessage } from './types/saved'
 
 /** A message as the catch-up entry points read it: position, not content. */
@@ -55,6 +58,7 @@ export interface MamSideEffectHost {
     messages: ArchivePosition[],
     options?: CatchUpHistoryOptions
   ): Promise<void>
+  loadConversationReadContext?(conversationId: string, marker: string, isCurrent: () => boolean): Promise<void>
   catchUpRoom(roomJid: string, sessionStartTime?: number): Promise<void>
   catchUpRoomHistory(
     roomJid: string,
@@ -95,6 +99,17 @@ export interface SavedMessagesSideEffectHost {
   open(items: SavedMessage[]): Promise<{ entries: SavedMessage[]; locked: string[]; rejected: string[]; sealedSeen: number }>
 }
 
+/** The pinned-conversations node operations the sync side effect drives. */
+export interface PinnedConversationsSideEffectHost {
+  fetch(timeoutMs?: number): Promise<PinnedFetch>
+  publish(pins: PinnedConversation[]): Promise<void>
+}
+
+/** The per-room ignore list operations the sync side effect drives. */
+export interface IgnoreSideEffectHost {
+  readIgnoredUsersForRoom(roomJid: string): Promise<IgnoreListRead>
+}
+
 /** Capability discovery and search probes owned by background session preparation. */
 export interface DiscoverySideEffectHost {
   fetchServerInfo(): Promise<void>
@@ -124,12 +139,14 @@ export interface E2EEWarmupHost {
  */
 export interface SideEffectHost extends SDKEventSource {
   isConnected(): boolean
+  getJid?(): string | null
   /** Re-runs decryption for payloads stashed while the key was unavailable. */
   retryPendingDecrypts(): Promise<number>
   /** Null until an identity is logged in — every caller must handle that. */
   readonly e2ee: E2EEWarmupHost | null
   readonly rooms: MucSideEffectHost
   readonly server: DiscoverySideEffectHost
+  readonly ignore: IgnoreSideEffectHost
   /**
    * The modules the SDK drives rather than offers. Grouped so the client can
    * keep them off its public surface: a consumer has no reason to name MAM,
@@ -146,11 +163,12 @@ export interface SideEffectHost extends SDKEventSource {
     readonly mds: MdsSideEffectHost
     readonly conversationSync: ConversationSyncSideEffectHost
     readonly savedMessages: SavedMessagesSideEffectHost
+    readonly pinnedConversations: PinnedConversationsSideEffectHost
     /**
      * Fetches the conversation list and merges it, which raises
-     * `conversationListReady` when the server answers.
+     * `conversationListReady`. Returns false if no current list could be merged.
      */
-    readonly refreshConversationList: () => Promise<void>
+    readonly refreshConversationList: (reason?: 'readback') => Promise<boolean>
     /**
      * Resolves once the server has answered a request sent now and the
      * encrypted messages received before the answer are decrypted, or after

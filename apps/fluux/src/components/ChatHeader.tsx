@@ -21,9 +21,10 @@ import { getTranslatedStatusText } from '@/utils/statusText'
 import { Tooltip } from './Tooltip'
 import { ConnectionStepSlot } from './ConnectionStep'
 import { UpdateStatus } from './UpdateStatus'
-import { Archive, ArchiveRestore, ArrowLeft, Ban, CalendarDays, Clock, Copy, Hash, Bookmark, Loader2, Lock, Pencil, Search, Shield, ShieldAlert, ShieldCheck, ShieldOff, ShieldX, Trash2, User, UserPlus } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, Ban, CalendarDays, Clock, Copy, Hash, Bookmark, Loader2, Lock, Pencil, Pin, PinOff, Search, Shield, ShieldAlert, ShieldCheck, ShieldOff, ShieldX, Trash2, User, UserPlus } from 'lucide-react'
 import { waitsOnlyForTrustData, type ConversationEncryptionState } from '@/hooks/useConversationEncryptionState'
 import { useWebUnlockDialogStore } from '@/stores/webUnlockDialogStore'
+import { usePinAction } from '@/hooks/usePinnedConversations'
 import { HeaderOverflowKebab, type OverflowEntry } from './header/HeaderOverflowKebab'
 import { inlineClass, kebabClass } from './header/headerOverflow'
 import { trustVisual } from '@/e2ee/trustVisual'
@@ -108,6 +109,7 @@ export function ChatHeader({
   const [pending, setPending] = useState<'block' | 'remove' | 'rename' | null>(null)
 
   const savedCount = useSavedCountInConversation(jid)
+  const pin = usePinAction(jid ?? '', 'chat')
   const showSaved = !!onShowSavedInConversation && savedCount > 0
 
   // One list for the ⋯ menu and the right-click menu: saved messages, search (inline on wide
@@ -127,6 +129,9 @@ export function ChatHeader({
   }
   if (onJumpToDate) {
     overflowEntries.push({ kind: 'action', key: 'jumpToDate', label: t('chat.jumpToDate.title'), icon: CalendarDays, onSelect: onJumpToDate })
+  }
+  if (pin && jid) {
+    overflowEntries.push({ kind: 'action', key: 'pin', label: pin.label, icon: pin.pinned ? PinOff : Pin, onSelect: pin.toggle })
   }
   if (!isGroupChat) {
     if (onRenameContact) {
@@ -195,7 +200,7 @@ export function ChatHeader({
   return (
     <>
     <header
-      className="@container relative aurora-horizon h-14 px-4 flex items-center border-b border-fluux-bg gap-2 md:gap-3"
+      className="@container relative aurora-horizon px-4 flex items-center border-b border-fluux-bg gap-2 md:gap-3"
       onMouseDown={handleMouseDown}
       onContextMenu={handleContextMenu}
       {...dragRegionProps}
@@ -205,7 +210,7 @@ export function ChatHeader({
         <button
           type="button"
           onClick={onBack}
-          className="p-1 -ms-1 rounded hover:bg-fluux-hover md:hidden tap-target"
+          className="p-1 -ms-1 rounded hover:bg-fluux-hover multi-pane:hidden tap-target"
           aria-label={t('conversations.backToConversations')}
         >
           <ArrowLeft className="size-5 text-fluux-muted rtl-mirror" />
@@ -469,6 +474,7 @@ function EncryptionIcon({
         {open && (
           <div
             ref={menu.menuRef}
+            data-keyboard-overlay
             style={{ left: menu.position.x, top: menu.position.y }}
             className="fixed w-72 max-w-[calc(100vw-1rem)] rounded-lg fluux-popover z-50 py-2 px-3 overflow-hidden">
             <div className="text-sm font-medium text-fluux-error mb-1.5">
@@ -517,6 +523,7 @@ function EncryptionIcon({
         {open && (
           <div
             ref={menu.menuRef}
+            data-keyboard-overlay
             style={{ left: menu.position.x, top: menu.position.y }}
             className="fixed w-56 max-w-[calc(100vw-1rem)] rounded-lg fluux-popover z-50 py-1 overflow-hidden">
             {onEnableClick && (
@@ -599,6 +606,7 @@ function EncryptionIcon({
       {open && (
         <div
           ref={menu.menuRef}
+          data-keyboard-overlay
           style={{ left: menu.position.x, top: menu.position.y }}
           className="fixed w-56 max-w-[calc(100vw-1rem)] rounded-lg fluux-popover z-50 py-1 overflow-hidden">
           {onVerifyClick && (

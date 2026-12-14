@@ -23,6 +23,29 @@
         "dismiss": "Verwerpen"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Voer de SHA-256-vingerafdruk in die je van de serverbeheerder hebt gekregen, niet de vingerafdruk die hier staat.",
+            "administratorFingerprint": "Vingerafdruk van de serverbeheerder",
+            "review": "Certificaat bekijken",
+            "intro": "Fluux kon niet controleren wie dit certificaat heeft uitgegeven. Als je serverbeheerder je de SHA-256-vingerafdruk heeft gegeven, kun je die hieronder controleren. Je wachtwoord wordt pas verstuurd nadat je het certificaat vertrouwt en de verbinding is gecontroleerd.",
+            "account": "Account",
+            "domain": "Server",
+            "address": "Adres",
+            "validity": "Geldig van {{from}} tot {{to}}",
+            "fingerprint": "SHA-256-vingerafdruk",
+            "paste": "Vingerafdruk van je serverbeheerder (optioneel)",
+            "risk": "Als je dit leeg laat, vertrouw je het getoonde certificaat zonder het te controleren. Iedereen die deze verbinding kan onderscheppen, zou een ander certificaat kunnen tonen.",
+            "mismatch": "De vingerafdruk komt niet overeen.",
+            "trust": "Vertrouwen en opnieuw proberen",
+            "cancel": "Annuleren",
+            "changedTitle": "Certificaat gewijzigd",
+            "trusted": "Certificaat dat je vertrouwde",
+            "sent": "Certificaat dat de server stuurde",
+            "forget": "Certificaat vergeten",
+            "forgotten": "Certificaat vergeten. Bij de volgende keer inloggen gelden de gebruikelijke certificaatcontroles.",
+            "notReviewable": "Dit certificaat is verlopen of uitgegeven voor een andere naam, dus het kan niet worden vertrouwd.",
+            "failed": "Deze stap kon niet worden voltooid: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Verbind met je XMPP-server",
         "jidLabel": "JID (Jabber ID)",
@@ -59,7 +82,8 @@
                 "expired": "Het certificaat van de server is verlopen. Neem contact op met de serverbeheerder. Als het adres onjuist is, bewerk dan het serverveld hieronder.",
                 "nameMismatch": "Het certificaat van de server is uitgegeven voor een andere hostnaam. Controleer het serveradres hieronder of neem contact op met de serverbeheerder.",
                 "untrusted": "Het certificaat van de server is zelfondertekend of uitgegeven door een onbekende autoriteit, zodat het niet vertrouwd kan worden. Controleer het serveradres of neem contact op met de serverbeheerder.",
-                "generic": "Het beveiligingscertificaat van de server kon niet worden geverifieerd. Controleer het serveradres hieronder of neem contact op met de serverbeheerder."
+                "generic": "Het beveiligingscertificaat van de server kon niet worden geverifieerd. Controleer het serveradres hieronder of neem contact op met de serverbeheerder.",
+                "changed": "De server heeft een ander certificaat gestuurd dan het certificaat dat je voor dit account vertrouwde, dus het inloggen is gestopt. Overleg met de serverbeheerder voordat je het nieuwe vertrouwt."
             }
         },
         "advancedMode": "Geavanceerde modus"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Wat ben je aan het doen?",
         "active": "Actief",
         "activeNow": "Nu actief",
-        "idle": "Inactief",
+        "idleMinutes": "Inactief {{count}}m",
+        "idleHours": "Inactief {{count}}u",
+        "idleDays": "Inactief {{count}}d",
         "lastSeen": "Laatst gezien {{time}}",
         "justNow": "zojuist",
         "minutesAgo": "{{count}}m geleden",
@@ -133,6 +159,7 @@
         "deleteConfirmMessage": "De berichtgeschiedenis wordt permanent verwijderd.",
         "draft": "Concept",
         "messageRequestPreview": "Berichtverzoek",
+        "messageRequestCapNotice": "De nieuwste {{limit}} berichten worden getoond. De rest gaat naar de chat zodra je accepteert.",
         "messageRequestsHeading": "Berichtverzoeken"
     },
     "contacts": {
@@ -683,10 +710,12 @@
         "scrollToBottom": "Naar beneden scrollen",
         "edited": "(bewerkt)",
         "originalMessage": "Origineel: {{body}}",
+        "originalMessageNotFound": "Oorspronkelijk bericht niet gevonden",
         "messageWasEdited": "Bericht is bewerkt",
         "audioFile": "Audiobestand",
         "audio": "Audio",
         "file": "Bestand",
+        "fileTypeText": "Tekstbestand",
         "loadingPreview": "Voorbeeld laden...",
         "previewUnavailable": "Voorbeeld niet beschikbaar",
         "truncated": "ingekort",
@@ -865,6 +894,9 @@
     "oxNotificationPreviewNeedsPassword": "Voer je wachtwoord in zodat de meldingsextensie versleutelde berichten kan ophalen.",
     "oxNotificationPreviewKeyUnavailable": "Je OpenPGP-sleutel kan niet worden gebruikt voor voorbeelden. Controleer of OpenPGP ontgrendeld is en je sleutel een niet-verlopen versleutelingssubsleutel heeft.",
     "oxNotificationPreviewServerUnreachable": "Je server kon niet worden bereikt om voorbeelden in te stellen. Controleer je verbinding en probeer het opnieuw.",
+    "oxNotificationPreviewPolicyRefused": "Je server kon niet voldoen aan het minimale verbindingsniveau dat je hebt gekozen, dus voorbeelden zijn niet ingesteld. Meldingen blijven algemeen.",
+    "oxNotificationPreviewPolicyUnsupported": "Dit apparaat kan uw minimale verbindingsniveau niet bieden, dus voorbeelden zijn niet ingesteld. Meldingen blijven algemeen.",
+    "oxNotificationPreviewCertificateUntrusted": "Het certificaat van uw server is geweigerd, dus voorbeelden zijn niet ingesteld. Meldingen blijven algemeen.",
     "oxNotificationPreviewPasswordRefused": "De server heeft dit wachtwoord geweigerd.",
     "oxNotificationPreviewPasswordSubmit": "Voorbeelden inschakelen",
         "title": "Instellingen",
@@ -1065,7 +1097,11 @@
             "indexRebuilt": "{{count}} berichten geïndexeerd",
             "logs": "Logboeken",
             "logsDescription": "Open de map met diagnostische logboeken van Fluux.",
-            "openLogs": "Logboekmap openen"
+            "openLogs": "Logboekmap openen",
+            "saveDiagnostics": "Diagnose opslaan…",
+            "saveDiagnosticsDescription": "Slaat één tekstbestand op met je systeemgegevens en de laatste 7 dagen van het logboek. Chatadressen worden vervangen en er wordt niets geüpload. Kamernamen en bijnamen kunnen erin blijven staan. Controleer het voordat je het deelt.",
+            "diagnosticsSaved": "Diagnose opgeslagen",
+            "diagnosticsSaveFailed": "Diagnose kon niet worden opgeslagen"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1359,6 +1395,7 @@
             "toolLocations": "Waar vind je deze hulpmiddelen?",
             "consoleLocation": "Open na het inschakelen van deze modus de console via het opdrachtenpalet.",
             "serverLocation": "Het veld voor een eigen server verschijnt op het aanmeldscherm.",
+            "minimumLocation": "Het minimale verbindingsniveau staat op het aanmeldscherm en, na het aanmelden, onder Verbinding in Profiel › Account.",
             "title": "Geavanceerd",
             "warning": "Deze opties zijn voor gevorderde gebruikers. Ze wijzigen kan de verbinding verstoren of de beveiliging verzwakken.",
             "empty": "Geavanceerde opties verschijnen hier.",
@@ -1399,6 +1436,7 @@
         "whatsNew": "Wat is nieuw",
         "keyboardShortcuts": "Sneltoetsen",
         "about": "Over",
+        "helpAndInfo": "Help en info",
         "reportIssue": "Probleem melden",
         "logOut": "Uitloggen",
         "logoutConfirm": "Weet je zeker dat je wilt verbreken?",
@@ -1425,6 +1463,8 @@
         "copyVersionInfo": "Versie-info kopieren"
     },
     "profile": {
+        "trustedCertificate": "Vertrouwd certificaat",
+        "trustedCertificateDescription": "Je vertrouwde dit servercertificaat voor {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Authenticatie",
         "deviceDetails": "Apparaatdetails",
         "sessionId": "Sessie-ID",
@@ -1454,6 +1494,38 @@
         "priority": "Prioriteit",
         "offlineNotice": "Profielbewerking is niet beschikbaar terwijl u offline bent",
         "connection": "Verbinding",
+        "tls": {
+            "level0": "Niveau 0 · Versleuteld met verouderd algoritme",
+            "level1": "Niveau 1 · Klassieke TLS 1.2",
+            "level2": "Niveau 2 · Klassieke TLS 1.3",
+            "level3": "Niveau 3 · Hybride postkwantum-TLS 1.3",
+            "unknown": "Versleuteld · niveau onbekend",
+            "outside-defined-levels": "Versleuteld · buiten gedefinieerde niveaus",
+            "plaintext": "Niet versleuteld",
+            "encrypted": "Versleuteld",
+            "identity-unverified": "Serveridentiteit niet geverifieerd",
+            "checking": "Verbinding controleren",
+            "disconnected": "Niet verbonden",
+            "details": "Verbindingsbeveiliging",
+            "unavailable": "Niet beschikbaar",
+            "route": "Transport",
+            "route_websocket": "Door de browser beheerde WebSocket",
+            "route_direct-tls": "Native TCP · directe TLS",
+            "route_starttls": "Native TCP · STARTTLS",
+            "version": "TLS-versie",
+            "suite": "Versleutelingssuite",
+            "group": "Sleuteluitwisselingsgroep",
+            "identity": "Serveridentiteit",
+            "identity_pinned": "Certificaat dat je vertrouwde",
+            "identity_verified": "Geverifieerd",
+            "identity_bypassed": "Omzeild",
+            "identity_unknown": "Niet beschikbaar",
+            "identity_browser": "Beheerd door de browser",
+            "retired-draft": "Ingetrokken sleuteluitwisselingsontwerp; niet noodzakelijk gekraakt",
+            "prohibited-rc4": "RC4-suite verboden door RFC 7465",
+            "hybridNote": "Niveau 3 betreft sleuteluitwisseling, niet postkwantum-authenticatie van de server.",
+            "reportingOnly": "Het niveau van de actieve verbinding staat los van het gekozen minimum."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Webmeldingen",
@@ -1542,6 +1614,18 @@
         "chooseDifferentSource": "Kies andere bron",
         "takePhoto": "Foto maken"
     },
+    "pins": {
+        "group": "Vastgezette gesprekken",
+        "pinChat": "Chat vastmaken",
+        "unpinChat": "Chat losmaken",
+        "pinRoom": "Ruimte vastmaken",
+        "unpinRoom": "Ruimte losmaken",
+        "pinned": "Vastgemaakt",
+        "unpin": "Losmaken",
+        "moveLeft": "Naar links verplaatsen",
+        "moveRight": "Naar rechts verplaatsen",
+        "more": "Meer vastgezette gesprekken"
+    },
     "shortcuts": {
         "title": "Sneltoetsen",
         "navigation": "Navigatie",
@@ -1553,12 +1637,15 @@
         "toggleLightDarkMode": "Lichte/donkere modus wisselen",
         "javascriptConsole": "JavaScript-console (indien ingeschakeld)",
         "nextUnread": "Volgend ongelezen gesprek",
+        "openPinned": "Vastgezet gesprek openen",
+        "togglePin": "Gesprek vastmaken of losmaken",
         "messagesView": "Berichten",
         "roomsView": "Kamers",
         "connectionsView": "Contacten",
         "archiveView": "Archief",
         "eventsView": "Evenementen",
         "adminView": "Beheer",
+        "closeConversation": "Gesprek sluiten",
         "findInConversation": "Zoeken in gesprek",
         "nextMatch": "Volgend resultaat",
         "previousMatch": "Vorig resultaat",
@@ -1579,6 +1666,9 @@
         "notSupported": "Bestand uploaden wordt niet ondersteund door deze server",
         "fileTooLarge": "Bestand is te groot (max {{max}}MB)",
         "failed": "Upload mislukt",
+        "uploadingFile": "{{name}} wordt geüpload",
+        "cancelUpload": "Upload annuleren",
+        "timedOut": "Time-out bij uploaden",
         "dropToUpload": "Bestand neerzetten om te uploaden"
     },
     "admin": {
@@ -1960,6 +2050,7 @@
         "previewBanner": "U bekijkt een voorbeeld van een zoekresultaat",
         "goToMessage": "Ga naar bericht",
         "loadingContext": "Berichten laden…",
+        "previewCapNotice": "De voorvertoning is beperkt tot {{limit}} berichten. Eerdere berichten staan in het gesprek.",
         "errors": {
             "serverNeedsWords": "Het serverarchief heeft woorden nodig om te zoeken, behalve in een één-op-ééngesprek",
             "failed": "Zoeken mislukt",
@@ -2024,10 +2115,11 @@
         "reload": "Opnieuw laden"
     },
     "readMarkers": {
-        "shareInRoom": "Mijn leespositie in deze kamer delen",
+        "sharingRequirements": "Voorwaarden voor delen",
+        "shareInRoom": "Mijn leespositie delen",
         "roomDescription": "Alleen verzenden in geverifieerde, niet-vermelde, niet-anonieme kamers uitsluitend voor leden, met minder dan 20 aanwezigen met vaste kameridentiteiten. Versleutelde berichten zijn uitgesloten.",
-        "offHidesReaders": "Als je delen uitschakelt, worden ook de leesposities van anderen in deze kamer verborgen.",
-        "metadata": "De kamer en de aanwezigen kunnen je leesactiviteit zien. Het archief kan deze metadata bewaren. Uitschakelen stopt toekomstige updates, maar verwijdert opgeslagen markeringen niet.",
+        "offHidesReaders": "Delen uitschakelen verbergt de leesposities van anderen en stopt nieuwe updates, maar wist geen gearchiveerde posities.",
+        "metadata": "De kamer ontvangt je leespositie en kan die archiveren. Mensen in de kamer kunnen die zien.",
         "readThroughHere": "Gelezen tot hier:",
         "others_one": "+{{count}} andere",
         "others_other": "+{{count}} anderen",
@@ -2037,7 +2129,89 @@
         "readThrough": "Gelezen tot en met dit bericht",
         "readers": "Gelezen tot en met dit bericht: {{names}}",
         "saveFailed": "Deze keuze kon niet op dit apparaat worden opgeslagen. Delen staat hier uit, maar kan na het opnieuw openen van de app hervatten. Controleer de toegang tot de opslag.",
-        "sharedChoice": "Deze keuze wordt gesynchroniseerd met je andere bijgewerkte apps voor dit account. Oudere apps kunnen hun lokale instelling blijven gebruiken.",
+        "sharedChoice": "De instelling wordt gesynchroniseerd tussen bijgewerkte apps van dit account. Oudere apps kunnen hun lokale instelling gebruiken.",
         "syncFailed": "Delen staat op dit apparaat uit. Je accountkeuze of laatste wijziging kon niet worden bevestigd. Andere apparaten kunnen nog delen."
+    },
+    "connectionMinimum": {
+        "label": "Minimaal verbindingsniveau",
+        "none": "Geen minimum",
+        "atLeast": "Niveau {{level}} of hoger",
+        "only": "Alleen niveau 3",
+        "saveReconnect": "Opslaan en opnieuw verbinden",
+        "description": "Geldt voor dit account op dit apparaat.",
+        "checkingLevels": "Beschikbare TLS-niveaus controleren…",
+        "levelCheckFailed": "Fluux kon de TLS-niveaus niet controleren. Als je ‘Geen minimum’ kiest, wordt die keuze voor dit account opgeslagen.",
+        "webSocketChoice": "Kies ‘Geen minimum’ om via WebSocket in te loggen. Bij wss:// wordt het servercertificaat gecontroleerd; ws:// is niet versleuteld.",
+        "storageUnavailable": "Fluux kon de lokale opslag niet lezen. Start de app opnieuw voordat je het weer probeert.",
+        "invalid": "Opgeslagen minimum is ongeldig of niet ondersteund",
+        "notSaved": "Het gekozen niveau is niet opgeslagen, dus het vorige blijft gelden. Probeer het opnieuw.",
+        "accountAddress": "Voor dit accountadres kan geen niveau worden opgeslagen. Voer het in als name@example.com, zonder poort of pad.",
+        "refusal": {
+            "server": {
+                "title": "Server voldoet niet aan uw minimumniveau",
+                "body": "Er zijn geen aanmeldgegevens verzonden. Om uw minimum te behouden, maakt u opnieuw verbinding of bewerkt u het serveradres. Om deze server toch te gebruiken, kiest u een lager niveau."
+            },
+            "unavailable": {
+                "title": "Minimumniveau niet beschikbaar op dit apparaat",
+                "body": "Dit apparaat kan het voor dit account opgeslagen minimumniveau niet bieden, dus er zijn geen aanmeldgegevens verzonden. Kies een ander niveau en maak daarna verbinding."
+            },
+            "endpoint": {
+                "title": "Minimumniveau vereist een directe verbinding",
+                "body": "Een minimumniveau werkt alleen via een directe TLS- of STARTTLS-verbinding, niet via een WebSocket-adres, dus er zijn geen aanmeldgegevens verzonden. Laat het serveradres leeg, voer een tls://- of tcp://-adres in of kies ‘Geen minimum’."
+            },
+            "changed": {
+                "title": "Minimumniveau gewijzigd tijdens het aanmelden",
+                "body": "Deze aanmelding is gestopt voordat er aanmeldgegevens werden verzonden. Maak opnieuw verbinding om het nu gekozen niveau te gebruiken."
+            },
+            "notSaved": {
+                "title": "Minimumniveau niet opgeslagen",
+                "body": "Uw laatste wijziging van het minimumniveau kon niet worden opgeslagen, dus het vorige niveau blijft gelden. Er zijn geen aanmeldgegevens verzonden. Kies het niveau opnieuw of maak verbinding om u aan te melden met het vorige niveau."
+            },
+            "invalid": {
+                "title": "Minimumniveau kon niet worden gelezen",
+                "body": "Het voor dit account opgeslagen minimumniveau kon niet worden gelezen, dus er zijn geen aanmeldgegevens verzonden. Kies een niveau en maak daarna verbinding."
+            },
+            "setup": {
+                "title": "Verbinding kon niet worden voorbereid",
+                "body": "De app kon geen verbinding op uw minimumniveau voorbereiden, dus er zijn geen aanmeldgegevens verzonden. Maak opnieuw verbinding. Als het blijft mislukken, start de app dan opnieuw."
+            },
+            "account": {
+                "title": "Controleer uw accountadres",
+                "body": "Met dit accountadres kunt u zich niet aanmelden, dus er zijn geen aanmeldgegevens verzonden. Voer het in als name@example.com, zonder poort of pad, en maak daarna verbinding."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "Over TLS-niveaus",
+        "minimumTitle": "Over minimumniveaus",
+        "rule": "Als je een minimum instelt, blokkeert Fluux het aanmelden wanneer de verbinding daar niet aan voldoet.",
+        "scope": "Deze niveaus beschrijven TLS tussen Fluux en je server, niet de end-to-endversleuteling van berichten of verbindingen tussen servers.",
+        "requirements": "Niveaus 1–3 vereisen een geverifieerde serveridentiteit, een goedgekeurde cipher suite en een goedgekeurde methode voor sleuteluitwisseling. In de desktopapp telt ook een certificaat dat je voor het account vertrouwde mee, zelfs als je de vingerafdruk niet hebt vergeleken.",
+        "requirementsMobile": "Niveaus 1–3 vereisen een geverifieerde serveridentiteit, een goedgekeurde cipher suite en een goedgekeurde methode voor sleuteluitwisseling. Een certificaat dat je voor dit account vertrouwt nadat de vingerafdruk overeenkwam met die van de serverbeheerder, telt als geverifieerde identiteit. De verbinding moet nog steeds voldoen aan de versleutelingsvereisten van het niveau.",
+        "level": "Niveau {{level}}",
+        "level1": "TLS 1.2 met klassieke sleuteluitwisseling.",
+        "level2": "TLS 1.3 met klassieke sleuteluitwisseling.",
+        "level3": "TLS 1.3 met hybride postkwantumsleuteluitwisseling (klassiek en ML-KEM).",
+        "level0": "Niveau 0 waarschuwt voor een verouderd algoritme; je kunt het niet als minimum kiezen.",
+        "none": "Behoudt de normale onderhandeling zonder een TLS-niveau te vereisen.",
+        "accept1": "Accepteert niveaus 1, 2 en 3.",
+        "accept2": "Accepteert niveaus 2 en 3.",
+        "accept3": "Accepteert alleen niveau 3.",
+        "availability": "Nieuwe keuzes hangen af van wat deze appversie kan afdwingen, niet van het huidige verbindingsniveau."
+    },
+    "preview": {
+        "pollClosed": "Peiling gesloten: {{title}}",
+        "photo": "Foto",
+        "video": "Video",
+        "audio": "Audio",
+        "code": "Code",
+        "text": "Tekst",
+        "pdf": "PDF",
+        "book": "Boek",
+        "spreadsheet": "Spreadsheet",
+        "presentation": "Presentatie",
+        "document": "Document",
+        "archive": "Archief",
+        "file": "Bestand"
     }
 }
