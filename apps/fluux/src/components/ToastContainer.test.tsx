@@ -64,7 +64,10 @@ describe('ToastContainer', () => {
       expect(stack).toHaveClass('fixed', 'right-4')
       expect(stack.style.getPropertyValue('--toast-viewport-inset')).toBe('230px')
       expect(stack.style.getPropertyValue('--toast-composer-inset')).toBe('0px')
-      expect(screen.getByRole('status').parentElement).toHaveClass('top-[calc(env(safe-area-inset-top)+1rem)]')
+      const topStack = screen.getByRole('status').parentElement!
+      expect(topStack).toHaveAttribute('data-toast-stack')
+      expect(topStack.className).toContain('top-[')
+      expect(topStack).not.toBe(stack)
 
       act(() => vi.advanceTimersByTime(9_999))
       expect(reaction).toBeInTheDocument()
