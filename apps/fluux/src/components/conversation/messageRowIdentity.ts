@@ -248,8 +248,12 @@ export function findMessageRowElement(root: ParentNode, rowId: string): HTMLElem
   const exact = root.querySelector<HTMLElement>(`[data-message-row-id=${quoted}]`)
   if (exact) return exact
   const ref = messageRowRefFromRowId(rowId)
-  if (chatArchivePair(ref)) return null
   const confirmed = root.querySelector<HTMLElement>(`[data-message-row-alias=${quoted}]`)
+  if (chatArchivePair(ref)) {
+    if (!confirmed?.dataset.messageRowId) return null
+    const current = messageRowRefFromRowId(confirmed.dataset.messageRowId)
+    return isMessageRow({ ...current, localRowRef: ref }, ref) ? confirmed : null
+  }
   if (confirmed) return confirmed
   if (!ref.occupantId && !ref.stanzaId && !ref.originId) return root.querySelector<HTMLElement>(`[data-message-id=${cssString(ref.id)}]`)
   const legacyAlias = Array.from(root.querySelectorAll<HTMLElement>('[data-message-row-alias]')).find(element =>

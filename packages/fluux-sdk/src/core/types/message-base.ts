@@ -99,7 +99,7 @@ export interface BaseMessage {
   forwarded?: ForwardedCopy
   /** XEP-0372 references, retained for live delivery and archived history. */
   references?: MessageReference[]
-  /** Validated local alias retained after room identity confirmation; never a wire reference. */
+  /** Validated local row alias after room identity confirmation or DM cache deduplication; never a wire reference. */
   localRowRef?: MessageRowRef
   /** Message type discriminator */
   type: 'chat' | 'groupchat'
