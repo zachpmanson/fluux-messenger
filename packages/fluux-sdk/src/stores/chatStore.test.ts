@@ -3923,6 +3923,43 @@ describe('chatStore', () => {
         expect(messages?.length).toBe(1)
       })
 
+      it.each(['backward', 'forward'] as const)(
+        'refuses conflicting threads on one resident archive occurrence despite different aliases (%s)', async direction => {
+          const peer = 'alice@example.com'
+          const owner = 'owner@example.com'
+          setStorageScopeJid(owner)
+          const held: Message = {
+            ...createMessage(peer, 'held body'), id: 'held-client', stanzaId: 'held-alias',
+            ownArchiveId: 'verified-entry', ownArchiveBy: owner, threadId: 'held topic', threadIsProtected: false,
+          }
+          // The cache has not seen this occurrence yet.
+          chatStore.setState({ messages: new Map([[peer, [held]]]) })
+          const page = { ...held, id: 'page-client', stanzaId: 'page-alias', threadId: 'page topic' }
+          const [reconciled] = await chatStore.getState().reconcileHistoryMessages([page])
+          const refused = { threadId: undefined, threadIsProtected: undefined, threadMetadataDiscarded: true }
+          expect(reconciled).toMatchObject(refused)
+
+          chatStore.getState().mergeMAMMessages(peer, [reconciled], { first: 'verified-entry' }, true, direction)
+
+          const resident = { ...held, ...refused }
+          expect(chatStore.getState().messages.get(peer)).toEqual([resident])
+          expect(messageCache.saveMessages).toHaveBeenCalledExactlyOnceWith('chat', [reconciled, resident])
+        },
+      )
+
+      it('does not hand off a refusal between different full authors even with the same archive pair', () => {
+        const peer = 'alice@example.com'
+        const held: Message = {
+          ...createMessage(peer, 'held body'), id: 'held-client', from: `${peer}/one`, stanzaId: 'shared-alias',
+          ownArchiveId: 'verified-entry', ownArchiveBy: 'owner@example.com', threadId: 'held topic',
+        }
+        chatStore.setState({ messages: new Map([[peer, [held]]]) })
+        const page = { ...held, id: 'page-client', from: `${peer}/two`, threadId: undefined, threadMetadataDiscarded: true }
+        chatStore.getState().mergeMAMMessages(peer, [page], {}, true, 'forward')
+
+        expect(chatStore.getState().messages.get(peer)).toEqual([held, page])
+      })
+
       it('should deduplicate messages by from+id fallback', () => {
         chatStore.getState().addConversation(createConversation('alice@example.com'))
 

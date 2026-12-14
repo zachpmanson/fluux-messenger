@@ -47,7 +47,8 @@ import {
   matchesCorrectionTarget, reconcileCachedCorrections, reconcileCorrectionHandoff, refreshCachedCorrections,
 } from './shared/correctionHandoff'
 import {
-  matchesChatThreadHistoryBoundary, reconcileChatThreadRefusals, rejectedChatThreadProjection, retainChatThreadHistoryEvidence,
+  chatThreadHistoryKeys, matchesChatThreadHistoryBoundary, reconcileChatThreadRefusals, rejectedChatThreadProjection,
+  retainChatThreadHistoryEvidence, verifiedChatThreadArchiveMatch,
 } from './shared/chatThreadHandoff'
 import { createArchiveSaveChain } from './shared/archiveSaveChain'
 import * as draftState from './shared/draftState'
@@ -83,7 +84,7 @@ import { getResidentWindowSize } from './shared/residentWindow'
 import { withoutRowsPastSlice } from './shared/aroundTail'
 import { createCacheLoaders, type CacheLoaderAdapter } from './shared/cacheLoaders'
 import { lastMessageTimestamp, clearCoverageEntry, clearGapAnchor } from './shared/keyedMapEdits'
-import { backfillArchiveIds, sortMessagesByTimestamp } from './shared/messageArrayUtils'
+import { backfillArchiveIds, buildMessageIdentityIndex, findMessagesSharingIdentity, sortMessagesByTimestamp } from './shared/messageArrayUtils'
 import { archiveMoment, revivesArchivedConversation } from './shared/archiveRevival'
 import { noteSavedCopyChanged } from './savedStore'
 import { timedActivation } from '../utils/measure'
@@ -3834,16 +3835,18 @@ export const chatStore = createStore<ChatState>()(
             // Refusals are not archive-id backfills: carry them even for archived or
             // parked rows, without making a duplicate-only page trim the window.
             const refused = reconcileChatThreadRefusals(rawExisting, mamMessages)
-            const config = chatTimelineConfig()
+            const sameHistoryMessage = (a: Message, b: Message) =>
+              (verifiedChatThreadArchiveMatch(a, b) ?? sameChatMessage(a, b)) &&
+              matchesChatThreadHistoryBoundary(a, b) && matchesChatThreadHistoryBoundary(b, a)
             const { merged: trimmed, resident, gated, newMessages, patched, backfilledExisting, newestEvicted } = timeline.mergeArchive(
               refused,
               mamMessages,
               direction,
               {
-                ...config,
+                ...chatTimelineConfig(),
+                getKeys: chatThreadHistoryKeys,
                 // Do not backfill a weakly matching resident or let it suppress this page row's write.
-                sameMessage: (a, b) => sameChatMessage(a, b) &&
-                  matchesChatThreadHistoryBoundary(a, b) && matchesChatThreadHistoryBoundary(b, a),
+                sameMessage: sameHistoryMessage,
               },
               isFetchLatest,
               state.windowAtLiveEdge.get(conversationId) !== false
@@ -3851,13 +3854,19 @@ export const chatStore = createStore<ChatState>()(
             mergedForMarker = trimmed
 
             const residentPatches = refused === rawExisting ? patched : backfilledExisting.filter((row, i) => row !== rawExisting[i])
-            // Even an exact resident duplicate doesn't prove the on-disk key is safe.
-            // Submit it to the guarded cache write before any resident patch to that key.
-            const guardedRows = mamMessages.filter(rejectedChatThreadProjection)
-            const newRows = guardedRows.length ? new Set(newMessages) : undefined
-            const rowsToSave = newRows
-              ? [...guardedRows.filter(row => !newRows.has(row)), ...residentPatches]
-              : residentPatches
+            // Queue guarded duplicates before any resident patch to the same key. Also keep
+            // the page's durable write when only its archive pair (not its aliases) matched.
+            const newRows = new Set(newMessages)
+            let residentIndex: ReturnType<typeof buildMessageIdentityIndex> | undefined
+            const duplicateWrites = mamMessages.filter(row => {
+              if (newRows.has(row)) return false
+              if (rejectedChatThreadProjection(row)) return true
+              if (!chatArchivePair(row)) return false
+              residentIndex ??= buildMessageIdentityIndex(backfilledExisting, chatThreadHistoryKeys)
+              return findMessagesSharingIdentity(backfilledExisting, row, chatThreadHistoryKeys, residentIndex)
+                .some(held => verifiedChatThreadArchiveMatch(held, row) && !sameChatMessage(held, row) && sameHistoryMessage(held, row))
+            })
+            const rowsToSave = [...duplicateWrites, ...residentPatches]
 
             // The MAM query state, the persisted gap and coverage sync, and this page's own durable
             // write — see createArchiveMerge for the crash-window protocol they follow.
@@ -3868,7 +3877,7 @@ export const chatStore = createStore<ChatState>()(
               existing: rawExisting,
               merged: trimmed,
               newMessages,
-              // Queue changed residents once (even if trimmed), plus guarded duplicates.
+              // Queue changed residents once (even if trimmed), plus duplicates needing a write.
               patched: rowsToSave,
             })
             const newStates = plan.mamStates
