@@ -376,7 +376,7 @@ async function threadBadgeTranslations() {
   return i18n
 }
 
-const root = () => document.body.firstElementChild!.firstElementChild as HTMLElement
+const root = () => document.querySelector<HTMLElement>('[data-conversation-thread]')!
 const listProps = () => h.listProps as MessageListProps<Message>
 const composerProps = () => h.composerProps as Record<string, unknown> & {
   replyingTo?: { id: string } | null
