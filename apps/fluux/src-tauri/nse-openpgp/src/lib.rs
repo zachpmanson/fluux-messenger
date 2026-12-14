@@ -21,12 +21,17 @@ use std::{
     },
     time::{Duration, Instant},
 };
+mod diagnostic;
+use diagnostic::{LookupDiagnostic, Reason};
 mod event;
 pub mod identity;
 mod xml;
 mod xmpp;
 pub use event::{ArchiveEvent, EventKind};
-pub use xmpp::{FastToken, Refused};
+pub use xmpp::{
+    is_untrusted, supports_minimum, FastToken, PolicyRefused, PolicyRetired, PolicyUnsupported,
+    Refused,
+};
 const LIMIT: usize = 64 * 1024;
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Endpoint {
@@ -40,6 +45,11 @@ pub struct Verifier {
     #[serde(rename = "publicArmored")]
     pub public_armored: String,
 }
+/// Runs `write` only while the caller's authority for this attempt (the app's policy generation,
+/// or the extension's published snapshot) is still current, and keeps that authority from being
+/// retired until `write` returns. Returns whether `write` ran. A credential write, never the
+/// wait for the server's reply, is what it covers.
+pub type Gate = Arc<dyn Fn(&mut dyn FnMut()) -> bool + Send + Sync>;
 #[derive(Deserialize, Serialize)]
 pub struct Request {
     pub account: String,
@@ -60,6 +70,18 @@ pub struct Request {
     pub peers: HashMap<String, Vec<Verifier>>,
     #[serde(default)]
     pub opt_in: bool,
+    /// Account's minimum connection level (0 = none). Every TLS socket must meet it
+    /// before a credential is sent; a value the policy does not know refuses the session.
+    #[serde(default)]
+    pub minimum: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hybrid_policy: Option<u8>,
+    /// A native per-account leaf fingerprint from the protected snapshot, never a CA root.
+    #[serde(default)]
+    pub trusted_fingerprint: Option<String>,
+    /// Checked after each socket's TLS check and before anything secured is sent.
+    #[serde(skip)]
+    pub gate: Option<Gate>,
     #[serde(default = "budget")]
     pub deadline_ms: u64,
     #[serde(default)]
@@ -71,6 +93,14 @@ pub struct Request {
     #[cfg(feature = "synthetic-lab")]
     pub root_b64: String,
 }
+impl Request {
+    /// The spelling sent to the server, which normalizes case. `account` keeps the app's
+    /// spelling, which owns the local key, token and snapshot; incoming addresses are compared
+    /// with [`xml::same_bare_jid`].
+    pub(crate) fn wire_account(&self) -> String {
+        self.account.to_lowercase()
+    }
+}
 fn budget() -> u64 {
     7000
 }
@@ -81,6 +111,8 @@ pub struct Outcome {
     #[serde(rename = "archiveUnavailable")]
     pub archive_unavailable: bool,
     pub elapsed_ms: f64,
+    #[serde(skip)]
+    pub lookup: LookupDiagnostic,
     #[serde(rename = "fastToken", skip_serializing_if = "Option::is_none")]
     pub fast_token: Option<FastToken>,
     /// The server refused the FAST token in the request, so the caller must stop using it.
@@ -239,17 +271,17 @@ pub fn run(r: &Request, cancelled: Arc<AtomicBool>) -> Outcome {
     let result = (|| {
         ensure!(
             r.opt_in && xml::bare_jid(&r.account) && xml::bare_jid(&r.sender),
-            "disabled or invalid account"
+            Reason::InvalidRequest
         );
-        ensure!(r.peers.contains_key(&r.sender), "unknown sender");
-        ensure!(!cancelled.load(Ordering::Relaxed), "cancelled");
-        let prepared = Prepared::new(r)?;
+        ensure!(r.peers.contains_key(&r.sender), Reason::InvalidRequest);
+        ensure!(!cancelled.load(Ordering::Relaxed), Reason::Cancelled);
+        let prepared = Reason::InvalidRequest.tag(Prepared::new(r))?;
         let batch = xmpp::fetch(r, end, cancelled.clone(), &mut issued)?;
         let mut events = Vec::new();
         for entry in batch.entries {
             ensure!(
                 Instant::now() < end && !cancelled.load(Ordering::Relaxed),
-                "deadline"
+                Reason::BudgetExpired
             );
             let kind = if r.known_ids.contains(&entry.uid) {
                 EventKind::AlreadyHandled
@@ -273,24 +305,32 @@ pub fn run(r: &Request, cancelled: Arc<AtomicBool>) -> Outcome {
         }
         ensure!(
             Instant::now() < end && !cancelled.load(Ordering::Relaxed),
-            "deadline"
+            Reason::BudgetExpired
         );
         Ok::<_, anyhow::Error>((events, batch.complete))
     })();
+    let reason = match &result {
+        Ok((_, true)) => Reason::Finished,
+        // The fetcher returns an empty incomplete batch when it reaches the page cap.
+        Ok((_, false)) => Reason::PageCount,
+        Err(error) => Reason::failure(error, cancelled.load(Ordering::Relaxed)),
+    };
     let refused = token_refused(r, &result);
+    let elapsed = start.elapsed();
     Outcome {
         events: result.as_ref().map(|v| v.0.clone()).unwrap_or_default(),
         archive_unavailable: result
             .as_ref()
             .is_err_and(|e| e.is::<xmpp::ArchiveUnavailable>()),
         complete: result.map(|v| v.1).unwrap_or(false),
-        elapsed_ms: start.elapsed().as_secs_f64() * 1000.,
+        elapsed_ms: elapsed.as_secs_f64() * 1000.,
+        lookup: LookupDiagnostic::new(reason, elapsed),
         fast_token: issued,
         token_refused: refused,
     }
 }
 /// Obtains the extension's FAST token with the password, for the app to store when previews are
-/// enabled. Only the account, domain, password, user agent and endpoints of `r` are used.
+/// enabled. Only the account, domain, password, user agent, endpoints, minimum and gate of `r` are used.
 pub fn provision(r: &Request) -> Result<FastToken> {
     ensure!(xml::bare_jid(&r.account), "invalid account");
     let end = Instant::now() + Duration::from_millis(r.deadline_ms.min(7000));
@@ -324,31 +364,93 @@ pub unsafe extern "C" fn fluux_nse_free(handle: *mut Arc<AtomicBool>) {
         drop(Box::from_raw(handle));
     }
 }
+/// Callback that runs `run(run_context)` only while the snapshot and ledger session this
+/// invocation started from are current, holding off their retirement until it returns.
+pub type NativeGate = extern "C" fn(
+    *mut std::ffi::c_void,
+    extern "C" fn(*mut std::ffi::c_void),
+    *mut std::ffi::c_void,
+) -> bool;
+struct GateContext(*mut std::ffi::c_void);
+// The caller promises the context outlives the invocation and may be read from any thread.
+unsafe impl Send for GateContext {}
+unsafe impl Sync for GateContext {}
+extern "C" fn run_write(write: *mut std::ffi::c_void) {
+    // SAFETY: `write` is the address of the `&mut dyn FnMut()` that `admit` keeps alive for this call.
+    unsafe { (*(write as *mut &mut dyn FnMut()))() }
+}
+impl GateContext {
+    fn admit(&self, gate: NativeGate, write: &mut dyn FnMut()) -> bool {
+        let mut write: &mut dyn FnMut() = write;
+        gate(
+            self.0,
+            run_write,
+            &mut write as *mut &mut dyn FnMut() as *mut std::ffi::c_void,
+        )
+    }
+}
 /// # Safety
-/// `handle` is live. Input/output are non-overlapping readable/writable regions
-/// of their respective lengths and remain valid until the call returns.
+/// `handle` is live. Input, output and lookup must be non-overlapping readable/writable
+/// regions of their respective lengths and remain valid until the call returns. `lookup` is
+/// optional, and receives zero-terminated JSON when it has room. `context` stays valid and
+/// thread-safe for `gate` until the call returns.
 #[no_mangle]
-pub unsafe extern "C" fn fluux_nse_preview(
+pub unsafe extern "C" fn fluux_nse_preview_gated(
     handle: *mut Arc<AtomicBool>,
     input: *const u8,
     len: usize,
     output: *mut u8,
     capacity: usize,
+    lookup: *mut u8,
+    lookup_capacity: usize,
+    gate: NativeGate,
+    context: *mut std::ffi::c_void,
 ) -> usize {
+    let context = GateContext(context);
+    let lookup = if lookup.is_null() {
+        &mut []
+    } else {
+        std::slice::from_raw_parts_mut(lookup, lookup_capacity)
+    };
+    preview(handle, input, len, output, capacity, lookup, move |write| {
+        context.admit(gate, write)
+    })
+}
+unsafe fn preview(
+    handle: *mut Arc<AtomicBool>,
+    input: *const u8,
+    len: usize,
+    output: *mut u8,
+    capacity: usize,
+    lookup: &mut [u8],
+    gate: impl Fn(&mut dyn FnMut()) -> bool + Send + Sync + 'static,
+) -> usize {
+    if let Some(first) = lookup.first_mut() {
+        *first = 0;
+    }
     if handle.is_null() || input.is_null() || output.is_null() || len > 1024 * 1024 {
         return 0;
     }
-    let Ok(request) = serde_json::from_slice::<Request>(std::slice::from_raw_parts(input, len))
+    let Ok(mut request) = serde_json::from_slice::<Request>(std::slice::from_raw_parts(input, len))
     else {
         return 0;
     };
-    let Ok(bytes) = serde_json::to_vec(&run(&request, (*handle).clone())) else {
+    request.gate = Some(Arc::new(gate));
+    let outcome = run(&request, (*handle).clone());
+    let Ok(bytes) = serde_json::to_vec(&outcome) else {
         return 0;
     };
     if bytes.len() > capacity {
         return 0;
     }
     std::ptr::copy_nonoverlapping(bytes.as_ptr(), output, bytes.len());
+    // Telemetry must not consume any of the original preview and token result capacity.
+    if let Ok(diagnostic) = serde_json::to_vec(&outcome.lookup) {
+        if diagnostic.len() < lookup.len() {
+            lookup[..diagnostic.len()].copy_from_slice(&diagnostic);
+            lookup[diagnostic.len()] = 0;
+        }
+    }
     bytes.len()
 }
 #[cfg(test)]
@@ -406,6 +508,7 @@ mod token_refusal {
                 complete: false,
                 archive_unavailable: false,
                 elapsed_ms: 0.,
+                lookup: LookupDiagnostic::new(Reason::CredentialsRefused, Duration::ZERO),
                 fast_token: None,
                 token_refused,
             })
@@ -413,5 +516,37 @@ mod token_refusal {
         };
         assert_eq!(outcome(true)["tokenRefused"], true);
         assert!(outcome(false).get("tokenRefused").is_none());
+    }
+}
+
+#[cfg(test)]
+mod native_gate {
+    use super::*;
+
+    extern "C" fn admits(
+        _: *mut std::ffi::c_void,
+        run: extern "C" fn(*mut std::ffi::c_void),
+        write: *mut std::ffi::c_void,
+    ) -> bool {
+        run(write);
+        true
+    }
+    extern "C" fn retired(
+        _: *mut std::ffi::c_void,
+        _: extern "C" fn(*mut std::ffi::c_void),
+        _: *mut std::ffi::c_void,
+    ) -> bool {
+        false
+    }
+
+    // The Swift side runs the Rust write inside its own lock through this C callback pair.
+    #[test]
+    fn the_native_gate_runs_the_write_only_when_it_admits_it() {
+        let context = GateContext(std::ptr::null_mut());
+        let mut sent = 0;
+        assert!(context.admit(admits, &mut || sent += 1));
+        assert_eq!(sent, 1);
+        assert!(!context.admit(retired, &mut || sent += 1));
+        assert_eq!(sent, 1);
     }
 }

@@ -6,8 +6,10 @@ receipts and not proof that someone understood a message.
 
 ## Privacy and controls
 
-Sharing starts off. Enable **Share my read position in this room** in the room's
-details. This is the only consent needed for sharing and showing room positions.
+Sharing starts off. Enable **Share my read position** in the room's
+details. Privacy, Off and account-sync help stay visible; **Sharing requirements**
+opens the room and message eligibility rules without changing sharing.
+This is the only consent needed for sharing and showing room positions.
 Each room choice is saved privately on the account's server and follows the
 account's updated clients. Enabling one room never enables another. There is no
 room read-position control in Privacy. Notifications, bookmark names and autojoin
@@ -365,7 +367,25 @@ previous discovery evidence. Fluux cannot react to a server change it has not be
 told about. A failed room-information request is not negative room evidence:
 Fluux retains the last proven display and retries with increasing delays capped
 at one minute while sending remains gated. Presence, configuration or connection
-changes reset that backoff.
+changes reset that backoff. Leaving or returning to the window discards any room
+check still under way and ignores its late reply. When that room has reader
+positions, Fluux checks it again at once, so a reader line hidden during the check
+returns without waiting for another roster change. A check waiting out its retry
+delay keeps that delay.
+
+A presence change does not discard marker work already under way, whether sending
+or receiving. The room is checked again and the same viewed or received position
+goes through the same gates, so a position the new checks reject is neither sent
+nor shown. Leaving or returning to the window likewise keeps a received marker
+whose room check it discarded, while it ends a pending view by expiring its viewing
+evidence. Each view or received marker gets at most 20 such rechecks, counted
+across retry delays; presence or focus changes that never settle beyond that drop
+it, until a later view or marker. Server archive order depends on neither the
+roster nor the window's focus, so an order walk continues through presence and
+focus changes, and an order it cannot prove is not retried for a presence. After
+a walk that a focus change crossed, a received marker checks the room again before
+it is shown. A room configuration change, leaving the room or a local data clear
+still discards the work.
 
 ## Sending and receiving
 

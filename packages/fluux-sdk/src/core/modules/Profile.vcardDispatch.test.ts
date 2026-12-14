@@ -112,6 +112,69 @@ describe('vCard cache through avatar dispatchers', () => {
     vi.unstubAllGlobals()
   })
 
+  describe('vCard publication', () => {
+    it('aborts the write when the preservation read times out', async () => {
+      sendIQ.mockRejectedValueOnce(error('remote-server-timeout')).mockResolvedValue(card())
+      await expect(client.profile.publishOwnProfileDetails({ fullName: 'New' })).rejects.toThrow('remote-server-timeout')
+      expect(sendIQ.mock.calls.map(([iq]) => iq.attrs.type)).toEqual(['get'])
+    })
+
+    it('edits the displayed fields while retaining other values and qualifiers', async () => {
+      const secondEmail = xml('EMAIL', {}, xml('USERID', {}, 'other@example.com'))
+      sendIQ.mockResolvedValue(card(
+        xml('ADR', {}, xml('STREET', {}, 'High Street'), xml('CTRY', {}, 'UK')),
+        xml('ORG', {}, xml('ORGUNIT', {}, 'Research')),
+        xml('EMAIL', {}, xml('WORK'), xml('USERID', {}, 'old@example.com')), secondEmail,
+      ))
+      await client.profile.publishOwnProfileDetails({ country: 'France', org: 'Acme', email: 'new@example.com' })
+      const saved = sendIQ.mock.calls[1][0].getChild('vCard')!
+      expect(saved.getChild('ADR')?.getChildText('STREET')).toBe('High Street')
+      expect(saved.getChild('ADR')?.getChildText('CTRY')).toBe('France')
+      expect(saved.getChild('ORG')?.getChildText('ORGUNIT')).toBe('Research')
+      expect(saved.getChild('EMAIL')?.getChild('WORK')).toBeDefined()
+      expect(saved.getChildren('EMAIL').map(email => email.getChildText('USERID'))).toEqual(['new@example.com', 'other@example.com'])
+    })
+
+    it('exposes the remaining email after clearing the first of two addresses', async () => {
+      sendIQ.mockResolvedValue(card(
+        xml('EMAIL', {}, xml('USERID', {}, 'first@example.com')),
+        xml('EMAIL', {}, xml('USERID', {}, 'other@example.com')),
+      ))
+      const published = vi.fn()
+      client.subscribe('connection:own-profile', published)
+      await client.profile.publishOwnProfileDetails({ fullName: 'New' })
+      expect(published).toHaveBeenCalledWith({ details: { fullName: 'New', email: 'other@example.com' } })
+    })
+
+    it.each(['set', 'clear'])('preserves the room description on avatar %s', async action => {
+      sendIQ.mockResolvedValue(card(xml('DESC', {}, 'Room description'), xml('PHOTO', {}, xml('BINVAL', {}, 'old'))))
+      if (action === 'set') await client.profile.setRoomAvatar(ROOM, 'aW1hZ2U=', 'image/png')
+      else await client.profile.clearRoomAvatar(ROOM)
+      const saved = sendIQ.mock.calls.find(([iq]) => iq.attrs.type === 'set')![0]
+      expect(saved.attrs.to).toBe(ROOM)
+      expect(saved.getChild('vCard')?.getChildText('DESC')).toBe('Room description')
+      expect(saved.getChild('vCard')?.getChild('PHOTO')?.getChildText('BINVAL') || null)
+        .toBe(action === 'set' ? 'aW1hZ2U=' : null)
+    })
+  })
+
+  it('clears a restored own avatar only after explicit empty metadata', async () => {
+    const hash = await cachePictureFromPreviousPage()
+    await client.profile.restoreOwnAvatarFromCache(hash)
+    const update = vi.fn()
+    client.subscribe('connection:own-avatar', update)
+    sendIQ.mockRejectedValueOnce(error('remote-server-timeout'))
+    await client.profile.fetchOwnAvatar()
+    expect(await cache.getAvatarHash(OWN)).toBe(hash)
+    expect(update).not.toHaveBeenCalled()
+    sendIQ.mockResolvedValue(xml('iq', { type: 'result' },
+      xml('pubsub', { xmlns: 'http://jabber.org/protocol/pubsub' }, xml('items', {}, xml('item', {},
+        xml('metadata', { xmlns: 'urn:xmpp:avatar:metadata' }))))))
+    await client.profile.fetchOwnAvatar()
+    expect(update).toHaveBeenCalledWith({ avatar: null, hash: null })
+    expect(await cache.getAvatarHash(OWN)).toBeNull()
+  })
+
   it.each(['absence first', 'success first'].flatMap(order =>
     ['direct vCard', 'announced avatar'].map(route => ({ order, route }))))(
     'retains a disclosed occupant success with overlapping $route no-PHOTO: $order', async ({ order, route }) => {
@@ -137,6 +200,74 @@ describe('vCard cache through avatar dispatchers', () => {
       expect(await cache.hasNoAvatar(JID)).toBe(false)
     },
   )
+
+  const pictureBytes = (color: string) => Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="${color}"/></svg>`,
+  )
+
+  async function cachePictureFromPreviousPage(): Promise<string> {
+    const picture = pictureBytes('navy')
+    const hash = createHash('sha1').update(picture).digest('hex')
+    await cache.cacheAvatar(hash, picture.toString('base64'), 'image/svg+xml')
+    await cache.saveAvatarHash(OWN, hash, 'contact')
+    // A new document retains the saved bytes and mapping, not the live versions or URLs.
+    const { invalidateAllAvatarVersions } = await import('../../utils/avatarState')
+    await invalidateAllAvatarVersions()
+    cache.revokeAllBlobUrls()
+    return hash
+  }
+
+  // FLM-1320: reopening Profile must not make the resumed session lose its cached picture.
+  it('restores the cached own picture while the reopened Profile page waits for its vCard', async () => {
+    const hash = await cachePictureFromPreviousPage()
+    let reply!: (result: Element) => void
+    const vCard = new Promise<Element>(resolve => { reply = resolve })
+    sendIQ.mockReturnValueOnce(vCard)
+    const ownAvatar = vi.fn()
+    client.subscribe('connection:own-avatar', ownAvatar)
+
+    const restore = client.profile.refreshAllAvatarBlobUrls()
+    const details = client.profile.fetchOwnProfileDetails()
+    try {
+      await restore
+      expect(ownAvatar).toHaveBeenCalledWith({ avatar: expect.stringMatching(/^blob:/), hash })
+    } finally {
+      reply(namedCard('Morgan'))
+      await details
+    }
+  })
+
+  // FLM-1320: displaying the cached picture must not invalidate an in-flight lookup.
+  it('replaces the restored own picture when the pending server lookup returns a newer one', async () => {
+    const cachedHash = await cachePictureFromPreviousPage()
+    const picture = pictureBytes('maroon')
+    const newHash = createHash('sha1').update(picture).digest('hex')
+    const metadata = xml('iq', { type: 'result' },
+      xml('pubsub', { xmlns: 'http://jabber.org/protocol/pubsub' },
+        xml('items', { node: 'urn:xmpp:avatar:metadata' },
+          xml('item', { id: newHash }, xml('metadata', { xmlns: 'urn:xmpp:avatar:metadata' },
+            xml('info', { id: newHash, type: 'image/svg+xml' }))))))
+    const data = xml('iq', { type: 'result' },
+      xml('pubsub', { xmlns: 'http://jabber.org/protocol/pubsub' },
+        xml('items', { node: 'urn:xmpp:avatar:data' },
+          xml('item', { id: newHash }, xml('data', { xmlns: 'urn:xmpp:avatar:data' }, picture.toString('base64'))))))
+    let reply!: (result: Element) => void
+    const pendingMetadata = new Promise<Element>(resolve => { reply = resolve })
+    sendIQ.mockReturnValueOnce(pendingMetadata).mockResolvedValueOnce(data)
+    const ownAvatar = vi.fn()
+    client.subscribe('connection:own-avatar', ownAvatar)
+
+    const restore = client.profile.refreshAllAvatarBlobUrls()
+    const lookup = client.profile.fetchOwnAvatar()
+    try {
+      await restore
+      expect(ownAvatar).toHaveBeenLastCalledWith({ avatar: expect.stringMatching(/^blob:/), hash: cachedHash })
+    } finally {
+      reply(metadata)
+      await lookup
+    }
+    expect(ownAvatar).toHaveBeenLastCalledWith({ avatar: expect.stringMatching(/^blob:/), hash: newHash })
+  })
 
   it.each(['contact', 'own'])(
     'applies explicit %s removal after null-generation PHOTO evidence', async route => {

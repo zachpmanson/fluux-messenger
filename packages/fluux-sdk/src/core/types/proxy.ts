@@ -5,7 +5,8 @@
  * connections to XMPP servers. The proxy bridges between a local WebSocket
  * (used by xmpp.js) and a remote TCP/TLS connection.
  *
- * The proxy is always-on: started once and reused across reconnects.
+ * No minimum may reuse the listener across reconnects. A numbered minimum
+ * requires a fresh policy-bound listener on every attempt to isolate policies.
  * DNS/SRV resolution happens per WebSocket connection, not at proxy start.
  *
  * @packageDocumentation
@@ -55,13 +56,62 @@ export interface ProxyAdapter {
    * - `tcp://host:port` — STARTTLS connection
    *
    * @param server - Server specification
+   * @param policy - Optional policy; omit it or set minimumLevel to zero for No minimum.
+   * Numbered minimums require advertised support and a fresh policy-bound listener.
+   * @param context - Optional native account and one-use certificate approval. Neither
+   * changes the minimum level.
    * @returns Local WebSocket URL and connection method
    */
-  startProxy(server: string): Promise<ProxyStartResult>
+  startProxy(server: string, policy?: { minimumLevel: number }, context?: { account: string; certificateApproval?: string }): Promise<ProxyStartResult>
+
+  /**
+   * Whether `jid` has a trusted server certificate saved natively. Such an account connects
+   * over native TLS only: never through WebSocket discovery, a WebSocket URL or a fallback.
+   */
+  hasTrustedCertificate?(jid: string): Promise<boolean>
+
+  /** An adapter must opt in before the SDK delegates a numbered minimum. */
+  supportsMinimumConnectionLevel?: boolean
+
+  /**
+   * Settles once the adapter knows which levels it can offer. A numbered attempt waits for it,
+   * so a late capability reply is never mistaken for an unsupported floor. It may also settle
+   * early when `jid`'s floor changes, or when `retired` aborts, which releases the wait.
+   */
+  minimumLevelsKnown?(jid: string, retired: AbortSignal): Promise<void>
+
+  /** When present, narrows the opt-in to the levels the native provider can offer and enforce. */
+  supportsMinimumLevel?(level: number): boolean
 
   /**
    * Stop the running proxy.
    * Should be graceful — no error if proxy is not running.
    */
   stopProxy(): Promise<void>
+
+  /** Optional measured upstream status, scoped to the token on one local socket. */
+  observeTls?(attempt: string, onStatus: (snapshot: ProxyTlsSnapshot) => void): () => void
+}
+
+export interface TlsAlgorithm {
+  id: number
+  name: string
+}
+
+/** A known upstream close carries no TLS facts; null reporting instead means unavailable. */
+export type ConnectionSecurity = { status: 'disconnected' } | {
+  status: 'level0' | 'level1' | 'level2' | 'level3' | 'unknown' | 'outside-defined-levels' | 'plaintext' | 'identity-unverified'
+  route: 'websocket' | 'direct-tls' | 'starttls'
+  identity: 'verified' | 'pinned' | 'bypassed' | 'unknown' | 'browser'
+  version: TlsAlgorithm | null
+  group: TlsAlgorithm | null
+  suite: TlsAlgorithm | null
+  obsolete: { id: number; kind: 'group' | 'suite'; reason: 'retired-draft' | 'prohibited-rc4' }[]
+}
+
+export interface ProxyTlsSnapshot {
+  attempt: string
+  connectionId: number
+  phase: 'checking' | 'connected' | 'closed'
+  report: Exclude<ConnectionSecurity, { status: 'disconnected' }> | null
 }

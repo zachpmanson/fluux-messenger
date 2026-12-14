@@ -36,7 +36,7 @@ import { createStoreBindings } from '../bindings/storeBindings'
 import { setupStoreSideEffects } from './sideEffects'
 import type { SideEffectHost } from './sideEffectHost'
 import { connectionStore } from '../stores/connectionStore'
-import { chatStore } from '../stores/chatStore'
+import { chatStore, retryUnloadedChatAccount } from '../stores/chatStore'
 import { rosterStore } from '../stores/rosterStore'
 import { roomStore } from '../stores/roomStore'
 import { eventsStore } from '../stores/eventsStore'
@@ -44,6 +44,7 @@ import { adminStore } from '../stores/adminStore'
 import { blockingStore } from '../stores/blockingStore'
 import { consoleStore } from '../stores/consoleStore'
 import { ignoreStore } from '../stores/ignoreStore'
+import { pinnedStore } from '../stores/pinnedStore'
 import { detectPlatform } from './platform'
 import { isDeadSocketError } from './modules/connectionUtils'
 import { reportRawStanzasSent } from './modules/smPatches'
@@ -125,6 +126,7 @@ import { Blocking } from './modules/Blocking'
 import { Ignore } from './modules/Ignore'
 import { ConversationSync } from './modules/ConversationSync'
 import { SavedMessages } from './modules/SavedMessages'
+import { PinnedConversations } from './modules/PinnedConversations'
 import { Mds } from './modules/Mds'
 import { Push } from './modules/Push'
 import { EntityTime } from './modules/EntityTime'
@@ -163,8 +165,9 @@ interface InternalSurface {
   mds: Mds
   conversationSync: ConversationSync
   savedMessages: SavedMessages
+  pinnedConversations: PinnedConversations
   /** Fetches and merges the conversation list outside a fresh session's setup. */
-  refreshConversationList(): Promise<void>
+  refreshConversationList(reason?: 'readback'): Promise<boolean>
   /**
    * Resolves once the server has answered a ping sent now and the encrypted
    * messages received before that answer are decrypted, or after the timeout.
@@ -273,6 +276,8 @@ export class XMPPClient {
   private e2eeStorageBackend: StorageBackend = new InMemoryStorageBackend()
   private readonly e2eeStorageByPlugin = new Map<string, StorageBackend>()
   private proxyAdapter?: ProxyAdapter
+  private getMinimumConnectionLevel?: (jid: string) => number
+  private getMinimumConnectionRevision?: (jid: string) => number
   private streamManagementMaxSeconds?: number
   private privacyOptions?: PrivacyOptions
   private readonly e2eePlugins?: readonly string[]
@@ -541,6 +546,8 @@ export class XMPPClient {
     this.userAgentId = config.userAgentId
     this.shouldAutoReconnect = config.shouldAutoReconnect
     this.proxyAdapter = config.proxyAdapter
+    this.getMinimumConnectionLevel = config.getMinimumConnectionLevel
+    this.getMinimumConnectionRevision = config.getMinimumConnectionRevision
     this.streamManagementMaxSeconds = config.streamManagementMaxSeconds
     resolveSmRequestSeconds(this.streamManagementMaxSeconds) // reject invalid values before connecting
     // Store privacy options for avatar fetching behavior
@@ -703,14 +710,17 @@ export class XMPPClient {
     const getE2EE = () => this.e2ee
     const getRooms = () => this.rooms
     const getServer = () => this.server
+    const getIgnore = () => this.ignore
     const getInternal = () => this.#internal
     return {
       subscribe: this.subscribe.bind(this) as SideEffectHost['subscribe'],
       isConnected: () => this.isConnected(),
+      getJid: () => this.getJid(),
       retryPendingDecrypts: () => this.retryPendingDecrypts(),
       get e2ee() { return getE2EE() },
       get rooms() { return getRooms() },
       get server() { return getServer() },
+      get ignore() { return getIgnore() },
       get internal() { return getInternal() },
     }
   }
@@ -770,12 +780,15 @@ export class XMPPClient {
       fastTokenStorage: this.fastTokenStorage,
       userAgentId: this.userAgentId,
       proxyAdapter: this.proxyAdapter,
+      getMinimumConnectionLevel: this.getMinimumConnectionLevel,
+      getMinimumConnectionRevision: this.getMinimumConnectionRevision,
       streamManagementMaxSeconds: this.streamManagementMaxSeconds,
       registerMAMCollector: (queryId: string, collector: (stanza: Element) => void) => this.registerMAMCollector(queryId, collector),
       privacyOptions: this.privacyOptions,
       getE2EEManager: () => this.e2ee,
       recoverCorrection: (...args: Parameters<DeferredDecryptEngine['recoverCorrection']>) => this.deferredDecrypt?.recoverCorrection(...args),
       shouldAutoReconnect: this.shouldAutoReconnect,
+      retryUnloadedChatAccount,
       adoptChangedPassword: (accountJid: string, password: string) => this.connection.adoptChangedPassword(accountJid, password),
     }
 
@@ -801,11 +814,12 @@ export class XMPPClient {
     const conversationSync = new ConversationSync(moduleDeps)
     const mds = new Mds(moduleDeps)
     const savedMessages = new SavedMessages(moduleDeps)
+    const pinnedConversations = new PinnedConversations(moduleDeps)
     this.push = new Push(moduleDeps)
     this.#internal = {
       on: (event, handler) => this.subscribeToBus(event, handler as ClientEvents[typeof event]),
-      mam, mds, conversationSync, savedMessages, entityTime, lastActivity, pubsub,
-      refreshConversationList: () => this.sessionLifecycle.refreshConversationList(),
+      mam, mds, conversationSync, savedMessages, pinnedConversations, entityTime, lastActivity, pubsub,
+      refreshConversationList: (reason) => this.sessionLifecycle.refreshConversationList(reason),
       waitForReplayIngested: (timeoutMs) => this.waitForReplayIngested(timeoutMs),
     }
     internalSurfaces.set(this, this.#internal)
@@ -831,7 +845,7 @@ export class XMPPClient {
       emitSessionPhase: (phase) => this.emit('sessionPhase', phase),
       emitFreshSessionInputsReady: (generation) => this.emit('freshSessionInputsReady', generation),
       emitFreshSessionDiscoverySettled: (generation) => this.emit('freshSessionDiscoverySettled', generation),
-      emitConversationListReady: (conversations) => this.emit('conversationListReady', conversations),
+      emitConversationListReady: (...args) => this.emit('conversationListReady', ...args),
       connectPresence: () => this.presenceActor.send({ type: 'CONNECT' }),
     })
 
@@ -874,7 +888,8 @@ export class XMPPClient {
 
     // Set up stanza router - Connection will call this for each incoming stanza
     this.connection.setStanzaHandler((stanza: Element) => {
-      // Emit for external listeners
+      // Connection calls this once per incoming stanza and emits no stanza on the bus
+      // itself, so this is the stanza's one copy on the raw feed (onStanza).
       this.emit('stanza', stanza)
 
       // Dispatch to MAM collectors first (before module routing)
@@ -1227,6 +1242,7 @@ export class XMPPClient {
     // snapshot hydration below cancels it, not only the part after them.
     const requestEpoch = this.connection.disconnectEpoch
     options = { ...options, jid: options.jid.trim() }
+    const minimumRevision = this.getMinimumConnectionRevision?.(options.jid)
     const scopedJid = getBareJid(options.jid)
     rosterStore.getState().switchAccount(scopedJid)
     const previousScope = getStorageScopeJid()
@@ -1235,6 +1251,8 @@ export class XMPPClient {
       chatStore.getState().switchAccount(scopedJid)
       roomStore.getState().switchAccount(scopedJid)
       ignoreStore.getState().rehydrate()
+      // Before any edit can run: a pin made while offline must extend the saved list, not replace it.
+      pinnedStore.getState().hydrate()
     }
 
     // Connection does not wait for local search initialization; backfill policy
@@ -1243,7 +1261,9 @@ export class XMPPClient {
     void (async () => {
       try {
         await initSearchIndex(scopedJid)
+        searchScope.assertCurrent()
         await backfillFromMessageCache()
+        searchScope.assertCurrent()
         await migrateSearchPostings()
       } catch {
         // Search initialization must not prevent sign-in or filter recovery.
@@ -1262,7 +1282,7 @@ export class XMPPClient {
       await this.stateSnapshot.hydrate(scopedJid)
     }
 
-    return this.connection.connect(options, requestEpoch)
+    return this.connection.connect(options, requestEpoch, minimumRevision)
   }
 
   /**

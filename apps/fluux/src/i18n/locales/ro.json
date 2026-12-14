@@ -23,6 +23,29 @@
         "dismiss": "Respinge"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Introduceți amprenta SHA-256 primită de la administratorul serverului, nu pe cea afișată aici.",
+            "administratorFingerprint": "Amprentă de la administratorul serverului",
+            "review": "Examinează certificatul",
+            "intro": "Fluux nu a putut verifica cine a emis acest certificat. Dacă administratorul serverului ți-a dat amprenta SHA-256, o poți verifica mai jos. Parola este trimisă doar după ce ai avut încredere în certificat și conexiunea a fost verificată.",
+            "account": "Cont",
+            "domain": "Server",
+            "address": "Adresă",
+            "validity": "Valid de la {{from}} până la {{to}}",
+            "fingerprint": "Amprenta SHA-256",
+            "paste": "Amprenta de la administratorul serverului (opțional)",
+            "risk": "Dacă lași câmpul gol, ai încredere în certificatul afișat fără să-l verifici. Oricine poate intercepta această conexiune ar putea prezenta un alt certificat.",
+            "mismatch": "Amprenta nu se potrivește.",
+            "trust": "Acceptă și reîncearcă",
+            "cancel": "Anulează",
+            "changedTitle": "Certificat modificat",
+            "trusted": "Certificat în care ai avut încredere",
+            "sent": "Certificat trimis de server",
+            "forget": "Uită certificatul",
+            "forgotten": "Certificat uitat. Următoarea autentificare va folosi verificările obișnuite ale certificatelor.",
+            "notReviewable": "Acest certificat a expirat sau a fost emis pentru alt nume, deci nu poate fi de încredere.",
+            "failed": "Acest pas nu a putut fi finalizat: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Conectează-te la serverul tău XMPP",
         "jidLabel": "JID (Jabber ID)",
@@ -59,7 +82,8 @@
                 "expired": "Certificatul serverului a expirat. Contactați administratorul serverului. Dacă adresa este greșită, editați câmpul serverului de mai jos.",
                 "nameMismatch": "Certificatul serverului a fost emis pentru un alt nume de gazdă. Verificați adresa serverului de mai jos sau contactați administratorul serverului.",
                 "untrusted": "Certificatul serverului este auto-semnat sau emis de o autoritate necunoscută, deci nu poate fi de încredere. Verificați adresa serverului sau contactați administratorul serverului.",
-                "generic": "Nu s-a putut verifica certificatul de securitate al serverului. Verificați adresa serverului de mai jos sau contactați administratorul serverului."
+                "generic": "Nu s-a putut verifica certificatul de securitate al serverului. Verificați adresa serverului de mai jos sau contactați administratorul serverului.",
+                "changed": "Serverul a trimis un certificat diferit de cel în care ai avut încredere pentru acest cont, așa că autentificarea a fost oprită. Verifică cu administratorul serverului înainte de a avea încredere în cel nou."
             }
         },
         "advancedMode": "Mod avansat"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Ce se întâmplă?",
         "active": "Activ",
         "activeNow": "Activ acum",
-        "idle": "Inactiv",
+        "idleMinutes": "Inactiv {{count}}m",
+        "idleHours": "Inactiv {{count}}h",
+        "idleDays": "Inactiv {{count}}z",
         "lastSeen": "Văzut ultima dată {{time}}",
         "justNow": "chiar acum",
         "minutesAgo": "acum {{count}}m",
@@ -135,6 +161,7 @@
         "deleteConfirmMessage": "Istoricul mesajelor va fi șters permanent.",
         "draft": "Ciornă",
         "messageRequestPreview": "Cerere de mesaj",
+        "messageRequestCapNotice": "Se afișează cele mai noi {{limit}} mesaje. Restul trec în chat când accepți.",
         "messageRequestsHeading": "Cereri de mesaje"
     },
     "contacts": {
@@ -687,10 +714,12 @@
         "scrollToBottom": "Derulează în jos",
         "edited": "(editat)",
         "originalMessage": "Original: {{body}}",
+        "originalMessageNotFound": "Mesajul original nu a fost găsit",
         "messageWasEdited": "Mesajul a fost editat",
         "audioFile": "Fișier audio",
         "audio": "Audio",
         "file": "Fișier",
+        "fileTypeText": "Fișier text",
         "loadingPreview": "Se încarcă previzualizarea...",
         "previewUnavailable": "Previzualizare indisponibilă",
         "truncated": "trunchiat",
@@ -871,6 +900,9 @@
     "oxNotificationPreviewNeedsPassword": "Introduceți parola pentru ca extensia de notificări să poată prelua mesajele criptate.",
     "oxNotificationPreviewKeyUnavailable": "Cheia ta OpenPGP nu poate fi folosită pentru previzualizări. Verifică dacă OpenPGP este deblocat și dacă cheia are o subcheie de criptare neexpirată.",
     "oxNotificationPreviewServerUnreachable": "Serverul tău nu a putut fi contactat pentru configurarea previzualizărilor. Verifică conexiunea și încearcă din nou.",
+    "oxNotificationPreviewPolicyRefused": "Serverul tău nu a putut respecta nivelul minim de conexiune ales, așa că previzualizările nu au fost configurate. Notificările rămân generice.",
+    "oxNotificationPreviewPolicyUnsupported": "Acest dispozitiv nu poate oferi nivelul minim de conexiune setat, așa că previzualizările nu au fost configurate. Notificările rămân generice.",
+    "oxNotificationPreviewCertificateUntrusted": "Certificatul serverului a fost respins, așa că previzualizările nu au fost configurate. Notificările rămân generice.",
     "oxNotificationPreviewPasswordRefused": "Serverul a respins această parolă.",
     "oxNotificationPreviewPasswordSubmit": "Activează previzualizările",
         "title": "Setări",
@@ -1079,7 +1111,11 @@
             "indexRebuilt": "{{count}} mesaje indexate",
             "logs": "Jurnale",
             "logsDescription": "Deschide dosarul cu jurnalele de diagnostic Fluux.",
-            "openLogs": "Deschide dosarul jurnalelor"
+            "openLogs": "Deschide dosarul jurnalelor",
+            "saveDiagnostics": "Salvează diagnosticul…",
+            "saveDiagnosticsDescription": "Salvează un fișier text cu detaliile sistemului și ultimele 7 zile din jurnal. Adresele de chat sunt înlocuite și nu se încarcă nimic. Numele camerelor și poreclele pot rămâne. Verifică-l înainte de a-l distribui.",
+            "diagnosticsSaved": "Diagnostic salvat",
+            "diagnosticsSaveFailed": "Diagnosticul nu a putut fi salvat"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1373,6 +1409,7 @@
             "toolLocations": "Unde găsești aceste instrumente",
             "consoleLocation": "După activarea acestui mod, deschide consola din paleta de comenzi.",
             "serverLocation": "Câmpul pentru serverul personalizat apare pe ecranul de autentificare.",
+            "minimumLocation": "Nivelul minim de conexiune apare pe ecranul de autentificare și, după autentificare, sub Conexiune în Profil › Cont.",
             "title": "Avansat",
             "warning": "Aceste opțiuni sunt pentru utilizatori avansați. Modificarea lor poate afecta conexiunea sau slăbi securitatea.",
             "empty": "Opțiunile avansate vor apărea aici.",
@@ -1415,6 +1452,7 @@
         "whatsNew": "Noutăți",
         "keyboardShortcuts": "Scurtături de tastatură",
         "about": "Despre",
+        "helpAndInfo": "Ajutor și informații",
         "reportIssue": "Raportează o problemă",
         "logOut": "Deconectare",
         "logoutConfirm": "Ești sigur că vrei să te deconectezi?",
@@ -1441,6 +1479,8 @@
         "copyVersionInfo": "Copiază informațiile despre versiune"
     },
     "profile": {
+        "trustedCertificate": "Certificat de încredere",
+        "trustedCertificateDescription": "Ai avut încredere în acest certificat de server pentru {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Autentificare",
         "deviceDetails": "Detaliile dispozitivelor",
         "sessionId": "Identificatorul sesiunii",
@@ -1470,6 +1510,38 @@
         "priority": "Prioritate",
         "offlineNotice": "Editarea profilului este indisponibilă în modul offline",
         "connection": "Conexiune",
+        "tls": {
+            "level0": "Nivelul 0 · Criptat cu un algoritm învechit",
+            "level1": "Nivelul 1 · TLS 1.2 clasic",
+            "level2": "Nivelul 2 · TLS 1.3 clasic",
+            "level3": "Nivelul 3 · TLS 1.3 hibrid post-cuantic",
+            "unknown": "Criptat · nivel necunoscut",
+            "outside-defined-levels": "Criptat · în afara nivelurilor definite",
+            "plaintext": "Necriptat",
+            "encrypted": "Criptat",
+            "identity-unverified": "Identitatea serverului nu este verificată",
+            "checking": "Se verifică conexiunea",
+            "disconnected": "Neconectat",
+            "details": "Securitatea conexiunii",
+            "unavailable": "Indisponibil",
+            "route": "Transport",
+            "route_websocket": "WebSocket gestionat de browser",
+            "route_direct-tls": "TCP nativ · TLS direct",
+            "route_starttls": "TCP nativ · STARTTLS",
+            "version": "Versiune TLS",
+            "suite": "Suită criptografică",
+            "group": "Grup de schimb de chei",
+            "identity": "Identitatea serverului",
+            "identity_pinned": "Certificat în care ai avut încredere",
+            "identity_verified": "Verificată",
+            "identity_bypassed": "Ocolită",
+            "identity_unknown": "Indisponibil",
+            "identity_browser": "Gestionată de browser",
+            "retired-draft": "Proiect de schimb de chei retras; nu neapărat compromis",
+            "prohibited-rc4": "Suită RC4 interzisă de RFC 7465",
+            "hybridNote": "Nivelul 3 acoperă schimbul de chei, nu autentificarea post-cuantică a serverului.",
+            "reportingOnly": "Nivelul conexiunii active este separat de minimul ales."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Notificări push web",
@@ -1558,6 +1630,18 @@
         "chooseDifferentSource": "Alege o altă sursă",
         "takePhoto": "Fă o fotografie"
     },
+    "pins": {
+        "group": "Conversații fixate",
+        "pinChat": "Fixează conversația",
+        "unpinChat": "Anulează fixarea conversației",
+        "pinRoom": "Fixează camera",
+        "unpinRoom": "Anulează fixarea camerei",
+        "pinned": "Fixat",
+        "unpin": "Anulează fixarea",
+        "moveLeft": "Mută la stânga",
+        "moveRight": "Mută la dreapta",
+        "more": "Mai multe conversații fixate"
+    },
     "shortcuts": {
         "title": "Scurtături de tastatură",
         "navigation": "Navigare",
@@ -1569,12 +1653,15 @@
         "toggleLightDarkMode": "Comută modul luminos/întunecat",
         "javascriptConsole": "Consolă JavaScript (dacă este activată)",
         "nextUnread": "Următoarea conversație necitită",
+        "openPinned": "Deschide conversația fixată",
+        "togglePin": "Fixează conversația sau anulează fixarea",
         "messagesView": "Mesaje",
         "roomsView": "Camere",
         "connectionsView": "Contacte",
         "archiveView": "Arhivă",
         "eventsView": "Evenimente",
         "adminView": "Administrare",
+        "closeConversation": "Închide conversația",
         "findInConversation": "Caută în conversație",
         "nextMatch": "Următoarea potrivire",
         "previousMatch": "Potrivirea anterioară",
@@ -1595,6 +1682,9 @@
         "notSupported": "Încărcarea fișierelor nu este suportată de acest server",
         "fileTooLarge": "Fișierul este prea mare (maxim {{max}}MB)",
         "failed": "Încărcarea a eșuat",
+        "uploadingFile": "Se încarcă {{name}}",
+        "cancelUpload": "Anulează încărcarea",
+        "timedOut": "Timpul pentru încărcare a expirat",
         "dropToUpload": "Plasează fișierul pentru a-l încărca"
     },
     "admin": {
@@ -1976,6 +2066,7 @@
         "previewBanner": "Vizualizați o previzualizare a unui rezultat al căutării",
         "goToMessage": "Mergi la mesaj",
         "loadingContext": "Se încarcă mesajele…",
+        "previewCapNotice": "Previzualizarea este limitată la {{limit}} mesaje. Mesajele mai vechi sunt în conversație.",
         "errors": {
             "serverNeedsWords": "Arhiva serverului are nevoie de cuvinte pentru căutare, cu excepția unei conversații între două persoane",
             "failed": "Căutarea a eșuat",
@@ -2040,10 +2131,11 @@
         "reload": "Reîncarcă"
     },
     "readMarkers": {
-        "shareInRoom": "Partajează poziția mea de citire în această cameră",
+        "sharingRequirements": "Condiții de partajare",
+        "shareInRoom": "Partajează poziția mea de citire",
         "roomDescription": "Trimite numai în camere verificate, nelistate, neanonime și rezervate membrilor, cu mai puțin de 20 de persoane prezente cu identități stabile în cameră. Mesajele criptate sunt excluse.",
-        "offHidesReaders": "Dezactivarea partajării ascunde și pozițiile de citire ale celorlalți din această cameră.",
-        "metadata": "Camera și persoanele prezente pot vedea activitatea ta de citire. Arhiva poate păstra aceste metadate. Dezactivarea oprește actualizările viitoare, dar nu elimină marcajele stocate.",
+        "offHidesReaders": "Dezactivarea partajării ascunde pozițiile celorlalți și oprește actualizările, dar nu șterge pozițiile arhivate.",
+        "metadata": "Camera primește poziția ta de citire și o poate arhiva. Persoanele din cameră o pot vedea.",
         "readThroughHere": "Citit până aici:",
         "others_one": "+{{count}} altă persoană",
         "others_other": "+{{count}} alte persoane",
@@ -2055,7 +2147,89 @@
         "readThrough": "Citit până la acest mesaj",
         "readers": "Citit până la acest mesaj: {{names}}",
         "saveFailed": "Alegerea nu a putut fi salvată pe acest dispozitiv. Partajarea este oprită aici, dar poate reîncepe la redeschiderea aplicației. Verifică accesul la stocare.",
-        "sharedChoice": "Această alegere se sincronizează cu celelalte aplicații actualizate ale contului. Aplicațiile mai vechi pot folosi în continuare setarea lor locală.",
+        "sharedChoice": "Setarea se sincronizează între aplicațiile actualizate ale acestui cont. Aplicațiile mai vechi pot folosi setarea lor locală.",
         "syncFailed": "Partajarea este oprită pe acest dispozitiv. Alegerea contului sau ultima modificare nu a putut fi confirmată. Alte dispozitive pot partaja în continuare."
+    },
+    "connectionMinimum": {
+        "label": "Nivel minim al conexiunii",
+        "none": "Fără minim",
+        "atLeast": "Nivelul {{level}} sau superior",
+        "only": "Doar nivelul 3",
+        "saveReconnect": "Salvează și reconectează",
+        "description": "Se aplică acestui cont pe acest dispozitiv.",
+        "checkingLevels": "Se verifică nivelurile TLS disponibile…",
+        "levelCheckFailed": "Fluux nu a putut verifica nivelurile TLS. Alegerea „Fără minim” se salvează pentru acest cont.",
+        "webSocketChoice": "Pentru autentificare prin WebSocket, alegeți „Fără minim”. Certificatul este verificat cu wss://; ws:// nu este criptat.",
+        "storageUnavailable": "Fluux nu a putut citi stocarea locală. Reporniți aplicația înainte de a încerca din nou.",
+        "invalid": "Minimul salvat este invalid sau neacceptat",
+        "notSaved": "Nivelul ales nu a fost salvat, așa că se aplică în continuare cel anterior. Încearcă din nou.",
+        "accountAddress": "Nu se poate salva un nivel pentru această adresă de cont. Introdu-o sub forma name@example.com, fără port sau cale.",
+        "refusal": {
+            "server": {
+                "title": "Serverul nu îndeplinește nivelul tău minim",
+                "body": "Nu au fost trimise date de autentificare. Pentru a păstra minimul, conectează-te din nou sau editează adresa serverului. Pentru a folosi totuși acest server, alege un nivel mai mic."
+            },
+            "unavailable": {
+                "title": "Nivelul minim nu este disponibil pe acest dispozitiv",
+                "body": "Acest dispozitiv nu poate oferi nivelul minim salvat pentru acest cont, așa că nu au fost trimise date de autentificare. Alege alt nivel, apoi conectează-te."
+            },
+            "endpoint": {
+                "title": "Nivelul minim necesită o conexiune directă",
+                "body": "Un nivel minim funcționează doar printr-o conexiune TLS sau STARTTLS directă, nu printr-o adresă WebSocket, așa că nu au fost trimise date de autentificare. Lasă adresa serverului goală, introdu o adresă tls:// sau tcp:// ori alege „Fără minim”."
+            },
+            "changed": {
+                "title": "Nivelul minim s-a schimbat în timpul autentificării",
+                "body": "Această autentificare s-a oprit înainte de a trimite date de autentificare. Conectează-te din nou pentru a folosi nivelul ales acum."
+            },
+            "notSaved": {
+                "title": "Nivelul minim nu a fost salvat",
+                "body": "Ultima ta modificare a nivelului minim nu a putut fi salvată, așa că se aplică în continuare nivelul anterior. Nu au fost trimise date de autentificare. Alege din nou nivelul sau conectează-te pentru a te autentifica cu nivelul anterior."
+            },
+            "invalid": {
+                "title": "Nivelul minim nu a putut fi citit",
+                "body": "Nivelul minim salvat pentru acest cont nu a putut fi citit, așa că nu au fost trimise date de autentificare. Alege un nivel, apoi conectează-te."
+            },
+            "setup": {
+                "title": "Conexiunea nu a putut fi pregătită",
+                "body": "Aplicația nu a putut pregăti o conexiune la nivelul tău minim, așa că nu au fost trimise date de autentificare. Conectează-te din nou. Dacă problema persistă, repornește aplicația."
+            },
+            "account": {
+                "title": "Verifică adresa contului",
+                "body": "Această adresă de cont nu poate fi folosită pentru autentificare, așa că nu au fost trimise date de autentificare. Introdu-o sub forma name@example.com, fără port sau cale, apoi conectează-te."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "Despre nivelurile TLS",
+        "minimumTitle": "Despre nivelurile minime",
+        "rule": "Dacă stabilești un minim, Fluux blochează autentificarea când conexiunea nu îl îndeplinește.",
+        "scope": "Aceste niveluri descriu TLS între Fluux și serverul tău, nu criptarea integrală a mesajelor sau conexiunile dintre servere.",
+        "requirements": "Nivelurile 1–3 necesită o identitate verificată a serverului, o suită criptografică aprobată și o metodă aprobată de schimb de chei. În aplicația pentru computer contează și un certificat în care ai avut încredere pentru cont, chiar dacă nu i-ai comparat amprenta.",
+        "requirementsMobile": "Nivelurile 1–3 necesită o identitate verificată a serverului, o suită criptografică aprobată și o metodă aprobată de schimb de chei. Un certificat în care ai încredere pentru acest cont după ce ai confirmat că amprenta sa corespunde celei furnizate de administratorul serverului confirmă identitatea serverului. Conexiunea trebuie să îndeplinească în continuare cerințele de criptare ale nivelului.",
+        "level": "Nivelul {{level}}",
+        "level1": "TLS 1.2 cu schimb clasic de chei.",
+        "level2": "TLS 1.3 cu schimb clasic de chei.",
+        "level3": "TLS 1.3 cu schimb hibrid post-cuantic de chei (clasic și ML-KEM).",
+        "level0": "Nivelul 0 avertizează despre un algoritm învechit; nu poate fi ales ca minim.",
+        "none": "Păstrează negocierea normală fără a adăuga o cerință de nivel TLS.",
+        "accept1": "Acceptă nivelurile 1, 2 și 3.",
+        "accept2": "Acceptă nivelurile 2 și 3.",
+        "accept3": "Acceptă doar nivelul 3.",
+        "availability": "Noile opțiuni depind de ce poate impune această versiune a aplicației, nu de nivelul conexiunii actuale."
+    },
+    "preview": {
+        "pollClosed": "Sondaj închis: {{title}}",
+        "photo": "Fotografie",
+        "video": "Video",
+        "audio": "Audio",
+        "code": "Cod",
+        "text": "Text",
+        "pdf": "PDF",
+        "book": "Carte",
+        "spreadsheet": "Foaie de calcul",
+        "presentation": "Prezentare",
+        "document": "Document",
+        "archive": "Arhivă",
+        "file": "Fișier"
     }
 }

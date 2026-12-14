@@ -21,8 +21,7 @@ export type { BaseMessage, ForwardedCopy, MessageSecurityContext, UnsupportedEnc
 export type {
   ChatStateNotification,
   ReplyInfo,
-  ReplyTarget,
-  SendMessageOptions,
+  ForwardMessageOptions,
   ForwardedCopyInput,
   MentionReference,
   DataReference,
@@ -33,6 +32,7 @@ export type {
   ConversationMetadata,
   Conversation,
 } from './chat'
+export type { ReplyTarget, QuotedMessage, SendMessageOptions } from './outgoing'
 
 // Roster types
 export type {
@@ -199,6 +199,9 @@ export type {
 
 // Proxy types
 export type {
+  ConnectionSecurity,
+  TlsAlgorithm,
+  ProxyTlsSnapshot,
   ProxyStartResult,
   ProxyAdapter,
 } from './proxy'
