@@ -208,6 +208,8 @@ export function AppearanceSettings() {
   const setDensityMode = useSettingsStore((s) => s.setDensityMode)
   const collapseLongMessages = useSettingsStore((s) => s.collapseLongMessages)
   const setCollapseLongMessages = useSettingsStore((s) => s.setCollapseLongMessages)
+  const collapseThreads = useSettingsStore((s) => s.collapseThreads)
+  const setCollapseThreads = useSettingsStore((s) => s.setCollapseThreads)
   const showStatusMessage = useSettingsStore((s) => s.showStatusMessage)
   const setShowStatusMessage = useSettingsStore((s) => s.setShowStatusMessage)
   const markdownEnabled = useSettingsStore((s) => s.markdownEnabled)
@@ -345,6 +347,10 @@ export function AppearanceSettings() {
               {t('settings.collapseLongMessagesDescription')}
             </p>
           </div>
+
+          <SettingsRow label={t('settings.collapseThreads')} description={t('settings.collapseThreadsDescription')}>
+            <Toggle checked={collapseThreads} onChange={setCollapseThreads} aria-label={t('settings.collapseThreads')} />
+          </SettingsRow>
 
           {/* Contact status message */}
           <div className="space-y-3">

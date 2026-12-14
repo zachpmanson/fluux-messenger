@@ -272,7 +272,8 @@ export type {
   FloorPosition,
 } from './core/types'
 export type { PointerSource } from './stores/shared/readPointer'
-export { makeReadPointer, pointerRowRef, rowRefOfPointer, withArchiveId, isAhead, advance } from './stores/shared/readPointer'
+export { makeReadPointer, pointerRowRef, rowRefOfPointer, withArchiveId, isAhead, advance, hasFloorResolutionEvidence } from './stores/shared/readPointer'
+export { isAfterBoundary } from './stores/shared/readState'
 
 // The generation a read pointer belongs to: forward-only holds WITHIN one, and
 // several ordinary transitions replace a pointer wholesale. A consumer caching

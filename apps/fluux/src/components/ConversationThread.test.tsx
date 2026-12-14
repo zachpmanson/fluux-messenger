@@ -19,13 +19,16 @@ import { useFocusZones } from '@/hooks/useFocusZones'
 import { setPlatformForTesting } from '@/platform'
 import type { ComposerInputElement } from './composer/composerInput'
 import { formatLocalizedDate } from '@/utils/dateFormat'
-import { DirectThreadWriteUncertainError, E2EEManager, InMemoryStorageBackend, RoomThreadSendUnconfirmedError, directThreadHeadId, type ContactIdentity, type Message, type RoomMessage, type Room } from '@fluux/sdk'
+import { DirectThreadWriteUncertainError, E2EEManager, InMemoryStorageBackend, RoomThreadSendUnconfirmedError, directThreadHeadId, makeReadPointer, messageRowRef, type ContactIdentity, type Message, type RoomMessage, type Room } from '@fluux/sdk'
 import { createRoomThreadDrafts } from './conversation/roomThreadDrafts'
 import type { ConversationEncryptionState } from '@/hooks/useConversationEncryptionState'
 import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import type { MessageListProps } from './conversation/MessageList'
 import { messageRowId } from './conversation/messageRowIdentity'
 import { ThreadUnderlayCoveredContext } from './conversation/threadUnderlayContext'
+import { scrollStateManager } from '@/utils/scrollStateManager'
+import { isViewportAtBottom } from '@/utils/viewportAtBottom'
+import { useSettingsStore } from '@/stores/settingsStore'
 import { easterEggMentionStore } from '@/stores/easterEggMentionStore'
 import { ChatView } from './ChatView'
 import { RoomView } from './RoomView'
@@ -39,6 +42,8 @@ const h = vi.hoisted(() => ({
   account: 'me@example.com',
   connectionStatus: 'online',
   listProps: null as unknown,
+  realTimeline: false,
+  getStoreTarget: undefined as undefined | (() => unknown),
   previewListProps: null as unknown,
   composerProps: null as null | Record<string, unknown>,
   headerProps: null as null | Record<string, unknown>,
@@ -48,6 +53,8 @@ const h = vi.hoisted(() => ({
   setTargetMessageId: undefined as unknown as (...args: unknown[]) => void,
   findFirstMessageOfDay: vi.fn(),
   referencedRoomRow: undefined as RoomMessage | undefined,
+  votePoll: vi.fn(async (..._args: unknown[]) => {}),
+  closePoll: vi.fn(async (..._args: unknown[]) => 'result'),
   archiveMessages: { sendReaction: vi.fn(async (_jid: string, _id: string, _emojis: string[], _options: { readCurrent: () => RoomMessage | undefined }) => {}) },
   serverInfo: null as { features: string[] } | null,
   emptySet: new Set<string>(),
@@ -82,7 +89,7 @@ vi.mock('@fluux/sdk', async (importOriginal) => {
     useXMPP: () => ({ client: { profile: { fetchProfileDetails: vi.fn().mockResolvedValue(null) } }, sendRawXml: vi.fn(), onStanza: vi.fn(() => vi.fn()), on: vi.fn(() => vi.fn()), setPresence: vi.fn(), xml: vi.fn(), isConnected: () => false, getJid: () => null }),
     useRosterActions: () => ({ addContact: vi.fn(), removeContact: vi.fn(), renameContact: vi.fn() }),
     useBlocking: () => ({ blockJid: vi.fn(), unblockJid: vi.fn() }),
-    usePolls: () => ({ sendPoll: vi.fn(), votePoll: vi.fn(), closePoll: vi.fn() }),
+    usePolls: () => ({ sendPoll: vi.fn(), votePoll: h.votePoll, closePoll: h.closePoll }),
     useRoomModeration: () => ({ moderateMessage: vi.fn(), setAffiliation: vi.fn(), setRole: vi.fn() }),
     useRoomManagement: () => ({ setRoomNotifyLevel: vi.fn(), setRoomAvatar: vi.fn(), clearRoomAvatar: vi.fn(), submitRoomConfig: vi.fn(), setSubject: vi.fn(), destroyRoom: vi.fn() }),
     useRoomActions: () => ({ joinRoom: vi.fn(), joinResult: vi.fn(), getRoomInfo: vi.fn(), acknowledgeNonAnonymousRoom: vi.fn(), isNonAnonymousRoomAcknowledged: () => false }),
@@ -101,6 +108,14 @@ vi.mock('@fluux/sdk/stores', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@fluux/sdk/stores')>()
   return {
     ...actual,
+    chatStore: {
+      ...actual.chatStore,
+      getState: () => ({ ...actual.chatStore.getState(),
+        activeConversationId: (h.chat?.activeConversation as { id: string } | undefined)?.id,
+        conversationMeta: new Map([[(h.chat?.activeConversation as { id: string } | undefined)?.id, h.chat]]),
+        targetMessageId: h.getStoreTarget ? h.getStoreTarget() : h.chat?.targetMessageId,
+        setTargetMessageId: () => (h.chat?.clearTargetMessageId as (() => void) | undefined)?.() }),
+    },
     connectionStore: {
       ...actual.connectionStore,
       getState: () => ({ ...actual.connectionStore.getState(), status: h.connectionStatus }),
@@ -111,7 +126,10 @@ vi.mock('@fluux/sdk/stores', async (importOriginal) => {
     },
     roomStore: {
       getState: () => ({
-        triggerAnimation: h.triggerAnimation, setTargetMessageId: h.setTargetMessageId,
+        triggerAnimation: h.triggerAnimation, setTargetMessageId: (target: unknown) => target === null
+          ? (h.room?.clearTargetMessageId as (() => void) | undefined)?.() : h.setTargetMessageId(target),
+        roomMeta: new Map([[(h.roomObject as Room | undefined)?.jid, h.room]]),
+        activeRoomJid: (h.roomObject as Room | undefined)?.jid, targetMessageId: h.getStoreTarget ? h.getStoreTarget() : h.room?.targetMessageId,
         activeRoom: () => h.roomObject, activeMessages: () => (h.room as { activeMessages: unknown[] }).activeMessages,
         messages: new Map(h.roomObject ? [[(h.roomObject as Room).jid, h.room?.activeMessages]] : []), getRoom: () => h.roomObject, getDraft: () => '', setDraft: () => {}, clearDraft: () => {}, clearFirstNewMessageId: () => {}, dismissPoll: () => {},
       }),
@@ -121,9 +139,9 @@ vi.mock('@fluux/sdk/stores', async (importOriginal) => {
 })
 
 vi.mock('@fluux/sdk/react', () => ({
-  useChatStore: (selector: (s: unknown) => unknown) => selector({ interiorPlacementVersions: h.emptyMap }),
+  useChatStore: (selector: (s: unknown) => unknown) => selector({ interiorPlacementVersions: h.emptyMap, conversationMeta: new Map([[(h.chat?.activeConversation as { id: string })?.id, h.chat]]) }),
   useRoomStore: (selector: (s: unknown) => unknown) => selector({
-    interiorPlacementVersions: h.emptyMap, getVotedPollIds: () => h.emptySet, getDismissedPollIds: () => h.emptySet,
+    interiorPlacementVersions: h.emptyMap, roomMeta: new Map([[(h.roomObject as Room | undefined)?.jid, h.room]]), getVotedPollIds: () => h.emptySet, getDismissedPollIds: () => h.emptySet,
   }),
   useConnectionStore: (selector: (s: unknown) => unknown) => selector({
     jid: 'me@example.com/resource', ownAvatar: null, ownNickname: 'Me', status: h.connectionStatus, serverInfo: h.serverInfo, httpUploadService: { supportsRetention: false },
@@ -170,6 +188,7 @@ vi.mock('./conversation/MessageList', async (importOriginal) => {
         return <actual.MessageList {...props} />
       }
       h.listProps = props
+      if (h.realTimeline) return <div data-testid="list"><actual.MessageList {...props} /></div>
       const rows = props.timeline.messages
       return (
         <div data-testid="list" data-read-suspended={covered}>
@@ -379,6 +398,9 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     h.referencedRoomRow = undefined
     baseActive.sendMessage.mockReset()
     h.listProps = null
+    h.realTimeline = false
+    h.getStoreTarget = undefined
+    useSettingsStore.setState({ collapseThreads: false })
     h.previewListProps = null
     h.composerProps = null
     h.headerProps = null
@@ -401,11 +423,426 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     URL.revokeObjectURL = vi.fn()
   })
 
-  afterEach(() => { vi.useRealTimers() })
+  afterEach(() => {
+    useSettingsStore.setState({ collapseThreads: false })
+    vi.useRealTimers()
+  })
 
   describe('explicit XMPP threads', () => {
     const panelRows = (panel: HTMLElement) => [...panel.querySelectorAll<HTMLElement>('[data-message-row-id]')]
     const panelBodies = (panel: HTMLElement) => panelRows(panel).map(row => row.querySelector('[data-message-body]')?.getAttribute('data-message-body'))
+
+    const markRead = (active: Record<string, unknown>, row: Message | RoomMessage) => {
+      active.readPointer = makeReadPointer(row, kind.name)
+      active.readPointerRow = messageRowRef(row)
+    }
+    const mainList = () => screen.getByTestId('list')
+    const scrollerAt = (top: number) => {
+      const scroller = mainList().querySelector<HTMLElement>('[data-message-list]')!
+      Object.defineProperties(scroller, {
+        scrollTop: { configurable: true, value: top, writable: true },
+        scrollHeight: { configurable: true, value: 1600 },
+        clientHeight: { configurable: true, value: 200 },
+      })
+      return scroller
+    }
+    const rerender = (view: ReturnType<typeof render>) => {
+      const View = kind.name === 'chat' ? ChatView : RoomView
+      view.rerender(<View />)
+    }
+
+    const collapseFixture = () => {
+      const head = kind.name === 'room' ? roomMessage('head', { stanzaId: '1796787719978896' }) : chatMessage('head')
+      const roomToken = head.type === 'groupchat' ? head.stanzaId! : directThreadHeadId(head)!
+      const replyOptions = { threadId: roomToken, timestamp: new Date(head.timestamp.getTime() + 1000) }
+      const hidden = kind.name === 'room'
+        ? roomMessage('hidden', { ...replyOptions, occupantId: 'exact-occupant', stanzaId: 'room-reply' })
+        : chatMessage('hidden', replyOptions)
+      return { head, hidden, ref: messageRowRef(hidden) }
+    }
+
+    it('projects only the live list, keeps the loaded count and opens exact hidden targets', async () => {
+      h.realTimeline = true
+      const { head, hidden, ref } = collapseFixture()
+      const loaded = [head, hidden]
+      kind.activate(firstId, loaded)
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      markRead(active, hidden)
+      const view = kind.mount()
+      expect(listProps().timeline.messages).toBe(loaded)
+      expect(within(screen.getByTestId('list')).getByText(hidden.body)).toBeInTheDocument()
+      act(() => useSettingsStore.getState().setCollapseThreads(true))
+      expect(within(screen.getByTestId('list')).queryByText(hidden.body)).toBeNull()
+      expect(listProps().readMarkers?.readPointerRow).toEqual(ref)
+      const opener = within(screen.getByTestId('list')).getByRole('button', { name: 'chat.xmppThread.open' })
+      expect(opener).toHaveTextContent('2')
+      fireEvent.click(opener)
+      let panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      expect(panelBodies(panel)).toEqual([head.body, hidden.body])
+      expect((h.previewListProps as MessageListProps<Message>).staticRows?.landOn?.highlight).toBe(false)
+      fireEvent.click(within(panel).getByRole('button', { name: 'common.close' }))
+
+      act(() => (listProps().handleRef as { current: import('./conversation/messageListBoundary').MessageListHandle | null }).current?.requestMessageTarget(ref))
+      panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      await waitFor(() => expect(panelRows(panel)[1]).toHaveClass('message-highlight-persistent'))
+      expect(panelRows(panel)[1]).toHaveAttribute('data-message-row-id', messageRowId(hidden))
+      expect(baseActive.loadMessagesAround).not.toHaveBeenCalled()
+      expect(sdk.clearFirstNewMessageId).not.toHaveBeenCalled()
+      expect(sdk.advanceReadPointer).not.toHaveBeenCalledWith(firstId, ref)
+      act(() => useSettingsStore.getState().setCollapseThreads(false))
+      expect(listProps().timeline.messages).toBe(loaded)
+      expect(within(screen.getByTestId('list')).getByText(hidden.body)).toBeInTheDocument()
+      view.unmount()
+    })
+
+    it('rechecks the store target against newly loaded hidden rows even at the same projected count', async () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden, ref } = collapseFixture()
+      kind.activate(firstId, [head])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      let resolveAround!: () => void
+      const around = vi.fn((_ref: unknown, _signal?: AbortSignal) => new Promise<void>(resolve => { resolveAround = resolve }))
+      const consume = vi.fn(() => { active.targetMessageId = undefined })
+      markRead(active, hidden)
+      Object.assign(active, { targetMessageId: ref, loadMessagesAround: around, clearTargetMessageId: consume })
+      const view = kind.mount()
+      await waitFor(() => expect(around).toHaveBeenCalledTimes(1))
+      expect(around.mock.calls[0]).toEqual(expect.arrayContaining([ref]))
+      expect(screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })).toBeNull()
+      active.activeMessages = [head, hidden]
+      const View = kind.name === 'chat' ? ChatView : RoomView
+      view.rerender(<View />)
+      await act(async () => resolveAround())
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      expect((h.previewListProps as MessageListProps<Message>).staticRows?.landOn).toMatchObject({ rowId: messageRowId(hidden), highlight: true })
+      expect(panelBodies(panel)).toEqual([head.body, hidden.body])
+      expect(consume).toHaveBeenCalledTimes(1)
+      expect(around).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([false, true])('does not consume a newer live target during takeover (collapse initially %s)', async (initiallyEnabled) => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: initiallyEnabled })
+      const { head, hidden, ref } = collapseFixture()
+      kind.activate(firstId, [head])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      const around = vi.fn((_target: unknown, _signal?: AbortSignal) => new Promise<void>(() => {}))
+      const consume = vi.fn()
+      markRead(active, hidden)
+      Object.assign(active, { targetMessageId: ref, clearTargetMessageId: consume, loadMessagesAround: around })
+      let liveTarget: unknown = ref
+      h.getStoreTarget = () => liveTarget
+      kind.mount()
+      await waitFor(() => expect(around).toHaveBeenCalledTimes(1))
+      const signal = around.mock.calls[0][1]!
+      expect(signal.aborted).toBe(false)
+      if (!initiallyEnabled) act(() => useSettingsStore.getState().setCollapseThreads(true))
+      expect(signal.aborted).toBe(false)
+      liveTarget = 'a-new-request' // store replacement, deliberately no React commit
+      const scroller = mainList().querySelector('[data-message-list]')!
+      fireEvent.wheel(scroller, { deltaY: 100 })
+      expect(signal.aborted).toBe(true) // takeover really terminated A, it didn't just idle
+      expect(consume).not.toHaveBeenCalled()
+      expect(screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })).toBeNull()
+    })
+
+    it('restores a saved but now-hidden anchor locally without loading history', async () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden, ref } = collapseFixture()
+      kind.activate(firstId, [head, hidden])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      markRead(active, hidden)
+      scrollStateManager.enterConversation(firstId, 2)
+      scrollStateManager.leaveConversation(firstId, 100, 900, 300, { messageId: messageRowId(hidden)!, fraction: 0.5 })
+      const view = kind.mount()
+      await act(async () => {})
+      expect(baseActive.loadMessagesAround).not.toHaveBeenCalled()
+      expect(listProps().readMarkers?.readPointerRow).toEqual(ref)
+      expect(screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })).toBeNull()
+      view.unmount()
+      scrollStateManager.clearSavedScrollState(firstId)
+    })
+
+    it('revokes cached edge evidence before an unread foreground reply folds', () => {
+      const { head, hidden } = collapseFixture()
+      kind.activate(firstId, [head])
+      const view = kind.mount()
+      const markers = listProps().readMarkers!
+      const registered = kind.name === 'chat' ? 'conversation' : 'room'
+      const handle = listProps().handleRef as { current: { isAtBottom: () => boolean } | null }
+      handle.current = { isAtBottom: () => true }
+      markers.onLiveEdgeMeasured!(true)
+      expect(h.reportViewport).toHaveBeenLastCalledWith(expect.objectContaining({ entityId: firstId }), 7, 'at-edge')
+      expect(isViewportAtBottom(registered, firstId)).toBe(true)
+      act(() => {
+        useSettingsStore.getState().setCollapseThreads(true)
+        // No React commit or list geometry change yet. This is the cached answer SDK ingress
+        // and the focus registry would consult now, before the next projected render.
+        expect(h.reportViewport).toHaveBeenLastCalledWith(expect.objectContaining({ entityId: firstId }), 7, 'away')
+        expect(isViewportAtBottom(registered, firstId)).toBe(false)
+        kind.activate(firstId, [head, hidden])
+      })
+      expect(listProps().timeline.messages).toEqual([head])
+      markers.onLiveEdgeMeasured!(true)
+      expect(h.reportViewport).toHaveBeenLastCalledWith(expect.objectContaining({ entityId: firstId }), 7, 'away')
+      listProps().readMarkers!.onSeen!(messageRowId(head)!)
+      expect(sdk.advanceReadPointer).toHaveBeenCalledWith(firstId, messageRowRef(head))
+      view.unmount()
+    })
+
+    it('witnesses the same visible tail at the measured edge without publishing speculative evidence', () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden } = collapseFixture()
+      const tail = { ...hidden, threadId: undefined }
+      kind.activate(firstId, [head, tail])
+      kind.mount()
+      const scroll = scrollerAt(1320)
+      const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+      try {
+        vi.spyOn(scroll, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 200))
+        vi.spyOn(rowOf(tail), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 30, 400, 180))
+        listProps().readMarkers?.onSeen?.(messageRowId(tail)!)
+        fireEvent.scroll(scroll)
+        expect(sdk.advanceReadPointer).toHaveBeenCalledWith(firstId, messageRowRef(tail))
+        expect(sdk.advanceReadPointer).not.toHaveBeenCalledWith(firstId, messageRowRef(tail), true)
+        scroll.scrollTop = 1400
+        fireEvent.scroll(scroll)
+        fireEvent.scroll(scroll)
+        expect(sdk.advanceReadPointer.mock.calls.filter(call => call[2] === true)).toEqual([[firstId, messageRowRef(tail), true]])
+        expect(h.reportViewport).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), 'at-edge')
+      } finally {
+        focus.mockRestore()
+      }
+    })
+
+    it('folds unread incoming and outgoing replies immediately with no read pointer or reopening', () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden: incoming, ref } = collapseFixture()
+      const outgoing = { ...incoming, id: 'own-reply', stanzaId: 'own-stanza', body: 'outgoing reply',
+        timestamp: new Date(+incoming.timestamp + 1000), isOutgoing: true }
+      kind.activate(firstId, [head])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      const view = kind.mount()
+      active.activeMessages = [head, incoming]
+      active.firstNewMessageRow = ref
+      rerender(view)
+      expect(listProps().timeline.messages).toEqual([head])
+      expect(listProps().readMarkers?.firstNewRow).toEqual(ref)
+      expect(within(mainList()).queryByText(incoming.body)).toBeNull()
+      expect(within(mainList()).queryByRole('complementary')).toBeNull()
+      expect(sdk.advanceReadPointer).not.toHaveBeenCalled()
+      fireEvent.click(within(mainList()).getByRole('button', { name: 'chat.xmppThread.open' }))
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      expect(panelBodies(panel)).toEqual([head.body, incoming.body])
+      active.activeMessages = [head, incoming, outgoing]
+      rerender(view)
+      expect(listProps().timeline.messages).toEqual([head])
+      expect(listProps().readMarkers?.readPointerRow).toBeUndefined()
+      expect(within(mainList()).queryByText(outgoing.body)).toBeNull()
+      expect(panelBodies(panel)).toEqual([head.body, incoming.body, outgoing.body])
+    })
+
+    it('uses a focusable content-free opener for a missing head, excluded from bulk copy', () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { hidden } = collapseFixture()
+      const normal = kind.messages()[0]
+      kind.activate(firstId, [normal, hidden])
+      kind.mount()
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+      try {
+        const opener = within(mainList()).getByRole('button', { name: 'chat.xmppThread.open' })
+        expect(opener.tabIndex).toBe(0)
+        expect(opener.closest('[data-message-row-id]')).toBeNull()
+        expect(within(mainList()).queryByText(hidden.body)).toBeNull()
+        opener.focus()
+        fireEvent.keyDown(opener, { key: 'a', ctrlKey: true })
+        fireEvent.keyDown(opener, { key: 'c', ctrlKey: true })
+        expect(writeText).toHaveBeenCalledWith(normal.body)
+        fireEvent.click(opener)
+        const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+        const close = within(panel).getByRole('button', { name: 'common.close' })
+        expect(close).toHaveFocus()
+        expect(panelBodies(panel)).toEqual([hidden.body])
+        fireEvent.click(close)
+        expect(opener).toHaveFocus()
+      } finally {
+        if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor)
+        else Reflect.deleteProperty(navigator, 'clipboard')
+      }
+    })
+
+    it('reads the eligible main row, then the pane reply, then retries the blocked main row', async () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden } = collapseFixture()
+      const timestamp = new Date(+hidden.timestamp + 1000)
+      const later = kind.name === 'chat' ? chatMessage('later', { timestamp }) : roomMessage('later', { timestamp })
+      const oldFields = { threadId: 'other-thread', timestamp: new Date(+head.timestamp - 1000) }
+      const olderReply = kind.name === 'chat' ? chatMessage('old-reply', oldFields) : roomMessage('old-reply', oldFields)
+      kind.activate(firstId, [olderReply, head, hidden, later])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      active.historyFloor = head.timestamp
+      const observers = new Map<Element, IntersectionObserverCallback>()
+      vi.stubGlobal('IntersectionObserver', class {
+        constructor(callback: IntersectionObserverCallback, options: IntersectionObserverInit) {
+          if (options?.root instanceof Element) observers.set(options.root, callback)
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      })
+      const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+      try {
+        const view = kind.mount()
+        const main = mainList().querySelector('[data-message-list]')!
+        const observe = (scroller: Element, ...rows: Element[]) => act(() => observers.get(scroller)!(
+          rows.map(target => ({ target, isIntersecting: true }) as IntersectionObserverEntry), {} as IntersectionObserver,
+        ))
+        vi.spyOn(rowOf(head), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 100))
+        vi.spyOn(rowOf(later), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 400, 100))
+        observe(main, rowOf(head), rowOf(later))
+        expect(sdk.advanceReadPointer.mock.calls).toEqual([[firstId, messageRowRef(head)]])
+        markRead(active, head)
+        rerender(view)
+        fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.open' }))
+        const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+        const scroller = within(panel).getByRole('region', { name: 'chat.xmppThread.messages' })
+        const reply = panelRows(panel)[1]
+        vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 200))
+        vi.spyOn(reply, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 30, 400, 100))
+        expect(sdk.advanceReadPointer).toHaveBeenCalledTimes(1)
+        observe(scroller, reply)
+        await waitFor(() => expect(sdk.advanceReadPointer).toHaveBeenNthCalledWith(2, firstId, messageRowRef(hidden)))
+        markRead(active, hidden)
+        rerender(view)
+        // No new main intersection event or user scroll is needed after the pane advances.
+        await waitFor(() => expect(sdk.advanceReadPointer).toHaveBeenNthCalledWith(3, firstId, messageRowRef(later)))
+      } finally {
+        focus.mockRestore()
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it.skipIf(kind.name !== 'room').each([false, true])('votes and closes in the room pane, rechecking resident closure (inferred root %s)', async (inferredRoot) => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden } = collapseFixture()
+      const poll: NonNullable<RoomMessage['poll']> = {
+        title: 'Pick a time', options: [{ emoji: '1️⃣', label: 'Now' }, { emoji: '2️⃣', label: 'Later' }],
+        settings: { allowMultiple: false, hideResultsBeforeVote: false },
+      }
+      const pollFields = { poll, isOutgoing: true, nick: 'Me', from: `${firstId}/Me` }
+      const pollRow = { ...(inferredRoot ? head : hidden), ...pollFields }
+      const rows = inferredRoot ? [pollRow, hidden] : [head, pollRow]
+      kind.activate(firstId, rows)
+      const view = kind.mount()
+      if (!inferredRoot) expect(screen.queryByText(poll.title)).toBeNull()
+      expect(listProps().timeline.messages).toEqual([rows[0]])
+      fireEvent.click(within(mainList()).getByRole('button', { name: 'chat.xmppThread.open' }))
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      fireEvent.click(within(panel).getByRole('button', { name: /Now/ }))
+      expect(h.votePoll).toHaveBeenCalledWith(firstId, pollRow.stanzaId, '1️⃣', [], poll, false)
+      const close = within(panel).getByRole('button', { name: 'Close poll' })
+      await act(async () => { fireEvent.click(close) })
+      expect(h.closePoll).toHaveBeenCalledWith(firstId, pollRow.stanzaId)
+      // A closing result arrives before React commits. Neither stale action may write.
+      h.room!.activeMessages = [...rows, roomMessage('poll-result', {
+        from: pollRow.from, pollClosed: { title: poll.title, pollMessageId: pollRow.stanzaId!, results: [] },
+      })]
+      fireEvent.click(within(panel).getByRole('button', { name: /Now/ }))
+      await act(async () => { fireEvent.click(close) })
+      expect(h.votePoll).toHaveBeenCalledTimes(1)
+      expect(h.closePoll).toHaveBeenCalledTimes(1)
+      // The result is outside this thread and the original has no pollClosedAt.
+      rerender(view)
+      expect(within(panel).getByText('Poll closed')).toBeInTheDocument()
+      expect(within(panel).getByRole('button', { name: /Now/ })).toBeDisabled()
+      expect(within(panel).getByRole('button', { name: /Later/ })).toBeDisabled()
+      expect(within(panel).queryByRole('button', { name: 'Close poll' })).toBeNull()
+    })
+
+    it('does not discard a saved position when only the projected tail matches the read row', async () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden } = collapseFixture()
+      kind.activate(firstId, [head, hidden])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      markRead(active, head)
+      // A migrated floor can be newer than the row it names.
+      active.readPointer = { ...makeReadPointer(head, kind.name), order: { role: 'floor', timestamp: hidden.timestamp.getTime() + 1 } }
+      const anchor = { messageId: 'saved-off-window', fraction: 0.5 }
+      const around = vi.fn(() => new Promise<void>(() => {}))
+      active.loadMessagesAround = around
+      scrollStateManager.enterConversation(firstId, 2)
+      scrollStateManager.leaveConversation(firstId, 100, 900, 300, anchor, 'stale-pointer')
+      const view = kind.mount()
+      expect(listProps().timeline.messages).toEqual([head])
+      await waitFor(() => expect(around).toHaveBeenCalledWith({ id: anchor.messageId }, expect.any(AbortSignal)))
+      expect(scrollStateManager.getSavedAnchor(firstId)).toEqual(anchor)
+      view.unmount()
+      scrollStateManager.clearSavedScrollState(firstId)
+    })
+
+    it('does not settle a cleared divider over an explicit jump already live in the store', () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden } = collapseFixture()
+      const visible = { ...hidden, threadId: undefined }
+      kind.activate(firstId, [head, visible])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      markRead(active, visible)
+      active.firstNewMessageRow = messageRowRef(visible)
+      const view = kind.mount()
+      const scroller = scrollerAt(300)
+      expect(rowOf(visible).querySelector('[data-new-message-marker]')).toBeInTheDocument()
+      h.getStoreTarget = () => 'not-yet-committed-target'
+      active.firstNewMessageRow = undefined
+      rerender(view)
+      expect(rowOf(visible)).toBeInTheDocument()
+      expect(scroller.scrollTop).toBe(300)
+    })
+
+    it.skipIf(kind.name !== 'room')('does not treat removing the divider’s placement as clearing the canonical divider', () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden } = collapseFixture()
+      const reply = { ...hidden, threadId: undefined, nick: 'Muted', from: `${firstId}/Muted` }
+      kind.activate(firstId, [head, reply])
+      const active = h.room!
+      markRead(active, reply)
+      active.firstNewMessageRow = messageRowRef(reply)
+      const view = kind.mount()
+      expect(rowOf(reply).querySelector('[data-new-message-marker]')).toBeInTheDocument()
+      const scroller = scrollerAt(300)
+      h.ignored = { [firstId]: [{ identifier: 'Muted', displayName: 'Muted' }] }
+      rerender(view)
+      expect(rowOf(reply)).toBeUndefined()
+      expect(listProps().readMarkers?.firstNewRow).toEqual(messageRowRef(reply))
+      expect(scroller.scrollTop).toBe(300)
+    })
+
+    it('keeps the catch-up action when the only post-gap row is folded', () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { head, hidden: reply } = collapseFixture()
+      kind.activate(firstId, [head, reply])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      markRead(active, reply)
+      const start = head.timestamp.getTime()
+      active.activeHistoryState = { gaps: [{ start }] }
+      kind.mount()
+      fireEvent.click(within(mainList()).getByRole('button', { name: 'chat.loadMissingMessages' }))
+      expect(kind.name === 'chat' ? baseActive.continueChatCatchUp : baseActive.continueRoomCatchUp).toHaveBeenCalledWith(start)
+      expect(listProps().timeline.messages).toEqual([head])
+      expect(rowOf(reply)).toBeUndefined()
+    })
 
     it('shows exact matches in timeline order and leaves the original rows in place', () => {
       const [first, second, third] = kind.messages()
@@ -1421,7 +1858,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(within(panel).getByRole('status')).toHaveTextContent(roomSendReasons.encryptedTraffic)
     })
 
-    if (kind.name === 'room') it('omits whispers and corrected or retracted room rows from threads', () => {
+    if (kind.name === 'room') it('keeps corrected replies with a preserved token but omits whispers and retractions', () => {
       const common = { threadId: 'shared' }
       kind.activate(firstId, [
         roomMessage('public', common),
@@ -1431,10 +1868,10 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       ])
       kind.mount()
       expect(within(rowOf('private')).queryByRole('button', { name: 'chat.xmppThread.open' })).toBeNull()
-      expect(within(rowOf('corrected')).queryByRole('button', { name: 'chat.xmppThread.open' })).toBeNull()
+      expect(within(rowOf('corrected')).getByRole('button', { name: 'chat.xmppThread.open' })).toBeInTheDocument()
       fireEvent.click(within(rowOf('public')).getByRole('button', { name: 'chat.xmppThread.open' }))
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
-      expect(panelBodies(panel)).toEqual(['body public'])
+      expect(panelBodies(panel)).toEqual(['body public', 'body corrected'])
     })
   })
 

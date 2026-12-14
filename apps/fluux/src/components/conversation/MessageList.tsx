@@ -79,10 +79,12 @@ import { VirtualRowSizeHistory } from './virtualRowGrowth'
 import { Loader2, ChevronUp, ChevronDown, MessageCircle } from 'lucide-react'
 import { Tooltip } from '../Tooltip'
 import { MessageSelectionBar } from './MessageSelectionBar'
-import { findResidentRowIndex, lastVisibleRowId, messageRowId, messageRowKey, messageRowKeys, messageRowReceipt } from './messageRowIdentity'
+import { findResidentRowIndex, lastVisibleRowId, messageRowId, messageRowKey, messageRowKeys, messageRowReceipt, messageRowRefFromRowId } from './messageRowIdentity'
 import { useArrivalJump } from './useArrivalJump'
 import { ForwardMessageProvider } from './forwardMessageContext'
-import { ThreadUnderlayCoveredContext } from './threadUnderlayContext'
+import { CollapsedThreadTimelineContext, FoldedThreadReadContext, ThreadUnderlayCoveredContext } from './threadUnderlayContext'
+import type { ExplicitTargetRedirect } from './explicitTargetBrowserAdapter'
+import { XmppThreadIndicator } from './XmppThreadPanel'
 
 // Selection is row-identified; an id-less row falls back to its client id.
 const EMPTY_TYPING_USERS: string[] = []
@@ -160,6 +162,14 @@ export function MessageList<T extends BaseMessage>({
   const typingUsers = typing?.users ?? EMPTY_TYPING_USERS
   const formatTypingUser = typing?.format
   const staticMode = !!staticRows
+  const threadProjection = useContext(CollapsedThreadTimelineContext)
+  const targetContext = staticMode ? null : threadProjection
+  const collapsed = targetContext?.projection
+  const redirectMessageTarget = useMemo<ExplicitTargetRedirect | undefined>(() => collapsed && targetContext ? rowId => {
+    const target = collapsed.hiddenTarget(messageRowRefFromRowId(rowId), true)
+    if (!target) return undefined
+    return targetContext.openTarget(target.selection, target.rowId) ? 'redirected' : 'waiting'
+  } : undefined, [collapsed, targetContext])
   const getStaticMessageId = staticRows?.getId
   const preserveOrder = staticRows?.preserveOrder
   const localRegionLabel = staticRows?.localRegionLabel
@@ -237,19 +247,24 @@ export function MessageList<T extends BaseMessage>({
   // divider would silently vanish. `findMessageRowIndex` treats an absent
   // occupant-id as no evidence, so the two still meet. Off-slice, the ref's own
   // handle is the best name available and the off-window divider path uses it.
-  const firstNewRowId = useMemo(() => {
+  const canonicalRows: readonly BaseMessage[] = collapsed?.canonicalRows ?? deduplicatedMessages
+  const canonicalTail = canonicalRows.at(-1)
+  const canonicalDivider = useMemo(() => {
     if (!firstNewMessageRow) return undefined
-    const index = findMessageRowIndex(deduplicatedMessages, firstNewMessageRow)
-    return messageRowId(index === -1 ? firstNewMessageRow : deduplicatedMessages[index])
-  }, [deduplicatedMessages, firstNewMessageRow])
+    return canonicalRows[findMessageRowIndex(canonicalRows, firstNewMessageRow)]
+  }, [canonicalRows, firstNewMessageRow])
+  const canonicalDividerId = firstNewMessageRow && messageRowId(canonicalDivider ?? firstNewMessageRow)
+  const dividerOccurrence = canonicalDivider && messageRowKey(canonicalDivider)
+  const firstNewRowId = collapsed && canonicalDivider &&
+    !deduplicatedMessages.some(row => messageRowKey(row) === dividerOccurrence) ? undefined : canonicalDividerId
   // Same currency on both sides: `lastMessageId` is a row handle, so the pointer has
   // to be one too or the live-edge comparison in `entryArbitration` never matches for
   // a room whose messages carry an XEP-0421 occupant-id.
   const readPointerId = useMemo(() => {
     if (!readPointerRow) return undefined
-    const index = findMessageRowIndex(deduplicatedMessages, readPointerRow)
-    return messageRowId(index === -1 ? readPointerRow : deduplicatedMessages[index])
-  }, [deduplicatedMessages, readPointerRow])
+    const index = findMessageRowIndex(canonicalRows, readPointerRow)
+    return messageRowId(index === -1 ? readPointerRow : canonicalRows[index])
+  }, [canonicalRows, readPointerRow])
   // Signature of every in-place row-height change across the window — a reaction, a link-preview or
   // attachment fastening, a correction, a retraction. Drives an instant bottom re-pin while the
   // reader is sticked to the bottom, so the growth is absorbed above (previous messages scroll up)
@@ -272,8 +287,8 @@ export function MessageList<T extends BaseMessage>({
   // --------------------------------------------------------------------------
 
   const showLoading = isLoading
-  const showEmpty = !showLoading && messages.length === 0
-  const hasContent = !showLoading && !showEmpty
+  const hasContent = !showLoading && (messages.length > 0 || !!collapsed?.openers.size)
+  const showEmpty = !showLoading && !hasContent
   const showHeader = hasContent && (!!isHistoryComplete || !!onScrollToTop)
   const showFooter = hasContent
 
@@ -539,11 +554,30 @@ export function MessageList<T extends BaseMessage>({
 
   // Each gap marker sits on the first message past that gap's start.
   const gapMarkers = useMemo(
-    () => gapMarkerPositions(groupedMessages, onCatchUpHistory ? gaps : undefined),
-    [groupedMessages, gaps, onCatchUpHistory],
+    () => collapsed ? undefined : gapMarkerPositions(groupedMessages, onCatchUpHistory ? gaps : undefined),
+    [groupedMessages, gaps, onCatchUpHistory, collapsed],
   )
+  const renderGapMarkers = (row?: T) => {
+    if (!onCatchUpHistory) return null
+    const start = row && gapMarkers?.get(row)
+    const starts = collapsed ? (row ? collapsed.gapHosts.get(row) : collapsed.trailingGaps)
+      : start !== undefined ? [start] : undefined
+    return starts?.map(gapStart => <HistoryGapMarker key={gapStart} onLoadMore={() => onCatchUpHistory(gapStart)} isLoading={isCatchingUp ?? false} />)
+  }
+  const renderFooterContent = () => <>
+    {renderGapMarkers()}
+    {collapsed && collapsed.openers.size > 0 && (
+      <div className="flex flex-wrap gap-2 py-2" data-collapsed-thread-openers>
+        {[...collapsed.openers].map(([key, selection]) => (
+          <XmppThreadIndicator key={key} selection={selection} keyboardSelected rowId={undefined} />
+        ))}
+      </div>
+    )}
+    {extraContent}
+  </>
 
   const readEvidenceSuspended = useContext(ThreadUnderlayCoveredContext)
+  const liveEdgeEvidenceSuspended = readEvidenceSuspended || !!collapsed
   const typingBandRef = useRef<HTMLDivElement>(null)
   const cancelInteractionRef = useRef<() => void>(() => {})
   const {
@@ -578,12 +612,21 @@ export function MessageList<T extends BaseMessage>({
     firstMessageId,
     residentRowIndex: (rowId) => findResidentRowIndex(deduplicatedMessages, rowId),
     firstNewMessageId: firstNewRowId,
+    canonicalTimeline: collapsed ? {
+      dividerId: canonicalDividerId,
+      tailId: canonicalTail && messageRowId(canonicalTail),
+      arrival: collapsed.arrival,
+      hiddenRowsKey: collapsed.hiddenRowsKey,
+    } : undefined,
     readPointerId,
     clearFirstNewMessageId,
     targetMessageId,
     onTargetMessageConsumed,
     onLiveEdgeMeasured,
-    readEvidenceSuspended,
+    readEvidenceSuspended: liveEdgeEvidenceSuspended,
+    redirectMessageTarget,
+    scopedStoreTarget: targetContext?.storeTarget,
+    projectSavedAnchor: collapsed?.savedAnchor,
     onScrollToTop,
     onLoadAround,
     isLoadingOlder,
@@ -639,12 +682,12 @@ export function MessageList<T extends BaseMessage>({
   // find-on-page at the layout level) and ChatLayout's Escape handler.
   const handleLatestRef = useRef({
     requestMessageTarget, scrollToBottom, observeKeyboardNavigation, isAtBottom,
-    assumeAwayFromBottomForKeyboard, conversationId, readEvidenceSuspended,
+    assumeAwayFromBottomForKeyboard, conversationId, readEvidenceSuspended: liveEdgeEvidenceSuspended,
   })
   useLayoutEffect(() => {
     handleLatestRef.current = {
       requestMessageTarget, scrollToBottom, observeKeyboardNavigation, isAtBottom,
-      assumeAwayFromBottomForKeyboard, conversationId, readEvidenceSuspended,
+      assumeAwayFromBottomForKeyboard, conversationId, readEvidenceSuspended: liveEdgeEvidenceSuspended,
     }
   })
   const handle = useMemo((): MessageListHandle => ({
@@ -681,7 +724,8 @@ export function MessageList<T extends BaseMessage>({
 
   useArrivalJump({
     conversationId,
-    messages: deduplicatedMessages,
+    messages: collapsed?.eligibleRows ?? deduplicatedMessages,
+    renderedRows: collapsed ? deduplicatedMessages : undefined,
     firstNewRowId,
     readPointerRow,
     isCatchingUp: isCatchingUp ?? false,
@@ -719,13 +763,51 @@ export function MessageList<T extends BaseMessage>({
   // --------------------------------------------------------------------------
 
   const onVisibleRows = useFocusedVisibleRows(scrollContainerRef, messages, onFocusedVisibleRows, !staticMode && !isLoading && !readEvidenceSuspended, conversationId)
+  const onFoldedRowsSeen = useContext(FoldedThreadReadContext)
+  const focusedPaneObserver = staticMode && isolated ? onFoldedRowsSeen : null
+  const canReportRow = collapsed && targetContext ? (rowId: string) =>
+    targetContext.canReportSeen(messageRowRefFromRowId(rowId)) : undefined
+
+  const tailId = collapsed && canonicalTail ? messageRowId(canonicalTail) : undefined
+  const witnessedTail = useRef<{ conversationId: string; rowId: string } | undefined>(undefined)
+  const witnessTailAtEdge = useCallback(() => {
+    const scroller = scrollContainerRef.current
+    if (!tailId || !onMessageSeen || !targetContext?.canReportSeen(messageRowRefFromRowId(tailId), true) ||
+        !scroller?.isConnected || scroller.clientHeight <= 0 ||
+        isLoading || readEvidenceSuspended || windowAtLiveEdge === false ||
+        scroller.ownerDocument.visibilityState !== 'visible' || !scroller.ownerDocument.hasFocus() ||
+        !deriveAtLiveEdge(readScrollGeometry(scroller), 1) || lastVisibleRowId(scroller) !== tailId) {
+      witnessedTail.current = undefined
+      return false
+    }
+    const previous = witnessedTail.current
+    if (previous?.conversationId !== conversationId || previous.rowId !== tailId) {
+      witnessedTail.current = { conversationId, rowId: tailId }
+      onMessageSeen(tailId, true)
+    }
+    return true
+  }, [tailId, onMessageSeen, targetContext, conversationId, isLoading, readEvidenceSuspended, windowAtLiveEdge])
+
+  useLayoutEffect(() => {
+    witnessedTail.current = undefined
+    const scroller = scrollContainerRef.current
+    if (!tailId || !scroller || readEvidenceSuspended || isLoading) return
+    // The observer deduplicates row ids. Recheck on scroll so a tall last row
+    // seen first above the edge gets an independent witness when it reaches it.
+    scroller.addEventListener('scroll', witnessTailAtEdge, { passive: true })
+    return () => scroller.removeEventListener('scroll', witnessTailAtEdge)
+  }, [tailId, readEvidenceSuspended, isLoading, witnessTailAtEdge])
 
   useViewportObserver({
     scrollContainerRef,
     conversationId,
-    onMessageSeen,
-    onVisibleRows: !staticMode && onFocusedVisibleRows ? onVisibleRows : undefined,
-    enabled: !staticMode && !isLoading && messages.length > 0,
+    onMessageSeen: collapsed && onMessageSeen ? rowId => {
+      if (rowId !== tailId || !witnessTailAtEdge()) onMessageSeen(rowId)
+    } : onMessageSeen,
+    canReportRow,
+    readRevision: collapsed ? readPointerRow : focusedPaneObserver?.revision,
+    onVisibleRows: staticMode ? focusedPaneObserver?.onVisibleRows : onFocusedVisibleRows ? onVisibleRows : undefined,
+    enabled: (!staticMode || !!focusedPaneObserver) && !isLoading && messages.length > 0,
     suspended: readEvidenceSuspended,
   })
 
@@ -870,9 +952,7 @@ export function MessageList<T extends BaseMessage>({
             data-msg-selected={copySelectedIds.has(rowId) ? '' : undefined}
             style={msg.id === lastSentMessageId ? { animation: 'message-send var(--fluux-duration-slow) var(--fluux-ease-standard)' } : undefined}
           >
-            {gapMarkers.has(msg) && onCatchUpHistory && (
-              <HistoryGapMarker onLoadMore={() => onCatchUpHistory(gapMarkers.get(msg)!)} isLoading={isCatchingUp ?? false} />
-            )}
+            {renderGapMarkers(msg)}
             {item.isFirstNew && (
               <NewMessageMarker count={dividerCount} provisional={firstNewMessageIsProvisional} />
             )}
@@ -887,7 +967,7 @@ export function MessageList<T extends BaseMessage>({
         // the list (the reason #918 moved the indicator out of the scroll content in the first place).
         return (
           <div data-row-kind="footer">
-            {extraContent}
+            {renderFooterContent()}
             <div className="pb-2" />
           </div>
         )
@@ -1033,8 +1113,6 @@ export function MessageList<T extends BaseMessage>({
                 const rowId = staticMode && getStaticMessageId ? getStaticMessageId(msg) : messageRowId(msg) ?? msg.id
                 const showNewMarker = firstNewRowId === rowId
 
-                const gapStart = gapMarkers.get(msg)
-
                 // `key={undefined}` counts as a MISSING key for React (it warns
                 // and falls back to positional reconciliation), so an id-less
                 // message needs another stable identifier.
@@ -1055,9 +1133,7 @@ export function MessageList<T extends BaseMessage>({
                     data-msg-selected={copySelectedIds.has(rowId) ? '' : undefined}
                     style={msg.id === lastSentMessageId ? { animation: 'message-send var(--fluux-duration-slow) var(--fluux-ease-standard)' } : undefined}
                   >
-                    {gapStart !== undefined && onCatchUpHistory && (
-                      <HistoryGapMarker onLoadMore={() => onCatchUpHistory(gapStart)} isLoading={isCatchingUp ?? false} />
-                    )}
+                    {renderGapMarkers(msg)}
                     {showNewMarker && (
                       <NewMessageMarker count={dividerCount} provisional={firstNewMessageIsProvisional} />
                     )}
@@ -1068,8 +1144,7 @@ export function MessageList<T extends BaseMessage>({
             </div>
           ))}
 
-          {/* Extra content after messages */}
-          {extraContent}
+          {renderFooterContent()}
 
           {/* Bottom breathing room. The typing indicator lives in its own band below the scrollport
               (see after the scroller), so this stays constant — see the footer render case above. */}

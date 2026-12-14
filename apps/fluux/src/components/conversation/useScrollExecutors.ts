@@ -40,7 +40,7 @@ import { SavedPositionBrowserAdapter } from './savedPositionBrowserAdapter'
 import type { MessageRowRef } from '@fluux/sdk'
 import { messageRowRefFromRowId } from './messageRowIdentity'
 import { UnreadMarkerBrowserAdapter } from './unreadMarkerBrowserAdapter'
-import { ExplicitTargetBrowserAdapter } from './explicitTargetBrowserAdapter'
+import { ExplicitTargetBrowserAdapter, type ExplicitTargetRedirect } from './explicitTargetBrowserAdapter'
 import { LiveEdgeBrowserAdapter } from './liveEdgeBrowserAdapter'
 import {
   AnchorPreservationBrowserAdapter,
@@ -101,7 +101,10 @@ export interface ScrollExecutorPorts {
     | ((anchorRow: MessageRowRef, signal?: AbortSignal) => Promise<unknown> | void)
     | undefined
   getStoreTargetMessageId: () => string | null | undefined
+  redirectMessageTarget?: ExplicitTargetRedirect
+  projectSavedAnchor?: (rowId: string) => string | undefined
   consumeStoreTarget: () => void
+  scopedStoreTarget?: { current: () => string | null; clear: (expected: string) => void }
   recordProgrammaticWrite: (conversationId: string, at: number) => void
   refreshScrollToBottomFab: () => void
   observeGeometry: (conversationId: string, resetInput?: boolean) => number
@@ -426,6 +429,7 @@ export function useScrollExecutors({
       }),
       beginLoop: (lease) => beginControllerFrameLoop('restore-anchor', lease),
       anchorAdapter: getBottomFractionAnchorBrowser(),
+      projectAnchor: (id) => portsRef.current.projectSavedAnchor?.(id),
     })
     return browser.createExecutor({
       liveEdge: createLiveEdgeExecutor('restore-fallback'),
@@ -519,6 +523,7 @@ export function useScrollExecutors({
     messageReference: string,
     consumeStoreTarget: boolean,
   ): ExplicitTargetExecutor => {
+    const scopedStoreTarget = portsRef.current.scopedStoreTarget
     const browser = new ExplicitTargetBrowserAdapter({
       getScroller: () => portsRef.current.getScroller(),
       getVirtualizer: () => portsRef.current.getVirtualizer(),
@@ -532,12 +537,12 @@ export function useScrollExecutors({
       getPassiveContext: () => portsRef.current.getPassiveContext(),
       getActiveConversationId: () =>
         portsRef.current.getActiveConversationId(),
-      getStoreTargetMessageId: () =>
-        portsRef.current.getStoreTargetMessageId(),
+      getStoreTargetMessageId: scopedStoreTarget?.current ?? (() => portsRef.current.getStoreTargetMessageId()),
+      getTargetRedirect: () => portsRef.current.redirectMessageTarget,
       beginLoop: (lease) => beginControllerFrameLoop('target', lease),
       setMeasuredAtBottom,
       markNotAtBottom: () => { isAtBottomRef.current = false },
-      consumeStoreTarget: () => portsRef.current.consumeStoreTarget(),
+      consumeStoreTarget: scopedStoreTarget?.clear ?? (() => portsRef.current.consumeStoreTarget()),
       observeGeometry: (id, resetInput) => portsRef.current.observeGeometry(id, resetInput),
       recordProgrammaticWrite: (id) =>
         portsRef.current.recordProgrammaticWrite(id, Date.now()),

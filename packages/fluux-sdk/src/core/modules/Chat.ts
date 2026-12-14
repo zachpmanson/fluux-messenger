@@ -2905,7 +2905,8 @@ export class Chat extends BaseModule {
       isOutgoing,
       ...(parsed.isDelayed && { isDelayed: true }),
       ...(parsed.noStyling && { noStyling: true }),
-      ...(parsed.threadId && { threadId: parsed.threadId }),
+      // A standalone correction fallback has no original thread membership to preserve.
+      ...(!isCorrection && parsed.threadId && { threadId: parsed.threadId }),
       ...(parsed.replyTo && { replyTo: parsed.replyTo }),
       ...(parsed.attachment && { attachment: parsed.attachment }),
       ...(isCorrection && this.correctionReceipts.withOrder(stanza, correctionMarks(parsed))),

@@ -1,6 +1,7 @@
-import { directThreadHeadId, getResource, getRoomModerationId, type Message, type RoomMessage } from '@fluux/sdk'
+import { directThreadHeadId, getResource, getRoomModerationId, hasFloorResolutionEvidence, isAfterBoundary, isAhead, makeReadPointer, matchesMessageRowAlias, pointerRowRef, type BaseMessage, type Message, type MessageRowRef, type PointerOrder, type ReadPointer, type RoomMessage } from '@fluux/sdk'
+import { gapMarkerPositions } from './gapMarkerPositions'
 import { isSpamModerated } from '@/utils/spamModeration'
-import { messageRowKey } from './messageRowIdentity'
+import { messageRowId, messageRowKey, messageRowRefFromRowId } from './messageRowIdentity'
 
 export type ThreadMessage = Message | RoomMessage
 export type ThreadProtection = 'cleartext' | 'encrypted'
@@ -66,12 +67,12 @@ export function indexDirectThreads(messages: readonly ThreadMessage[], jid: stri
 }
 
 function isGroupchatThreadRow(message: RoomMessage) {
-  // Corrected room content can change independently of its thread metadata.
-  return !message.isPrivate && !message.isEdited && !message.isRetracted
+  return !message.isPrivate && !message.isRetracted
 }
 
 export function explicitThreadSelection(message: ThreadMessage): ThreadSelection | undefined {
   if (!message.threadId || message.isRetracted || (message.type === 'groupchat' && !isGroupchatThreadRow(message))) return undefined
+  // Verified room corrections update the original row without supplying its thread token.
   if (message.type === 'groupchat') return { type: 'groupchat', conversationId: message.roomJid, threadId: message.threadId }
   const protection = directProtection(message)
   if (!protection || (protection === 'encrypted' && !message.threadIsProtected)) return undefined
@@ -79,7 +80,7 @@ export function explicitThreadSelection(message: ThreadMessage): ThreadSelection
 }
 
 export function roomThreadHeadId(message: ThreadMessage, roomJid: string, suppressDelayedHeads: boolean): string | undefined {
-  if (message.type !== 'groupchat' || message.roomJid !== roomJid || !isGroupchatThreadRow(message) || message.threadId) return undefined
+  if (message.type !== 'groupchat' || message.roomJid !== roomJid || !isGroupchatThreadRow(message) || message.isEdited || message.threadId) return undefined
   // Older MAM rows are delayed, but their room ID and stanza ID don't prove
   // the original stanza was groupchat. In private rooms, don't infer those heads.
   if (suppressDelayedHeads && message.isDelayed) return undefined
@@ -88,7 +89,7 @@ export function roomThreadHeadId(message: ThreadMessage, roomJid: string, suppre
 
 /** Only quote readable room text with a room-assigned wire ID, never a client-ID alias. */
 export function roomThreadReplyTarget(message: ThreadMessage, selection: RoomThreadSelection, suppressDelayedHeads: boolean): RoomThreadReplyTarget | undefined {
-  if (message.type !== 'groupchat' || message.roomJid !== selection.conversationId || !isGroupchatThreadRow(message) ||
+  if (message.type !== 'groupchat' || message.roomJid !== selection.conversationId || !isGroupchatThreadRow(message) || message.isEdited ||
       message.systemEvent || message.deliveryError || isSpamModerated(message) || !message.body.trim() ||
       message.securityContext || message.encryptedPayload || message.unsupportedEncryption ||
       (message.contentAvailability && message.contentAvailability.state !== 'ready') || !getResource(message.from)) return undefined
@@ -125,6 +126,194 @@ export function indexRoomThreads(messages: readonly ThreadMessage[], roomJid: st
   }
   for (const [key, head] of heads) if (head && tokens.has(key)) rows.add(key, head)
   return { heads, tokens, count: rows.count, suppressDelayedHeads }
+}
+
+type ThreadReadState = { readPointer?: ReadPointer; historyFloor?: Date }
+
+function readBoundary(readPointer: ReadPointer | undefined, historyFloor: Date | undefined): PointerOrder | undefined {
+  // The SDK counts at-or-after a history watermark, but a real pointer takes precedence.
+  return readPointer?.order ?? (historyFloor && { role: 'floor', timestamp: historyFloor.getTime() })
+}
+
+export interface CollapsedThreadTimeline {
+  canonicalRows: readonly ThreadMessage[]
+  /** Before folding but after ordinary room visibility policy. */
+  eligibleRows: readonly ThreadMessage[]
+  gapHosts: ReadonlyMap<BaseMessage, readonly number[]>
+  trailingGaps: readonly number[]
+  /** Content-free access where no proven visible head can open the pane. */
+  openers: ReadonlyMap<string, ThreadSelection>
+  /** Don't advance a cumulative main-list read position across an unseen folded reply. */
+  canReportSeen(ref: MessageRowRef, readState?: ThreadReadState, measuredTail?: boolean): boolean
+  /** The furthest witnessed pane row that doesn't overtake any other unread row. */
+  paneReadTarget(selection: ThreadSelection, visibleIds: readonly string[], readState?: ThreadReadState): string | undefined
+  hiddenRowsKey: string | undefined
+  /** Eligible, unprojected tail — arrival detection must not react to folding. */
+  arrival: { count: number; rowId: string | undefined; outgoing: boolean }
+  /** A canonical handle and exact pane scope, never an alias to the head. */
+  hiddenTarget(ref: MessageRowRef, allowWireAlias?: boolean): { selection: ThreadSelection; rowId: string } | undefined
+  /** A geometry-only fallback for a saved position whose row is resident but hidden. */
+  savedAnchor(rowId: string): string | undefined
+}
+
+function eligibleForCollapse(row: ThreadMessage) {
+  return !row.isRetracted && !row.deliveryError && !row.unsupportedEncryption &&
+    (!row.contentAvailability || row.contentAvailability.state === 'ready') &&
+    (row.type === 'chat' || (!row.systemEvent && !isSpamModerated(row)))
+}
+
+/** SDK row-lookup ranks, but refuse tied candidates rather than taking the first. */
+function uniqueRow<T extends ThreadMessage>(messages: readonly T[], ref: MessageRowRef, allowWireAlias = false): T | undefined {
+  const occupantOf = (row: ThreadMessage) => row.type === 'groupchat' ? row.occupantId : undefined
+  const direct = messages.filter(row => row.id === ref.id &&
+    (!ref.stanzaId || row.stanzaId === ref.stanzaId) && (!ref.originId || row.originId === ref.originId) &&
+    (!ref.occupantId || !occupantOf(row) || occupantOf(row) === ref.occupantId))
+  const exact = ref.occupantId ? direct.filter(row => occupantOf(row) === ref.occupantId) : []
+  const candidates = exact.length ? exact : direct.length ? direct : messages.filter(row => matchesMessageRowAlias(row.localRowRef, ref))
+  if (candidates.length) return candidates.length === 1 ? candidates[0] : undefined
+  if (!allowWireAlias || ref.occupantId || ref.stanzaId || ref.originId || ref.unconfirmed !== undefined) return undefined
+  const wire = messages.filter(row => row.stanzaId === ref.id || row.originId === ref.id)
+  return wire.length === 1 ? wire[0] : undefined
+}
+
+/** Fold explicit replies immediately; only a corroborated head keeps its body in the list. */
+export function collapseThreadReplies<T extends ThreadMessage>(
+  messages: T[],
+  scope: { type: 'groupchat'; jid: string; suppressDelayedHeads: boolean } | { type: 'chat'; jid: string },
+  { canonicalRows = messages, gaps }: {
+    canonicalRows?: readonly T[]
+    gaps?: readonly { start: number; end?: number }[]
+  } = {},
+): CollapsedThreadTimeline & { messages: T[] } {
+  const heads = scope.type === 'groupchat'
+    ? indexRoomThreads(messages, scope.jid, scope.suppressDelayedHeads).heads
+    : indexDirectThreads(messages, scope.jid).heads
+  const byHandle = new Map<string, T | null>()
+  const clientCounts = new Map<string, number>()
+  for (const message of messages) {
+    const id = messageRowId(message)
+    if (id) byHandle.set(id, byHandle.has(id) ? null : message)
+    if (message.id) clientCounts.set(message.id, (clientCounts.get(message.id) ?? 0) + 1)
+  }
+  const displayOccurrence = (canonical: T | undefined) => {
+    const handle = canonical && messageRowId(canonical)
+    const row = handle ? byHandle.get(handle) : undefined
+    // Ordinary room visibility filtering may clone a row to remove reactions.
+    return row && row.from === canonical?.from && row.timestamp.getTime() === canonical.timestamp.getTime() ? row : undefined
+  }
+  const openers = new Map<string, ThreadSelection>()
+  const hidden = new Map<T, { selection: ThreadSelection; rowId: string | undefined }>()
+  const timeline = messages.filter(message => {
+    const selection = explicitThreadSelection(message)
+    if (!selection || selection.type !== scope.type || selection.conversationId !== scope.jid || !eligibleForCollapse(message)) return true
+    const key = selection.type === 'chat' ? directThreadKey(selection) : selection.threadId
+    const head = heads.get(key)
+    const headId = head && messageRowId(head)
+    if (!head || !headId || byHandle.get(headId) !== head || !eligibleForCollapse(head)) openers.set(key, selection)
+    let rowId = messageRowId(message)
+    if (rowId) {
+      const ref = messageRowRefFromRowId(rowId)
+      if (byHandle.get(rowId) !== message ||
+          (!ref.occupantId && !ref.stanzaId && !ref.originId && clientCounts.get(ref.id) !== 1)) rowId = undefined
+    }
+    hidden.set(message, { selection, rowId })
+    return false
+  })
+  // Keep the unprojected window's gap actions, not the folded hosts' bodies.
+  const gapHosts = new Map<T, readonly number[]>()
+  let trailingGaps: number[] = []
+  if (gaps?.length) {
+    const ordered = [...messages].sort((a, b) => +a.timestamp - +b.timestamp)
+    const canonicalHosts = gapMarkerPositions([{ messages: ordered }], gaps)
+    for (const row of ordered) {
+      const start = canonicalHosts.get(row)
+      if (start !== undefined) trailingGaps.push(start)
+      if (trailingGaps.length && !hidden.has(row)) {
+        gapHosts.set(row, trailingGaps)
+        trailingGaps = []
+      }
+    }
+  }
+  const hiddenIncoming = [...hidden.keys()].filter(row => !row.isOutgoing)
+  const kind = scope.type === 'chat' ? 'chat' : 'room'
+  // Use the SDK's counting boundary, not the pointer-advance comparator:
+  // ambiguous occupant/archive order at a shared millisecond may still be unread.
+  const isUnread = (row: T, boundary: PointerOrder | undefined) => {
+    const order = makeReadPointer(row, kind).order
+    return !boundary || order.role !== 'exact' || isAfterBoundary(order, boundary)
+  }
+  const tail = messages.at(-1)
+  return {
+    canonicalRows,
+    eligibleRows: messages,
+    gapHosts,
+    trailingGaps,
+    openers,
+    hiddenRowsKey: hidden.size ? JSON.stringify([...hidden.keys()].map(row => messageRowId(row))) : undefined,
+    canReportSeen(ref, { readPointer, historyFloor } = {}, measuredTail) {
+      if (!hidden.size) return true
+      const row = displayOccurrence(uniqueRow(canonicalRows, ref))
+      if (!row || hidden.has(row)) return false
+      if (!hiddenIncoming.length) return true
+      const boundary = readBoundary(readPointer, historyFloor)
+      const seen = makeReadPointer(row, kind).order
+      return !hiddenIncoming.some(reply => isUnread(reply, boundary) && (measuredTail || !isUnread(reply, seen)))
+    },
+    paneReadTarget(selection, visibleIds, { readPointer, historyFloor } = {}) {
+      if (!visibleIds.length || !hiddenIncoming.length) return undefined
+      const visible = new Set(visibleIds)
+      const witness = (displayed: T) => {
+        const folded = hidden.get(displayed)
+        if (!folded?.rowId || !visible.has(folded.rowId) ||
+            folded.selection.type !== selection.type || folded.selection.conversationId !== selection.conversationId ||
+            folded.selection.threadId !== selection.threadId ||
+            (folded.selection.type === 'chat' && (selection.type !== 'chat' || folded.selection.protection !== selection.protection))) return undefined
+        const row = uniqueRow(canonicalRows, messageRowRefFromRowId(folded.rowId))
+        return row && displayOccurrence(row) === displayed ? { row, rowId: folded.rowId } : undefined
+      }
+      // Refining a floor at its own millisecond doesn't consume a new row.
+      // Try that witness before treating same-ms predecessors as unread obstacles.
+      if (readPointer?.order.role === 'floor') {
+        const named = uniqueRow(canonicalRows, pointerRowRef(readPointer))
+        const displayed = named && displayOccurrence(named)
+        const proof = displayed && witness(displayed)
+        if (proof && proof.row === named && +proof.row.timestamp === readPointer.order.timestamp &&
+            hasFloorResolutionEvidence(readPointer, canonicalRows, canonicalRows.indexOf(proof.row), kind)) return proof.rowId
+      }
+      let last: string | undefined
+      let boundary = readBoundary(readPointer, historyFloor)
+      for (const displayed of messages) {
+        if (displayed.isOutgoing || !isUnread(displayed, boundary)) continue
+        // Respect ordinary ignore/spam filtering. The pane is still a sparse
+        // view: it doesn't witness other eligible rows or an unviewed reply.
+        const proof = witness(displayed)
+        if (!proof) break
+        const next = makeReadPointer(proof.row, kind)
+        if (!isAhead(next, readPointer)) break
+        last = proof.rowId
+        readPointer = next
+        boundary = next.order
+      }
+      return last
+    },
+    arrival: { count: messages.length, rowId: tail && messageRowId(tail), outgoing: tail?.isOutgoing ?? false },
+    messages: hidden.size ? timeline : messages,
+    hiddenTarget(ref, allowWireAlias) {
+      const row = hidden.size ? displayOccurrence(uniqueRow(canonicalRows, ref, allowWireAlias)) : undefined
+      const target = row && hidden.get(row)
+      return target?.rowId ? { selection: target.selection, rowId: target.rowId } : undefined
+    },
+    savedAnchor(rowId) {
+      const row = hidden.size ? displayOccurrence(uniqueRow(canonicalRows, messageRowRefFromRowId(rowId))) : undefined
+      if (!row || !hidden.has(row)) return undefined
+      const index = messages.indexOf(row)
+      // Pick the closest surviving predecessor (or the first survivor), never a thread-head alias.
+      for (let i = index - 1; i >= 0; i--) {
+        if (!hidden.has(messages[i])) return messageRowId(messages[i])
+      }
+      return timeline[0] && messageRowId(timeline[0])
+    },
+  }
 }
 
 export function loadedThreadMessages(messages: readonly ThreadMessage[], selection: ThreadSelection, head?: ThreadMessage | null) {
