@@ -72,7 +72,7 @@ import { flushKey, flush as flushThrottledStorage } from './shared/throttledStor
 import { scheduleDurableMaps, cancelDurableMaps, forgetAllDurableMapBaselines, noteCoverageTransition } from './shared/durableMapPersist'
 // Sliding-window bound (messages kept resident per conversation; rest live in IndexedDB + MAM).
 // Read via getResidentWindowSize() so a DEV/DEMO/TEST caller can shrink it — see shared/residentWindow.ts.
-import { getResidentWindowSize } from './shared/residentWindow'
+import { getResidentWindowSize, INITIAL_CACHED_MESSAGE_LIMIT } from './shared/residentWindow'
 import { withoutRowsPastSlice } from './shared/aroundTail'
 import { createCacheLoaders, type CacheLoaderAdapter } from './shared/cacheLoaders'
 import { lastMessageTimestamp, clearCoverageEntry, clearGapAnchor } from './shared/keyedMapEdits'
@@ -1794,7 +1794,7 @@ export const chatStore = createStore<ChatState>()(
           // Signal the hydration window so the UI can hold a neutral surface
           // instead of flashing the empty state while the cache read is in flight.
           set({ activationPending: true })
-          await get().loadMessagesFromCache(id, { limit: 100 })
+          await get().loadMessagesFromCache(id, { limit: INITIAL_CACHED_MESSAGE_LIMIT })
           // A newer activation started while the cache read was in flight: it owns
           // the pending flag now, so bail without clearing it.
           if (token !== activationToken) return

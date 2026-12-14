@@ -69,7 +69,8 @@ describe('groupchat threads', () => {
   it('uses the selected room stanza ID verbatim for both adding and clearing a reaction', async () => {
     const h = harness()
     const row: RoomMessage = {
-      id: 'client-id', stanzaId: 'room-id', roomJid, type: 'groupchat', from: `${roomJid}/Bob`, nick: 'Bob',
+      id: 'client-id', stanzaId: 'room-id', originId: undefined, occupantId: undefined,
+      roomJid, type: 'groupchat', from: `${roomJid}/Bob`, nick: 'Bob',
       body: 'A thread reply', threadId: token, isOutgoing: false, timestamp: new Date(),
     }
     const readCurrent = vi.fn((): RoomMessage | undefined => row)
@@ -323,7 +324,7 @@ describe('groupchat threads', () => {
     expect(stanza.getChildText('thread')).toBe(token)
     expect(stanza.getChild('reply', NS_REPLY)).toBeUndefined()
     expect(stanza.getChild('mention-all', NS_MENTION_ALL)).toBeDefined()
-    expect(stanza.getChildren('reference', NS_REFERENCE).map(child => child.attrs)).toEqual([
+    expect(stanza.getChildren('reference').filter(child => child.attrs.xmlns === NS_REFERENCE).map(child => child.attrs)).toEqual([
       { xmlns: NS_REFERENCE, begin: '2', end: '6', type: 'mention', uri: `xmpp:${roomJid}/Bob` },
       { xmlns: NS_REFERENCE, begin: '7', end: '11', type: 'mention', uri: `xmpp:${roomJid}` },
     ])

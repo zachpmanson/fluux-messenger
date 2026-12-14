@@ -1132,6 +1132,7 @@ describe('chatStore', () => {
       unsubscribe()
 
       expect(chatStore.getState().activeConversationId).toBe('alice@example.com')
+      expect(messageCache.getMessages).toHaveBeenCalledWith('chat', 'alice@example.com', expect.objectContaining({ limit: 300, latest: true }))
       expect(messagesAtActivation?.map((m) => m.id)).toEqual([cached.id])
     })
 
