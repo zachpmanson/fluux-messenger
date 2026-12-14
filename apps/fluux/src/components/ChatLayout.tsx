@@ -56,7 +56,7 @@ import { useSavedOpener } from '@/hooks/useSavedOpener'
 import { useReactionNotifications } from '@/hooks/useReactionNotifications'
 import { reportStartupShell } from '@/utils/startupRecovery'
 import { useEasterEggNotifications } from '@/hooks/useEasterEggNotifications'
-import { useFocusZones, useViewNavigation, usePaneMode, getPaneMode, occupantsCoverRoom, isMobileWeb, useWindowVisibility, useRouteSync, useDayBoundaryWatcher, type FocusZoneRefs } from '@/hooks'
+import { useFocusZones, useViewNavigation, usePaneMode, getPaneMode, occupantsCoverRoom, isMobileWeb, useWindowVisibility, useChatDisplayReceipts, useRouteSync, useDayBoundaryWatcher, type FocusZoneRefs } from '@/hooks'
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
 import { resolveEncryptionSubPage } from './settings-components/encryptionPages'
 import { useIosPaneNavigation } from '@/hooks/useIosPaneNavigation'
@@ -116,6 +116,7 @@ function GlobalEffects({ revealRoom }: { revealRoom: () => void }) {
 
   // Track window visibility for new message markers
   useWindowVisibility()
+  useChatDisplayReceipts()
 
   // Roll relative date labels ("Today" / "Yesterday") over at local midnight, for a
   // window that stays focused across the boundary and never fires a focus event.
