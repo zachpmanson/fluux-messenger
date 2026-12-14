@@ -30,8 +30,10 @@ stop, not an invitation to reset `master`. Git writes temporary tree objects.
 - `stack/*` is the fork-compatible version of a feature whose original standalone
   `feat/*` branch would conflict with other topics. The older refs are preserved
   as upstream candidates, **not** applied a second time. For example, use
-  `stack/xmpp-thread-panel`, not the older `feat/xmpp-thread-panel`, for the
-  panel including independent sidebar widths and the integrated toolbar context.
+  `stack/xmpp-thread-panel-0191`, not the older `feat/xmpp-thread-panel` or
+  `stack/xmpp-thread-panel`. The `-0191` inputs integrate with upstream's
+  quote API, read positions and layout. Reply to the newest eligible message
+  is now upstream behavior; do not replay `stack/reply-to-latest` or its toggle.
 - `fix/*` holds explicitly listed integration tests and the composed package lock
   and dependency hash. Old settings fixes, retired notification audio, the empty
   hover branch and personal work branches are not discovered by a glob.
@@ -99,7 +101,8 @@ range; that would duplicate its ancestors.
    --worktree -- .` from the root. Review the complete staged diff and commit.
    Use this candidate as the rehearsal repo's `origin/master`, rerun `--check`,
    then run `--rebuild` in a clean checkout of the matched tree for the frozen
-   install, SDK build, SDK Node smoke, shared-store guard, tests and typecheck.
+   install, SDK and OMEMO builds, SDK Node smoke, shared-store guard, tests
+   and typecheck.
    `--check` alone is a Git proof, not an application test.
 5. After review and publication checks, publish only the intended refs to the
    fork in **one atomic fast-forward push**. No merge commits into `master`, no
@@ -134,8 +137,11 @@ When upstream dependencies change, explicitly run `pnpm import` on the proposed
 `nix` base and again on the composed candidate if a feature changes dependency
 inputs (e.g. Markdown). Check the overrides, build allowlist and `react-scan`
 transitive pins against `package-lock.json`. Keep the composed-only lock and
-hash delta on `fix/composed-pnpm`, not on the upstream mirror. The replay script
-never regenerates locks or commits on your behalf.
+any hash delta on `fix/composed-pnpm`, not on the upstream mirror. If a new
+importer reuses existing packages, the fetcher hashes can be identical. Keep
+`scripts/prepare-xmpp-sasl-patch.mjs` in sync with patch-package targets
+(including both emoji-mart bundles): detach hardlinks before postinstall.
+The replay script never regenerates locks or commits on your behalf.
 
 For an offline packaging check outside a routine managed deployment, use Naboo's
 nixpkgs pin:
