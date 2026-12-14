@@ -6,7 +6,7 @@ import type { Room } from '@fluux/sdk'
 
 // FLM-120: like the 1:1 header, the room header subtitle shows the connection
 // step after the 2 s grace and gives the topic back once online, in the same
-// fixed-height (h-14) slot.
+// fixed-height (.aurora-horizon) slot.
 
 let mockStatus = 'online'
 
@@ -22,6 +22,7 @@ vi.mock('@/hooks', () => ({
   useAnchoredMenu: () => ({ triggerRef: { current: null }, menuRef: { current: null }, position: { x: 0, y: 0 } }),
 }))
 vi.mock('@fluux/sdk/react', () => ({
+  usePinnedStore: (select: (s: { pins: unknown[] }) => unknown) => select({ pins: [] }),
   useConnectionStore: (selector: (s: unknown) => unknown) =>
     selector({ status: mockStatus, isVerifying: false, reconnectTargetTime: null }),
 }))
@@ -85,11 +86,11 @@ describe('RoomHeader connection step', () => {
     act(() => { vi.advanceTimersByTime(1) })
     expect(screen.getByTestId('connection-step').textContent).toContain('status.connecting')
     expect(screen.queryByText('Weekly sync')).toBeNull()
-    expect(container.querySelector('header')!.className).toContain('h-14')
+    expect(container.querySelector('header')!.className).toContain('aurora-horizon')
 
     mockStatus = 'online'
     rerender(ui())
     expect(screen.getByText('Weekly sync')).toBeTruthy()
-    expect(container.querySelector('header')!.className).toContain('h-14')
+    expect(container.querySelector('header')!.className).toContain('aurora-horizon')
   })
 })

@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useId, Suspense, lazy, type ReactNode, type RefObject, type Ref, useImperativeHandle } from 'react'
 import { useTranslation } from 'react-i18next'
 import { detectRenderLoop, notifyUserInput } from '@/utils/renderLoopDetector'
-import { Send, Smile, Paperclip, Reply, X, Pencil, Loader2, Image, FileText, Trash2, BarChart3, Plus, Lock, Shield, ShieldCheck, ShieldAlert, Terminal } from 'lucide-react'
+import { Send, Smile, Paperclip, Reply, X, Pencil, Image, FileText, Trash2, BarChart3, Plus, Lock, Shield, ShieldCheck, ShieldAlert, Terminal } from 'lucide-react'
 import { useClickOutside, useEmojiAutocomplete } from '@/hooks'
 import { useFloatingLayerBounds } from '@/hooks/useFloatingLayerBounds'
 import { EmojiAutocompleteMenu } from './composer/EmojiAutocompleteMenu'
@@ -145,6 +145,9 @@ interface UploadState {
   progress: number
   error: string | null
   clearError: () => void
+  /** The file being uploaded. */
+  file?: File
+  cancel?: () => void
 }
 
 export type { ComposerAutocompleteAriaProps }
@@ -180,8 +183,6 @@ interface MessageComposerProps {
   onSend: (text: string) => Promise<boolean>
   /** Consume the persisted draft at submission; return a rollback for a failed send. */
   onConsumeDraft?: () => () => void
-  /** Send easter egg animation */
-  onSendEasterEgg?: (animation: string) => void
   /** Callback to open poll creator — when set, shows a poll button in the toolbar */
   onCreatePoll?: () => void
   /** Send typing notification */
@@ -220,6 +221,8 @@ interface MessageComposerProps {
   attachmentDisabledReason?: string
   /** Pending attachment staged for sending */
   pendingAttachment?: PendingAttachment | null
+  /** Private room drafts cannot be reopened as ordinary drafts. */
+  privateDraft?: boolean
   /** Callback to remove pending attachment */
   onRemovePendingAttachment?: () => void
   /** Choose between a large photo's reduced copy and its original */
@@ -295,6 +298,7 @@ export function MessageComposer({
   attachmentDisabledReason,
   isUploadSupported = false,
   pendingAttachment,
+  privateDraft,
   onRemovePendingAttachment,
   onChoosePhoto,
   disabled = false,
@@ -355,6 +359,18 @@ export function MessageComposer({
   const submitting = useRef(false)
   // A large photo still being prepared, failed, or too large for the server cannot be sent yet.
   const photoBlocked = !editingMessage && photoBlocksSend(pendingAttachment, encryptionState?.kind === 'encrypted')
+  // The staged file can differ from the uploading one: switching conversation drops
+  // the preview while the upload runs on, and another file can be staged after it.
+  const uploadingPreview = !!uploadState?.isUploading && !editingMessage && !!pendingAttachment && pendingAttachment.file === uploadState.file
+  const cancelUploadButton = uploadState?.isUploading && uploadState.cancel ? (
+    <button
+      type="button"
+      onClick={uploadState.cancel}
+      className="px-2 py-1 rounded text-xs font-medium text-fluux-muted hover:text-fluux-error hover:bg-fluux-hover transition-colors flex-shrink-0"
+    >
+      {t('upload.cancelUpload')}
+    </button>
+  ) : null
   const sendDisabled = sendGated || photoBlocked
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const [editAttachmentRemoved, setEditAttachmentRemoved] = useState(false)
@@ -446,8 +462,8 @@ export function MessageComposer({
   const pausedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const composingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Track which message we've already populated for editing
-  const lastEditedRowIdRef = useRef<string | null>(null)
+  const lastEditedRowIdRef = useRef<string | undefined>(undefined)
+  const pendingEditPlacement = useRef<string | undefined>(undefined)
 
   // Expose imperative handle
   useImperativeHandle(ref, () => ({
@@ -502,20 +518,31 @@ export function MessageComposer({
     }
   }, [])
 
-  // Populate input when editing starts (only when a NEW message is being edited)
-  useEffect(() => {
-    if (editingMessage && (editingMessage.rowId ?? editingMessage.id) !== lastEditedRowIdRef.current) {
-      lastEditedRowIdRef.current = editingMessage.rowId ?? editingMessage.id
-      setText(editingMessage.body)
-      setEditAttachmentRemoved(false) // Reset attachment removal state
-      // Focus and move cursor to end
-      restoreTextareaCursor(inputRef, editingMessage.body, editingMessage.body.length)
-    } else if (!editingMessage) {
-      // Reset when editing is cancelled
-      lastEditedRowIdRef.current = null
+  const editBody = editingMessage?.body
+  useLayoutEffect(() => {
+    let placement = pendingEditPlacement.current
+    pendingEditPlacement.current = undefined
+    if (editedRowId !== lastEditedRowIdRef.current) {
+      lastEditedRowIdRef.current = editedRowId
       setEditAttachmentRemoved(false)
+      placement = editBody
+      if (placement !== undefined) {
+        setText(placement)
+        if (placement !== text) {
+          pendingEditPlacement.current = placement
+          return
+        }
+      }
     }
-  }, [editingMessage, setText])
+
+    // The room editor applies the new value in its child layout effect. Place
+    // the caret in that commit, using the editor's possibly normalized value.
+    const input = inputRef.current
+    if (placement === undefined || text !== placement || !input) return
+    const end = input.value.length
+    input.focus()
+    input.setSelectionRange(end, end)
+  }, [editedRowId, editBody, setText, text])
 
   // Auto-resize textarea based on content (1-8 lines).
   // Kept identity-stable (refs for the callback prop) so the width observer
@@ -932,11 +959,13 @@ export function MessageComposer({
       }
     }
 
-    // Native fallback: on Tauri (especially Linux/WebKitGTK), the web clipboard API
-    // may not expose image data. Try reading from the native system clipboard.
     const types = clipboardData.types || []
     const hasTextContent = types.includes('text/plain') || types.includes('text/html')
-    if (!hasTextContent) {
+    // Safari’s share sheet can expose only a URL. Let the iOS editor insert it.
+    const isIosLink = types.includes('text/uri-list') && platform().os === 'ios'
+    // Native fallback: on Tauri (especially Linux/WebKitGTK), the web clipboard API
+    // may not expose image data. Try reading from the native system clipboard.
+    if (!hasTextContent && !isIosLink) {
       e.preventDefault()
       void pasteNativeImage(selectFile)
     }
@@ -1019,7 +1048,11 @@ export function MessageComposer({
   const keyChanged = enc?.kind === 'blocked'
 
   return (
-    <form onSubmit={handleSubmit} className={`composer-form px-4 ${platform().os === 'ios' ? 'pb-safe-2' : 'pb-safe'} relative`}>
+    <form
+      onSubmit={handleSubmit}
+      data-block-conversation-close={!!(editingMessage || privateDraft || pendingAttachment || uploadState?.isUploading || showAttachMenu || showEmojiPicker || isEmojiAutocompleteActive || hasExternalOverlay) || undefined}
+      className={`composer-form px-4 ${platform().os === 'ios' ? 'pb-safe-2' : 'pb-safe'} relative`}
+    >
       {/* Custom content above input (e.g., mention autocomplete) */}
       {aboveInput}
 
@@ -1166,16 +1199,27 @@ export function MessageComposer({
               </p>
             )}
           </div>
-          <Tooltip content={t('chat.removeAttachment')} position="top">
-            <button
-              type="button"
-              onClick={onRemovePendingAttachment}
-              className="p-1 text-fluux-muted hover:text-fluux-error transition-colors flex-shrink-0"
-              aria-label={t('chat.removeAttachment')}
-            >
-              <X className="size-4" />
-            </button>
-          </Tooltip>
+          {uploadingPreview ? cancelUploadButton : (
+            <Tooltip content={t('chat.removeAttachment')} position="top">
+              <button
+                type="button"
+                onClick={onRemovePendingAttachment}
+                className="p-1 text-fluux-muted hover:text-fluux-error transition-colors flex-shrink-0"
+                aria-label={t('chat.removeAttachment')}
+              >
+                <X className="size-4" />
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      )}
+
+      {!uploadingPreview && cancelUploadButton && (
+        <div className="px-3 py-1 flex items-center gap-2 border-b border-fluux-border">
+          <p className="text-xs text-fluux-muted flex-1 min-w-0 truncate">
+            {t('upload.uploadingFile', { name: uploadState?.file?.name ?? '' })}
+          </p>
+          {cancelUploadButton}
         </div>
       )}
 
@@ -1225,10 +1269,19 @@ export function MessageComposer({
         {/* Attach menu — combines attachment + poll into a single "+" button */}
         <div className="relative [grid-area:add] composer-drawer-item" ref={attachMenuRef} onMouseDown={keepDrawerOpenOnPress}>
           {uploadState?.isUploading ? (
-            /* During upload, show spinner directly instead of the menu toggle */
             <button type="button" disabled className="p-3 text-fluux-brand">
               <div className="relative size-5 flex items-center justify-center">
-                <Loader2 className="size-5 animate-spin" />
+                {/* No animation: an animated icon costs processor time for the whole upload (#2195). */}
+                <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" data-testid="upload-ring">
+                  <circle cx="12" cy="12" r="10" opacity="0.25" />
+                  {uploadState.progress > 0 && (
+                    <circle
+                      cx="12" cy="12" r="10" pathLength="100" transform="rotate(-90 12 12)" data-testid="upload-ring-fill"
+                      // A 100-long dash leaves a hairline seam at the top, so a full ring is undashed.
+                      strokeDasharray={uploadState.progress < 100 ? `${uploadState.progress} 100` : undefined}
+                    />
+                  )}
+                </svg>
                 <span className="absolute text-[8px] font-bold">
                   {uploadState.progress}
                 </span>

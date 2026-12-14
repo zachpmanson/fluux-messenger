@@ -23,6 +23,29 @@
         "dismiss": "Scarta"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Inserisci l’impronta SHA-256 fornita dall’amministratore del server, non quella mostrata qui.",
+            "administratorFingerprint": "Impronta fornita dall’amministratore del server",
+            "review": "Esamina il certificato",
+            "intro": "Fluux non ha potuto verificare chi ha emesso questo certificato. Se l’amministratore del server ti ha dato la sua impronta SHA-256, puoi verificarla qui sotto. La password viene inviata solo dopo che hai considerato attendibile il certificato e la connessione è stata verificata.",
+            "account": "Account",
+            "domain": "Server",
+            "address": "Indirizzo",
+            "validity": "Valido dal {{from}} al {{to}}",
+            "fingerprint": "Impronta SHA-256",
+            "paste": "Impronta fornita dall’amministratore del server (facoltativa)",
+            "risk": "Se lasci questo campo vuoto, consideri attendibile il certificato mostrato senza verificarlo. Chiunque sia in grado di intercettare questa connessione potrebbe presentare un certificato diverso.",
+            "mismatch": "L’impronta non corrisponde.",
+            "trust": "Considera attendibile e riprova",
+            "cancel": "Annulla",
+            "changedTitle": "Certificato cambiato",
+            "trusted": "Certificato che hai considerato attendibile",
+            "sent": "Certificato inviato dal server",
+            "forget": "Dimentica il certificato",
+            "forgotten": "Certificato dimenticato. Il prossimo accesso userà i consueti controlli sui certificati.",
+            "notReviewable": "Questo certificato è scaduto o è stato emesso per un altro nome, quindi non può essere considerato attendibile.",
+            "failed": "Impossibile completare questo passaggio: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Connettiti al tuo server XMPP",
         "jidLabel": "JID (Jabber ID)",
@@ -59,7 +82,8 @@
                 "expired": "Il certificato del server è scaduto. Contatta l'amministratore del server. Se l'indirizzo è errato, modifica il campo server in basso.",
                 "nameMismatch": "Il certificato del server è stato emesso per un nome host diverso. Controlla l'indirizzo del server in basso o contatta l'amministratore del server.",
                 "untrusted": "Il certificato del server è auto-firmato o emesso da un'autorità sconosciuta, quindi non può essere considerato affidabile. Controlla l'indirizzo del server o contatta l'amministratore del server.",
-                "generic": "Impossibile verificare il certificato di sicurezza del server. Controlla l'indirizzo del server in basso o contatta l'amministratore del server."
+                "generic": "Impossibile verificare il certificato di sicurezza del server. Controlla l'indirizzo del server in basso o contatta l'amministratore del server.",
+                "changed": "Il server ha inviato un certificato diverso da quello che avevi considerato attendibile per questo account, quindi l’accesso è stato interrotto. Verifica con l’amministratore del server prima di fidarti del nuovo."
             }
         },
         "advancedMode": "Modalità avanzata"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Cosa stai facendo?",
         "active": "Attivo",
         "activeNow": "Attivo ora",
-        "idle": "Inattivo",
+        "idleMinutes": "Inattivo {{count}} min",
+        "idleHours": "Inattivo {{count}} h",
+        "idleDays": "Inattivo {{count}} g",
         "lastSeen": "Visto l'ultima volta {{time}}",
         "justNow": "adesso",
         "minutesAgo": "{{count}} min fa",
@@ -106,6 +132,7 @@
         "yesterday": "ieri",
         "daysAgo": "{{count}} giorni fa",
         "weeksAgo": "{{count}} settimane fa",
+        "weeksAgo_one": "{{count}} settimana fa",
         "changeStatus": "Cambia stato",
         "localTime": "Ora locale del contatto",
         "monthsAgo": "{{count}} mesi fa",
@@ -135,6 +162,7 @@
         "deleteConfirmMessage": "La cronologia dei messaggi sara eliminata definitivamente.",
         "draft": "Bozza",
         "messageRequestPreview": "Richiesta di messaggio",
+        "messageRequestCapNotice": "Vengono mostrati i {{limit}} messaggi più recenti. Il resto passa alla chat quando accetti.",
         "messageRequestsHeading": "Richieste di messaggio"
     },
     "contacts": {
@@ -687,10 +715,12 @@
         "scrollToBottom": "Scorri in fondo",
         "edited": "(modificato)",
         "originalMessage": "Originale: {{body}}",
+        "originalMessageNotFound": "Messaggio originale non trovato",
         "messageWasEdited": "Il messaggio e stato modificato",
         "audioFile": "File audio",
         "audio": "Audio",
         "file": "File",
+        "fileTypeText": "File di testo",
         "loadingPreview": "Caricamento anteprima...",
         "previewUnavailable": "Anteprima non disponibile",
         "truncated": "troncato",
@@ -871,6 +901,9 @@
     "oxNotificationPreviewNeedsPassword": "Inserisci la password per consentire all'estensione delle notifiche di recuperare i messaggi cifrati.",
     "oxNotificationPreviewKeyUnavailable": "La tua chiave OpenPGP non può essere usata per le anteprime. Verifica che OpenPGP sia sbloccato e che la chiave abbia una sottochiave di cifratura non scaduta.",
     "oxNotificationPreviewServerUnreachable": "Impossibile raggiungere il server per configurare le anteprime. Controlla la connessione e riprova.",
+    "oxNotificationPreviewPolicyRefused": "Il tuo server non ha potuto rispettare il livello minimo di connessione che hai scelto, quindi le anteprime non sono state configurate. Le notifiche restano generiche.",
+    "oxNotificationPreviewPolicyUnsupported": "Questo dispositivo non può offrire il livello minimo di connessione impostato, quindi le anteprime non sono state configurate. Le notifiche restano generiche.",
+    "oxNotificationPreviewCertificateUntrusted": "Il certificato del server è stato rifiutato, quindi le anteprime non sono state configurate. Le notifiche restano generiche.",
     "oxNotificationPreviewPasswordRefused": "Il server ha rifiutato questa password.",
     "oxNotificationPreviewPasswordSubmit": "Attiva le anteprime",
         "title": "Impostazioni",
@@ -1084,7 +1117,11 @@
             "indexRebuilt": "{{count}} messaggi indicizzati",
             "logs": "Registri",
             "logsDescription": "Apre la cartella contenente i registri diagnostici di Fluux.",
-            "openLogs": "Apri cartella dei registri"
+            "openLogs": "Apri cartella dei registri",
+            "saveDiagnostics": "Salva diagnostica…",
+            "saveDiagnosticsDescription": "Salva un file di testo con i dettagli del sistema e gli ultimi 7 giorni del registro. Gli indirizzi di chat sono sostituiti e non viene caricato nulla. Possono restare nomi di stanze e soprannomi. Controllalo prima di condividerlo.",
+            "diagnosticsSaved": "Diagnostica salvata",
+            "diagnosticsSaveFailed": "Impossibile salvare la diagnostica"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1378,6 +1415,7 @@
             "toolLocations": "Dove trovare questi strumenti",
             "consoleLocation": "Dopo aver attivato questa modalità, apri la console dalla tavolozza dei comandi.",
             "serverLocation": "Il campo del server personalizzato appare nella schermata di accesso.",
+            "minimumLocation": "Il livello minimo di connessione compare nella schermata di accesso e, dopo l’accesso, sotto Connessione in Profilo › Account.",
             "title": "Avanzate",
             "warning": "Queste opzioni sono per utenti esperti. Modificarle può compromettere la connessione o indebolire la sicurezza.",
             "empty": "Le opzioni avanzate appariranno qui.",
@@ -1420,6 +1458,7 @@
         "whatsNew": "Novita",
         "keyboardShortcuts": "Scorciatoie da tastiera",
         "about": "Informazioni",
+        "helpAndInfo": "Aiuto e informazioni",
         "reportIssue": "Segnala un problema",
         "logOut": "Esci",
         "logoutConfirm": "Sei sicuro di volerti disconnettere?",
@@ -1446,6 +1485,8 @@
         "copyVersionInfo": "Copia info versione"
     },
     "profile": {
+        "trustedCertificate": "Certificato attendibile",
+        "trustedCertificateDescription": "Hai considerato attendibile questo certificato del server per {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Autenticazione",
         "deviceDetails": "Dettagli dei dispositivi",
         "sessionId": "Identificativo sessione",
@@ -1475,6 +1516,38 @@
         "priority": "Priorita",
         "offlineNotice": "La modifica del profilo non è disponibile offline",
         "connection": "Connessione",
+        "tls": {
+            "level0": "Livello 0 · Cifrato con un algoritmo obsoleto",
+            "level1": "Livello 1 · TLS 1.2 classico",
+            "level2": "Livello 2 · TLS 1.3 classico",
+            "level3": "Livello 3 · TLS 1.3 ibrido post-quantistico",
+            "unknown": "Cifrato · livello sconosciuto",
+            "outside-defined-levels": "Cifrato · fuori dai livelli definiti",
+            "plaintext": "Non cifrato",
+            "encrypted": "Cifrato",
+            "identity-unverified": "Identità del server non verificata",
+            "checking": "Verifica della connessione",
+            "disconnected": "Non connesso",
+            "details": "Sicurezza della connessione",
+            "unavailable": "Non disponibile",
+            "route": "Trasporto",
+            "route_websocket": "WebSocket gestito dal browser",
+            "route_direct-tls": "TCP nativo · TLS diretto",
+            "route_starttls": "TCP nativo · STARTTLS",
+            "version": "Versione TLS",
+            "suite": "Suite crittografica",
+            "group": "Gruppo di scambio delle chiavi",
+            "identity": "Identità del server",
+            "identity_pinned": "Certificato che hai considerato attendibile",
+            "identity_verified": "Verificata",
+            "identity_bypassed": "Aggirata",
+            "identity_unknown": "Non disponibile",
+            "identity_browser": "Gestita dal browser",
+            "retired-draft": "Bozza di scambio delle chiavi ritirata; non necessariamente compromessa",
+            "prohibited-rc4": "Suite RC4 vietata dalla RFC 7465",
+            "hybridNote": "Il livello 3 riguarda lo scambio delle chiavi, non l’autenticazione post-quantistica del server.",
+            "reportingOnly": "Il livello della connessione attiva è distinto dal minimo scelto."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Notifiche push web",
@@ -1563,6 +1636,18 @@
         "chooseDifferentSource": "Scegli altra sorgente",
         "takePhoto": "Scatta foto"
     },
+    "pins": {
+        "group": "Conversazioni fissate",
+        "pinChat": "Fissa chat",
+        "unpinChat": "Rimuovi chat dai fissati",
+        "pinRoom": "Fissa stanza",
+        "unpinRoom": "Rimuovi stanza dai fissati",
+        "pinned": "Fissata",
+        "unpin": "Rimuovi",
+        "moveLeft": "Sposta a sinistra",
+        "moveRight": "Sposta a destra",
+        "more": "Altre conversazioni fissate"
+    },
     "shortcuts": {
         "title": "Scorciatoie da tastiera",
         "navigation": "Navigazione",
@@ -1574,12 +1659,15 @@
         "toggleLightDarkMode": "Attiva/disattiva modalità chiara/scura",
         "javascriptConsole": "Console JavaScript (se abilitata)",
         "nextUnread": "Prossima conversazione non letta",
+        "openPinned": "Apri la conversazione fissata",
+        "togglePin": "Fissa o rimuovi la conversazione dai fissati",
         "messagesView": "Messaggi",
         "roomsView": "Stanze",
         "connectionsView": "Contatti",
         "archiveView": "Archivio",
         "eventsView": "Eventi",
         "adminView": "Amministrazione",
+        "closeConversation": "Chiudi conversazione",
         "findInConversation": "Cerca nella conversazione",
         "nextMatch": "Corrispondenza successiva",
         "previousMatch": "Corrispondenza precedente",
@@ -1600,6 +1688,9 @@
         "notSupported": "Il caricamento file non e supportato da questo server",
         "fileTooLarge": "File troppo grande (max {{max}}MB)",
         "failed": "Caricamento fallito",
+        "uploadingFile": "Caricamento di {{name}}",
+        "cancelUpload": "Annulla caricamento",
+        "timedOut": "Tempo scaduto per il caricamento",
         "dropToUpload": "Rilascia il file per caricarlo"
     },
     "admin": {
@@ -1981,6 +2072,7 @@
         "previewBanner": "Stai visualizzando l'anteprima di un risultato di ricerca",
         "goToMessage": "Vai al messaggio",
         "loadingContext": "Caricamento dei messaggi…",
+        "previewCapNotice": "L’anteprima è limitata a {{limit}} messaggi. I messaggi precedenti sono nella conversazione.",
         "errors": {
             "serverNeedsWords": "L'archivio del server ha bisogno di parole da cercare, tranne in una conversazione a due",
             "failed": "Ricerca non riuscita",
@@ -2045,10 +2137,11 @@
         "reload": "Ricarica"
     },
     "readMarkers": {
-        "shareInRoom": "Condividi la mia posizione di lettura in questa stanza",
+        "sharingRequirements": "Requisiti per la condivisione",
+        "shareInRoom": "Condividi la mia posizione di lettura",
         "roomDescription": "Invia solo in stanze verificate, non elencate, non anonime e riservate ai membri, con meno di 20 presenti con identità stabili nella stanza. I messaggi cifrati sono esclusi.",
-        "offHidesReaders": "Disattivare la condivisione nasconde anche le posizioni di lettura degli altri in questa stanza.",
-        "metadata": "La stanza e i presenti possono vedere la tua attività di lettura. L'archivio può conservare questi metadati. Disattivare la condivisione interrompe gli aggiornamenti futuri, ma non rimuove i marcatori salvati.",
+        "offHidesReaders": "Disattivare la condivisione nasconde le posizioni altrui e interrompe gli aggiornamenti, ma non cancella le posizioni archiviate.",
+        "metadata": "La stanza riceve la tua posizione di lettura e può archiviarla. Le persone nella stanza possono vederla.",
         "readThroughHere": "Letto fino a qui:",
         "others_one": "+{{count}} altra persona",
         "others_other": "+{{count}} altre persone",
@@ -2058,7 +2151,89 @@
         "readThrough": "Letto fino a questo messaggio",
         "readers": "Letto fino a questo messaggio: {{names}}",
         "saveFailed": "Impossibile salvare questa scelta sul dispositivo. La condivisione è disattivata qui, ma potrebbe riprendere riaprendo l’app. Controlla l’accesso alla memoria.",
-        "sharedChoice": "Questa scelta si sincronizza con le altre app aggiornate di questo account. Le app meno recenti potrebbero ancora usare la propria impostazione locale.",
+        "sharedChoice": "L’impostazione si sincronizza tra le app aggiornate di questo account. Le app meno recenti possono usare la propria impostazione locale.",
         "syncFailed": "La condivisione è disattivata su questo dispositivo. Non è stato possibile confermare la scelta dell’account o l’ultima modifica. Altri dispositivi potrebbero ancora condividere."
+    },
+    "connectionMinimum": {
+        "label": "Livello minimo della connessione",
+        "none": "Nessun minimo",
+        "atLeast": "Livello {{level}} o superiore",
+        "only": "Solo livello 3",
+        "saveReconnect": "Salva e riconnetti",
+        "description": "Si applica a questo account su questo dispositivo.",
+        "checkingLevels": "Verifica dei livelli TLS disponibili…",
+        "levelCheckFailed": "Fluux non è riuscito a verificare i livelli TLS. Scegliendo «Nessun minimo», l’opzione viene salvata per questo account.",
+        "webSocketChoice": "Per accedere tramite WebSocket, scegli «Nessun minimo». Con wss:// il certificato viene verificato; ws:// non è cifrato.",
+        "storageUnavailable": "Fluux non è riuscito a leggere l’archiviazione locale. Riavvia l’app prima di riprovare.",
+        "invalid": "Il minimo salvato non è valido o non è supportato",
+        "notSaved": "Il livello scelto non è stato salvato, quindi resta valido quello precedente. Riprova.",
+        "accountAddress": "Impossibile salvare un livello per questo indirizzo dell'account. Inseriscilo come name@example.com, senza porta né percorso.",
+        "refusal": {
+            "server": {
+                "title": "Il server non raggiunge il tuo livello minimo",
+                "body": "Nessun dato di accesso è stato inviato. Per mantenere il minimo, riconnettiti o modifica l'indirizzo del server. Per usare comunque questo server, scegli un livello inferiore."
+            },
+            "unavailable": {
+                "title": "Livello minimo non disponibile su questo dispositivo",
+                "body": "Questo dispositivo non può offrire il livello minimo salvato per questo account, quindi nessun dato di accesso è stato inviato. Scegli un altro livello, poi connettiti."
+            },
+            "endpoint": {
+                "title": "Il livello minimo richiede una connessione diretta",
+                "body": "Un livello minimo funziona solo con una connessione TLS o STARTTLS diretta, non con un indirizzo WebSocket, quindi nessun dato di accesso è stato inviato. Lascia vuoto l'indirizzo del server, inserisci un indirizzo tls:// o tcp://, oppure scegli «Nessun minimo»."
+            },
+            "changed": {
+                "title": "Livello minimo cambiato durante l'accesso",
+                "body": "Questo accesso si è interrotto prima di inviare dati di accesso. Riconnettiti per usare il livello scelto ora."
+            },
+            "notSaved": {
+                "title": "Livello minimo non salvato",
+                "body": "L'ultima modifica al livello minimo non è stata salvata, quindi resta valido il livello precedente. Nessun dato di accesso è stato inviato. Scegli di nuovo il livello, oppure connettiti per accedere con il livello precedente."
+            },
+            "invalid": {
+                "title": "Impossibile leggere il livello minimo",
+                "body": "Il livello minimo salvato per questo account non può essere letto, quindi nessun dato di accesso è stato inviato. Scegli un livello, poi connettiti."
+            },
+            "setup": {
+                "title": "Impossibile preparare la connessione",
+                "body": "L'app non è riuscita a preparare una connessione al tuo livello minimo, quindi nessun dato di accesso è stato inviato. Riconnettiti. Se continua a non funzionare, riavvia l'app."
+            },
+            "account": {
+                "title": "Controlla l'indirizzo dell'account",
+                "body": "Questo indirizzo dell'account non può essere usato per accedere, quindi nessun dato di accesso è stato inviato. Inseriscilo come name@example.com, senza porta né percorso, poi connettiti."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "Informazioni sui livelli TLS",
+        "minimumTitle": "Informazioni sui livelli minimi",
+        "rule": "Se imposti un minimo, Fluux blocca l’accesso quando la connessione non lo soddisfa.",
+        "scope": "Questi livelli descrivono TLS tra Fluux e il tuo server, non la crittografia end-to-end dei messaggi o le connessioni tra server.",
+        "requirements": "I livelli 1–3 richiedono un’identità del server verificata, una suite crittografica approvata e un metodo di scambio delle chiavi approvato. Nell’app desktop vale anche un certificato che hai considerato attendibile per l’account, anche se non ne hai confrontato l’impronta.",
+        "requirementsMobile": "I livelli 1–3 richiedono un’identità del server verificata, una suite crittografica approvata e un metodo di scambio delle chiavi approvato. Un certificato considerato attendibile per questo account dopo aver verificato che la sua impronta corrisponda a quella fornita dall’amministratore del server vale come identità verificata. La connessione deve comunque soddisfare i requisiti di cifratura del livello.",
+        "level": "Livello {{level}}",
+        "level1": "TLS 1.2 con scambio di chiavi classico.",
+        "level2": "TLS 1.3 con scambio di chiavi classico.",
+        "level3": "TLS 1.3 con scambio di chiavi ibrido post-quantistico (classico e ML-KEM).",
+        "level0": "Il livello 0 segnala un algoritmo obsoleto; non può essere scelto come minimo.",
+        "none": "Mantiene la normale negoziazione senza aggiungere un requisito di livello TLS.",
+        "accept1": "Accetta i livelli 1, 2 e 3.",
+        "accept2": "Accetta i livelli 2 e 3.",
+        "accept3": "Accetta solo il livello 3.",
+        "availability": "Le nuove opzioni dipendono da ciò che questa versione dell’app può imporre, non dal livello della connessione attuale."
+    },
+    "preview": {
+        "pollClosed": "Sondaggio chiuso: {{title}}",
+        "photo": "Foto",
+        "video": "Video",
+        "audio": "Audio",
+        "code": "Codice",
+        "text": "Testo",
+        "pdf": "PDF",
+        "book": "Libro",
+        "spreadsheet": "Foglio di calcolo",
+        "presentation": "Presentazione",
+        "document": "Documento",
+        "archive": "Archivio",
+        "file": "File"
     }
 }
