@@ -268,8 +268,6 @@ export interface RoomEntity {
   /** True if the room is deliberately private — members-only or hidden
    *  (`muc_membersonly`/`muc_hidden`). Used to suppress the exposure warning. */
   isPrivate?: boolean
-  /** Bare-room text MUC disco proof for this self-joined membership; never restored from a snapshot. */
-  threadMucConfirmed?: boolean
   /** Sticky evidence of encrypted groupchat traffic, independent of the resident message window. */
   hasEncryptedRoomTraffic?: boolean
   /** True if the room is an IRC gateway channel (Biboumi et al.), detected via a

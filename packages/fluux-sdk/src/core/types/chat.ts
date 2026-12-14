@@ -111,6 +111,8 @@ export interface SendMessageOptions {
   threadProtection?: 'cleartext' | 'encrypted'
   /** Reply to an earlier message (XEP-0461). */
   replyTo?: ReplyTarget
+  /** For room-thread replies only: synchronously confirm the quote is still valid immediately before writing. */
+  validateRoomThreadQuoteBeforeWrite?: () => boolean
   /** Mention or resource references (XEP-0372); pasted room links are added automatically. */
   references?: MessageReference[]
   /** File to attach (XEP-0066, XEP-0363). */

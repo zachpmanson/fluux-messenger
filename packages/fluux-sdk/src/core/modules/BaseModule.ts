@@ -30,6 +30,10 @@ export interface ModuleDependencies {
   }
   /** Reuse the archive's existing positive purged-anchor classification. */
   lookUpRoomArchiveAnchor?: (roomJid: string, archiveId: string) => Promise<{ kind: 'found' | 'absent' | 'unknown' }>
+  /** Whether a room thread can use the currently authenticated account's transport. */
+  hasRoomThreadTransport?: () => boolean
+  isRoomLeaveWritePending?: (roomJid: string) => boolean
+  onRoomLeaveWriteStarted?: (roomJid: string) => void
   flushRoomOccupants?: (roomJid?: string) => void
   waitForRoomOccupants?: (roomJid: string) => Promise<void>
   /**

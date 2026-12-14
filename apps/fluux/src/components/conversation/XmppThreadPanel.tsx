@@ -1,12 +1,12 @@
-import { createContext, useContext, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { RoomThreadSendBlockReason } from '@fluux/sdk'
+import type { RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
 import { useStore } from 'zustand'
 import { emptyRoomThreadDraft, type RoomThreadDrafts } from './roomThreadDrafts'
-import { MessagesSquare, X } from 'lucide-react'
+import { MessagesSquare, Reply, X } from 'lucide-react'
 import { MessageComposer, type ComposerInputElement } from '../MessageComposer'
 import { ConversationBody } from './ConversationColumn'
-import type { indexDirectThreads, indexRoomThreads, ThreadProtection, ThreadSelection } from './xmppThread'
+import type { indexDirectThreads, indexRoomThreads, RoomThreadReplyTarget, ThreadMessage, ThreadProtection, ThreadSelection } from './xmppThread'
 
 export const OpenXmppThreadContext = createContext<{
   open: (thread: ThreadSelection, opener: HTMLElement | null) => void
@@ -44,48 +44,13 @@ export function XmppThreadIndicator({ selection, keyboardSelected }: { selection
   )
 }
 
-/** Keep drafts reachable even when neither the head nor its replies are loaded. */
-export function ThreadDraftOpeners({ type, account, jid, drafts, open }: {
-  type: ThreadSelection['type']
-  account: string
-  jid: string
-  drafts: RoomThreadDrafts
-  open: (selection: ThreadSelection, opener: HTMLElement) => void
-}) {
-  const { t } = useTranslation()
-  const entries = useStore(drafts.store)
-  const selections: [string, ThreadSelection][] = []
-  for (const key of entries.keys()) {
-    const [owner, conversationId, threadId, protection] = JSON.parse(key) as [string, string, string, ThreadProtection?]
-    if (owner === account && conversationId === jid && (protection ? 'chat' : 'groupchat') === type) {
-      selections.push([key, protection ? { type: 'chat', conversationId, threadId, protection } : { type: 'groupchat', conversationId, threadId }])
-    }
-  }
-  if (!selections.length) return null
-  const label = `${t('chat.xmppThread.open')} — ${t('conversations.draft')}`
-  return (
-    <div className="flex shrink-0 gap-2 overflow-x-auto px-3 py-1">
-      {selections.map(([key, selection], index) => (
-        <button key={key} type="button" data-xmpp-thread-draft-stop
-          className="shrink-0 rounded border border-fluux-border px-2 py-1 text-xs text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text"
-          onClick={event => open(selection, event.currentTarget)}>
-          {selections.length === 1 ? label : `${label} (${index + 1})`}
-        </button>
-      ))}
-    </div>
-  )
-}
-
 type RoomSendBlockReason = RoomThreadSendBlockReason | 'offline' | 'noLoadedMessages'
 
 const roomSendReasonText: Record<RoomSendBlockReason, string> = {
   offline: 'Connect to send a thread reply.',
   joining: 'Joining the room…',
   notJoined: 'Join the room to send a thread reply.',
-  ircGateway: 'Thread replies aren’t supported in IRC gateway rooms.',
-  mucUnconfirmed: 'Room discovery hasn’t confirmed this as a supported group chat.',
   encryptedTraffic: 'This room has encrypted messages. Room thread replies are unencrypted.',
-  roleUnconfirmed: 'Your role in the room isn’t confirmed.',
   roleCannotSend: 'Your role in the room doesn’t allow sending thread replies.',
   strictEncryption: 'Your encryption policy doesn’t allow unencrypted thread replies.',
   roomEncryptionPinned: 'An encryption method is set for this room. Room thread replies are unencrypted.',
@@ -95,9 +60,42 @@ const roomSendReasonText: Record<RoomSendBlockReason, string> = {
 interface ComposerProps {
   draftKey: string
   drafts: RoomThreadDrafts
-  restoreOnly?: boolean
   roomSendBlockReason?: RoomSendBlockReason
-  send?: (body: string) => Promise<string>
+  send?: (body: string, target?: RoomThreadReplyTarget) => Promise<string>
+  roomReply?: {
+    targetFor: (message: ThreadMessage) => RoomThreadReplyTarget | undefined
+    resolve: (target: RoomThreadReplyTarget) => RoomMessage | undefined
+  }
+}
+
+const RoomThreadReplyContext = createContext<{
+  targetFor: NonNullable<ComposerProps['roomReply']>['targetFor']
+  select: (target: RoomThreadReplyTarget) => void
+  pending: boolean
+} | null>(null)
+
+export function RoomThreadReplyAction({ message }: { message: ThreadMessage }) {
+  const { t } = useTranslation()
+  const action = useContext(RoomThreadReplyContext)
+  const target = action?.targetFor(message)
+  if (!action || !target) return null
+  const label = t('chat.reply')
+  return <button type="button" data-xmpp-thread-reply aria-label={label} title={label} disabled={action.pending}
+    className="grid size-7 shrink-0 place-items-center rounded text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text disabled:opacity-50"
+    onClick={event => { event.stopPropagation(); action.select(target) }}>
+    <Reply size={14} className="rtl-mirror" aria-hidden="true" />
+  </button>
+}
+
+function RoomThreadReplyActions({ draftKey, drafts, send, roomReply, input, children }: Pick<ComposerProps, 'draftKey' | 'drafts' | 'send'> & {
+  roomReply: NonNullable<ComposerProps['roomReply']>
+  input: RefObject<ComposerInputElement | null>
+  children: ReactNode
+}) {
+  const pending = useStore(drafts.store, state => state.get(draftKey)?.status === 'pending')
+  return <RoomThreadReplyContext.Provider value={send ? { targetFor: roomReply.targetFor, pending, select: target => {
+    if (roomReply.resolve(target) && drafts.setReply(draftKey, target)) input.current?.focus({ preventScroll: true })
+  } } : null}>{children}</RoomThreadReplyContext.Provider>
 }
 
 export function XmppThreadPanel({ selection, children, onClose, composer }: {
@@ -108,6 +106,7 @@ export function XmppThreadPanel({ selection, children, onClose, composer }: {
 }) {
   const { t } = useTranslation()
   const closeRef = useRef<HTMLButtonElement>(null)
+  const input = useRef<ComposerInputElement>(null)
   useLayoutEffect(() => { closeRef.current?.focus({ preventScroll: true }) }, [selection])
   const title = t('chat.xmppThread.title')
   const isRoom = selection.type === 'groupchat'
@@ -154,20 +153,27 @@ export function XmppThreadPanel({ selection, children, onClose, composer }: {
       <p className="px-4 pt-2 text-xs text-fluux-muted">{t('chat.xmppThread.loadedOnly')}</p>
       <ConversationBody
         list={<div className="min-h-0 flex-1 flex flex-col px-1">
-          {children}
+          {isRoom && composer?.roomReply ? (
+            <RoomThreadReplyActions {...composer} roomReply={composer.roomReply} input={input}>
+              {children}
+            </RoomThreadReplyActions>
+          ) : children}
         </div>}
-        composer={composer && <ThreadComposer {...composer} direct={!isRoom} />}
+        composer={composer && <ThreadComposer {...composer} direct={!isRoom} input={input} />}
       />
     </aside>
   )
 }
 
-function ThreadComposer({ draftKey, drafts, restoreOnly, roomSendBlockReason, send, direct }: ComposerProps & { direct: boolean }) {
+function ThreadComposer({ draftKey, drafts, roomSendBlockReason, roomReply, send, direct, input }: ComposerProps & {
+  direct: boolean
+  input: RefObject<ComposerInputElement | null>
+}) {
   const { t, i18n } = useTranslation()
-  const { text, status } = useStore(drafts.store, state => state.get(draftKey) ?? emptyRoomThreadDraft)
-  const input = useRef<ComposerInputElement>(null)
+  const { text, reply, status } = useStore(drafts.store, state => state.get(draftKey) ?? emptyRoomThreadDraft)
   const sending = status === 'pending'
-  if (restoreOnly && !text) return null
+  const target = reply && roomReply?.resolve(reply)
+  const cancelReply = reply && !sending ? () => drafts.cancelReply(draftKey, reply) : undefined
   if (direct && !send && !text) {
     return <p className="px-4 py-2 text-xs text-fluux-muted" role="status">{t('chat.xmppThread.unavailable')}</p>
   }
@@ -189,6 +195,10 @@ function ThreadComposer({ draftKey, drafts, restoreOnly, roomSendBlockReason, se
         {status === 'failed' && <p className="text-fluux-error" role="alert">{t('chat.xmppThread.failed')}</p>}
         {sending && <p className="text-fluux-muted" role="status">{t('chat.xmppThread.sending')}</p>}
         {!send && !sending && <p className="text-fluux-muted" role="status">{sendBlockLabel()}</p>}
+        {reply && !target && !sending && <p className="text-fluux-muted" role="status">
+          {t('chat.xmppThread.unavailable')}{' '}
+          <button type="button" className="underline" onClick={cancelReply}>{t('common.cancel')}</button>
+        </p>}
       </div>
       <MessageComposer
         textareaRef={input}
@@ -197,6 +207,9 @@ function ThreadComposer({ draftKey, drafts, restoreOnly, roomSendBlockReason, se
         value={text}
         onValueChange={value => drafts.edit(draftKey, value)}
         readOnly={!send || sending}
+        sendDisabled={!!reply && !target}
+        replyingTo={target && reply ? { id: reply.stanzaId, from: target.from, senderName: target.nick, body: target.body } : null}
+        onCancelReply={cancelReply}
         retainSubmittedText
         refocusAfterSend={false}
         hideAttachmentControls

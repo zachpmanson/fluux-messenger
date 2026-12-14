@@ -10,7 +10,6 @@
  * merge mapping — using mock modules the global client never sees.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { xml } from '@xmpp/client'
 import { createMockClient, localStorageMock } from './sideEffects.testHelpers'
 
 Object.defineProperty(globalThis, 'localStorage', {
@@ -27,7 +26,7 @@ import { roomStore } from '../stores/roomStore'
 import { chatStore } from '../stores/chatStore'
 import { connectionStore } from '../stores/connectionStore'
 import { setupBackgroundSyncSideEffects } from './backgroundSync'
-import { NS_DISCO_INFO, NS_MAM, NS_MUC } from './namespaces'
+import { NS_MAM } from './namespaces'
 import { MUC } from './modules/MUC'
 import type { MAM } from './modules/MAM'
 import type { ModuleDependencies } from './modules/BaseModule'
@@ -73,7 +72,6 @@ describe('SessionLifecycleEngine', () => {
   let stores: MockStoreBindings
   let engine: SessionLifecycleEngine
   let deps: SessionLifecycleDeps
-  let roomDisco: ReturnType<typeof vi.fn>
   let ensureE2EEManager: ReturnType<typeof vi.fn>
   let emitOnline: ReturnType<typeof vi.fn>
   let transport: object | null
@@ -98,9 +96,8 @@ describe('SessionLifecycleEngine', () => {
     unsubscribe = createStoreBindings(client, () => ({
       ...refs, room: roomStore.getState(), events: eventsStore.getState(),
     }))
-    roomDisco = vi.fn()
     queueOwner = new MUC({
-      stores, emitSDK: client.emit, sendIQ: roomDisco,
+      stores, emitSDK: client.emit, sendIQ: vi.fn(),
       getCurrentJid: () => 'me@example.com/web', getXmpp: () => transport,
     } as unknown as ModuleDependencies, {} as MAM)
     modules.muc.queueRoomJoin.mockImplementation(jid => vi.fn(queueOwner.queueRoomJoin(jid)))
@@ -158,27 +155,6 @@ describe('SessionLifecycleEngine', () => {
     expect(modules.roster.sendInitialPresence).toHaveBeenCalledTimes(1)
     expect(modules.push.checkSupport).not.toHaveBeenCalled()
     expect(engine.isSmResumed()).toBe(true)
-  })
-
-  it('does not discover thread permission for a joined row left over from before fresh setup', async () => {
-    localStorageMock.setItem('fluux:cache-marker:me@example.com/web', '123')
-    transport = {}
-    const room = createMockRoom('retained@conference.example.com', { joined: true })
-    roomStore.getState().addRoom(room)
-    stores.room.joinedRooms.mockReturnValue([room])
-    // The stream can drop before fresh setup clears the joined flags in the store.
-    queueOwner.resetThreadDiscovery()
-    roomDisco.mockResolvedValue(xml('iq', { type: 'result', from: room.jid },
-      xml('query', { xmlns: NS_DISCO_INFO }, xml('identity', { category: 'conference', type: 'text' }),
-        xml('feature', { var: NS_MUC }), xml('feature', { var: 'muc_public' }))))
-    engine = new SessionLifecycleEngine({ ...deps, muc: queueOwner })
-
-    await engine.handleConnectionSuccess(true, [room], 5_000)
-
-    expect(engine.isSmResumed()).toBe(true)
-    expect(roomStore.getState().getRoom(room.jid)).toMatchObject({ joined: true })
-    expect(roomStore.getState().getRoom(room.jid)?.threadMucConfirmed).toBeUndefined()
-    expect(roomDisco).not.toHaveBeenCalled()
   })
 
   it('increments the session generation on each connection so a stale run can bail', async () => {

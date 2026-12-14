@@ -53,7 +53,7 @@ const h = vi.hoisted(() => ({
   contacts: new Map<string, ContactIdentity>(),
   encryption: { kind: 'disabled' } as ConversationEncryptionState,
   e2ee: null as E2EEManager | null,
-  ignored: {} as Record<string, never>,
+  ignored: {} as Record<string, import('@fluux/sdk/stores').IgnoredUser[]>,
 }))
 
 vi.mock('@/utils/featureFlags', () => ({ isFeatureEnabled: () => false }))
@@ -67,7 +67,10 @@ vi.mock('@fluux/sdk', async (importOriginal) => {
     useContactIdentities: () => h.contacts,
     useReferencedMessage: () => undefined,
     useRoomMessageSnapshots: (_jid: string, messages: unknown) => messages,
-    useXMPPContext: () => ({ client: { e2ee: h.e2ee, messages: h.archiveMessages } }),
+    useXMPPContext: () => ({ client: {
+      e2ee: h.e2ee, messages: h.archiveMessages,
+      getRoomThreadSendBlockReason: (room?: Room) => actual.getRoomThreadSendBlockReason(room, h.e2ee),
+    } }),
     findFirstMessageOfDay: h.findFirstMessageOfDay,
     useXMPP: () => ({ client: { profile: { fetchProfileDetails: vi.fn().mockResolvedValue(null) } }, sendRawXml: vi.fn(), onStanza: vi.fn(() => vi.fn()), on: vi.fn(() => vi.fn()), setPresence: vi.fn(), xml: vi.fn(), isConnected: () => false, getJid: () => null }),
     useRosterActions: () => ({ addContact: vi.fn(), removeContact: vi.fn(), renameContact: vi.fn() }),
@@ -87,17 +90,28 @@ vi.mock('@fluux/sdk', async (importOriginal) => {
   }
 })
 
-vi.mock('@fluux/sdk/stores', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@fluux/sdk/stores')>()),
-  roomStore: {
-    getState: () => ({
-      triggerAnimation: h.triggerAnimation, setTargetMessageId: h.setTargetMessageId,
-      activeRoom: () => h.roomObject, activeMessages: () => (h.room as { activeMessages: unknown[] }).activeMessages,
-      messages: new Map(), getRoom: () => h.roomObject, getDraft: () => '', setDraft: () => {}, clearDraft: () => {}, clearFirstNewMessageId: () => {}, dismissPoll: () => {},
-    }),
-    subscribe: () => () => {},
-  },
-}))
+vi.mock('@fluux/sdk/stores', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@fluux/sdk/stores')>()
+  return {
+    ...actual,
+    connectionStore: {
+      ...actual.connectionStore,
+      getState: () => ({ ...actual.connectionStore.getState(), status: h.connectionStatus }),
+    },
+    ignoreStore: {
+      ...actual.ignoreStore,
+      getState: () => ({ ...actual.ignoreStore.getState(), ignoredUsers: h.ignored }),
+    },
+    roomStore: {
+      getState: () => ({
+        triggerAnimation: h.triggerAnimation, setTargetMessageId: h.setTargetMessageId,
+        activeRoom: () => h.roomObject, activeMessages: () => (h.room as { activeMessages: unknown[] }).activeMessages,
+        messages: new Map(), getRoom: () => h.roomObject, getDraft: () => '', setDraft: () => {}, clearDraft: () => {}, clearFirstNewMessageId: () => {}, dismissPoll: () => {},
+      }),
+      subscribe: () => () => {},
+    },
+  }
+})
 
 vi.mock('@fluux/sdk/react', () => ({
   useChatStore: (selector: (s: unknown) => unknown) => selector({ interiorPlacementVersions: h.emptyMap }),
@@ -225,7 +239,7 @@ function makeRoom(jid: string): Room {
   return {
     jid, name: 'Room', joined: true, nickname: 'Me', occupants: new Map(), typingUsers: new Set(),
     unreadCount: 0, mentionsCount: 0, isBookmarked: false, supportsMAM: true,
-    threadMucConfirmed: true, selfOccupant: { nick: 'Me', role: 'participant', affiliation: 'member' },
+    selfOccupant: { nick: 'Me', role: 'participant', affiliation: 'member' },
   } as unknown as Room
 }
 
@@ -297,10 +311,7 @@ const roomSendReasons = {
   offline: /Connect to send/,
   joining: /Joining the room/,
   notJoined: /Join the room/,
-  ircGateway: /IRC gateway/,
-  mucUnconfirmed: /Room discovery/,
   encryptedTraffic: /This room has encrypted messages/,
-  roleUnconfirmed: /Your role in the room isn’t confirmed/,
   roleCannotSend: /Your role in the room doesn’t allow/,
   strictEncryption: /Your encryption policy/,
   roomEncryptionPinned: /An encryption method is set/,
@@ -350,6 +361,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     h.connectionStatus = 'online'
     h.contacts.clear()
     h.blocked.clear()
+    h.ignored = {}
     h.encryption = { kind: 'disabled' }
     h.e2ee = null
     h.focus = vi.fn()
@@ -439,6 +451,8 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       }
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
       const [head, continuation, action] = panelRows(panel)
+      // No new Reply on DM threads or room rows without a verified stanza ID.
+      expect(panel.querySelector('[data-xmpp-thread-reply]')).toBeNull()
       for (const [index, row] of [head, continuation, action].entries()) {
         const liveBubble = rowOf(rows[index]).querySelector('[data-message-time]')!
         const sender = row.querySelector('[data-msg-sender]')!
@@ -530,13 +544,17 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         expect(history).toHaveFocus()
       }
       expect(h.focus).not.toHaveBeenCalled()
-      // The shared rows keep their own non-mutating affordances in the Tab order.
+      // The shared rows keep their own affordances in the Tab order.
       const lastHistoryControl = [...history.querySelectorAll<HTMLElement>('[tabindex="0"]')].at(-1)
       lastHistoryControl?.focus()
       const editor = within(panel).queryByLabelText('chat.xmppThread.write')
       const submit = within(panel).queryByRole('button', { name: 'Send' })
       if (editor) {
         tab()
+        if (kind.name === 'room') {
+          expect(within(history).getByRole('button', { name: 'chat.reply' })).toHaveFocus()
+          tab()
+        }
         expect(editor).toHaveFocus()
         fireEvent.change(editor, { target: { value: 'thread draft' } })
         tab()
@@ -641,6 +659,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(panel().getByRole('alert')).toBeInTheDocument()
       expect(composerProps().value).toBe('ordinary draft')
       close()
+      expect(screen.queryByRole('button', { name: /chat\.xmppThread\.open.*conversations\.draft/ })).not.toBeInTheDocument()
 
       fireEvent.click(within(rowOf(other)).getByRole('button', { name: 'chat.xmppThread.open' }))
       expect(input()).toHaveValue('')
@@ -651,12 +670,18 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(input()).toHaveValue('')
       close()
       h.account = 'someone-else@example.com'; refresh()
-      expect(document.querySelector('[data-xmpp-thread-draft-stop]')).toBeNull()
+      start()
+      expect(input()).toHaveValue('')
+      close()
       h.account = ME
-      kind.activate(secondId, []); refresh()
-      expect(document.querySelector('[data-xmpp-thread-draft-stop]')).toBeNull()
+      h.contacts.set(secondId, { jid: secondId, name: 'Bob' } as ContactIdentity)
+      const otherPeer = { ...head, conversationId: secondId, from: secondId, threadId: directThreadHeadId(head) }
+      kind.activate(secondId, [otherPeer]); refresh()
+      fireEvent.click(within(rowOf(otherPeer)).getByRole('button', { name: 'chat.xmppThread.open' }))
+      expect(input()).toHaveValue('')
+      close()
       kind.activate(firstId, [head, other]); refresh()
-      fireEvent.click(document.querySelector<HTMLButtonElement>('[data-xmpp-thread-draft-stop]')!)
+      start()
       expect(input()).toHaveValue(text)
     })
 
@@ -746,7 +771,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       fireEvent.submit(reopenedInput.closest('form')!)
       expect(baseActive.sendMessage).toHaveBeenCalledTimes(1)
       close()
-      await act(async () => { reject(new Error('rejected')) })
+      await act(async () => { reject(new Error('Room rejected the thread message')) })
       fireEvent.click(start)
       const failedPanel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
       const failedInput = within(failedPanel).getByRole('combobox', { name: 'chat.xmppThread.write' })
@@ -882,7 +907,142 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(baseActive.loadMessagesAround).not.toHaveBeenCalled()
     })
 
-    if (kind.name === 'room') it('keeps an uncertain draft through a room view remount and never shares it with another room', async () => {
+    if (kind.name === 'room') it('quotes the chosen room thread row and clears both text and quote only when the send resolves', async () => {
+      const token = ' Exact & Thread '
+      const head = roomMessage('shared-client-id', { stanzaId: token })
+      const selected = roomMessage('shared-client-id', {
+        stanzaId: 'selected-room-id', threadId: token, from: `${firstId}/Bob`, nick: 'Bob', body: 'Selected body',
+      })
+      const other = roomMessage('other-thread', { stanzaId: 'other-room-id' })
+      const drafts = createRoomThreadDrafts()
+      let accept!: (id: string) => void
+      baseActive.sendMessage.mockReturnValueOnce(new Promise<string>(resolve => { accept = resolve }))
+      kind.activate(firstId, [head, selected, other])
+      kind.mount({ roomThreadDrafts: drafts })
+      const open = (row: RoomMessage, action: 'start' | 'open') => fireEvent.click(within(rowOf(row)).getByRole('button', { name: `chat.xmppThread.${action}` }))
+      const panel = () => screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      const editor = () => within(panel()).getByRole('combobox', { name: 'chat.xmppThread.write' })
+      const mainReply = h.composerProps?.replyingTo
+      open(head, 'open')
+      const reply = within(panelRows(panel())[1]).getByRole('button', { name: 'chat.reply' })
+      fireEvent.click(reply)
+      expect(editor()).toHaveFocus()
+      expect(within(panel()).getByText('Replying to Bob')).toBeVisible()
+      expect(h.composerProps?.replyingTo).toBe(mainReply)
+      expect(panel().querySelector('[data-message-toolbar], [data-xmpp-thread-trigger]')).toBeNull()
+      expect(rowOf(selected).querySelector('[data-xmpp-thread-reply]')).toBeNull()
+      fireEvent.change(editor(), { target: { value: 'Scoped draft' } })
+      open(other, 'start')
+      expect(editor()).toHaveValue('')
+      expect(within(panel()).queryByText('Replying to Bob')).toBeNull()
+      open(head, 'open')
+      expect(editor()).toHaveValue('Scoped draft')
+      expect(within(panel()).getByText('Replying to Bob')).toBeVisible()
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
+      await act(async () => { fireEvent.click(within(panel()).getByRole('button', { name: 'Send' })) })
+      expect(baseActive.sendMessage).toHaveBeenCalledExactlyOnceWith(firstId, 'Scoped draft', {
+        threadId: token,
+        replyTo: { id: selected.id, stanzaId: selected.stanzaId, to: selected.from, fallback: { author: selected.nick, body: selected.body } },
+        validateRoomThreadQuoteBeforeWrite: expect.any(Function),
+      })
+      expect(baseActive.sendMessage.mock.calls[0][2].validateRoomThreadQuoteBeforeWrite()).toBe(true)
+      expect(baseActive.sendWhisper).not.toHaveBeenCalled()
+      expect(editor()).toHaveValue('Scoped draft')
+      expect(within(panel()).getByRole('button', { name: 'common.cancel' })).toBeDisabled()
+      await act(async () => { accept('matching-echo') })
+      expect(editor()).toHaveValue('')
+      expect(within(panel()).queryByText('Replying to Bob')).toBeNull()
+      expect(drafts.store.getState().size).toBe(0)
+    })
+
+    if (kind.name === 'room') it.each([
+      ['an alias with a different room ID', { stanzaId: 'different-room-id' }],
+      ['a whisper', { isPrivate: true }],
+      ['a different opaque token', { threadId: 'exact token' }],
+      ['a foreign room row', { roomJid: secondId }],
+      ['a different occupant', { from: `${firstId}/Other` }],
+      ['an edited message', { isEdited: true }],
+      ['a retracted message', { isRetracted: true }],
+      ['an unreadable message', { encryptedPayload: 'ciphertext' }],
+      ['a duplicate room ID', null],
+      ['an ignored author', null],
+      ['a changed active room', null],
+      ['a changed account', null],
+    ] satisfies [string, Partial<RoomMessage> | null][])('does not send a staged quote after a store change: %s', async (reason, change) => {
+      const token = 'Exact Token'
+      const source = roomMessage('source', { threadId: token, stanzaId: 'quote-room-id' })
+      const anchor = roomMessage('anchor', { threadId: token, stanzaId: 'anchor-room-id', from: `${firstId}/Other`, nick: 'Other' })
+      kind.activate(firstId, [source, anchor])
+      const view = kind.mount()
+      fireEvent.click(within(rowOf(source)).getByRole('button', { name: 'chat.xmppThread.open' }))
+      const panel = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))
+      fireEvent.click(within(panelRows(panel.getByRole('region'))[0]).getByRole('button', { name: 'chat.reply' }))
+      const editor = panel.getByRole('combobox', { name: 'chat.xmppThread.write' })
+      fireEvent.change(editor, { target: { value: 'Do not reroute' } })
+      // Leave stale rendered controls in place; the submit must check the current store itself.
+      if (change) h.room!.activeMessages = [{ ...source, ...change }, anchor]
+      else if (reason === 'a duplicate room ID') h.room!.activeMessages = [source, { ...source, id: 'duplicate' }, anchor]
+      else if (reason === 'an ignored author') h.ignored[firstId] = [{ identifier: 'Alice', displayName: 'Alice' }]
+      else if (reason === 'a changed active room') h.roomObject = makeRoom(secondId)
+      else h.account = 'another@example.com'
+      await act(async () => { fireEvent.click(panel.getByRole('button', { name: 'Send' })) })
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
+      expect(baseActive.sendWhisper).not.toHaveBeenCalled()
+      expect(editor).toHaveValue('Do not reroute')
+      expect(panel.getByRole('alert')).toHaveTextContent('chat.xmppThread.failed')
+      expect(panel.getByRole('status')).toHaveTextContent('chat.xmppThread.unavailable')
+      expect(panel.getByRole('button', { name: 'Send' })).toBeDisabled()
+      h.account = ME
+      h.roomObject = makeRoom(firstId)
+      h.ignored = {}
+      h.room!.activeMessages = [source, anchor]
+      view.rerender(<RoomView />)
+      expect(panel.getByText('Replying to Alice')).toBeVisible()
+    })
+
+    if (kind.name === 'room') it.each(['unloaded', 'retracted', 'hidden', 'changed body', 'changed author'])(
+      'blocks a pending quote before transport writes when the row is %s', async change => {
+        const threadId = 'Exact Token'
+        const source = roomMessage('source', { threadId, stanzaId: 'source-room-id' })
+        const anchor = roomMessage('anchor', { threadId, stanzaId: 'anchor-room-id', from: `${firstId}/Bob`, nick: 'Bob' })
+        const drafts = createRoomThreadDrafts()
+        const wire = vi.fn()
+        let release!: () => void
+        const preflight = new Promise<void>(resolve => { release = resolve })
+        baseActive.sendMessage.mockImplementationOnce(async (to: string, body: string, options: import('@fluux/sdk').SendMessageOptions) => {
+          await preflight
+          if (options.validateRoomThreadQuoteBeforeWrite?.() === false) throw new Error('Not written')
+          wire(to, body, options)
+          return 'sent'
+        })
+        kind.activate(firstId, [source, anchor])
+        kind.mount({ roomThreadDrafts: drafts })
+        fireEvent.click(within(rowOf(source)).getByRole('button', { name: 'chat.xmppThread.open' }))
+        const panel = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))
+        fireEvent.click(within(panelRows(panel.getByRole('region'))[0]).getByRole('button', { name: 'chat.reply' }))
+        const editor = panel.getByRole('combobox', { name: 'chat.xmppThread.write' })
+        fireEvent.change(editor, { target: { value: 'Keep this draft' } })
+        fireEvent.click(panel.getByRole('button', { name: 'Send' }))
+        expect(baseActive.sendMessage).toHaveBeenCalledTimes(1)
+        expect(panel.getByRole('status')).toHaveTextContent('chat.xmppThread.sending')
+        const pending = [...drafts.store.getState().values()][0]
+        expect(pending.reply).toEqual({ stanzaId: source.stanzaId, from: source.from })
+
+        if (change === 'unloaded') h.room!.activeMessages = [anchor]
+        if (change === 'retracted') h.room!.activeMessages = [{ ...source, isRetracted: true }, anchor]
+        if (change === 'hidden') h.ignored[firstId] = [{ identifier: 'Alice', displayName: 'Alice' }]
+        if (change === 'changed body') h.room!.activeMessages = [{ ...source, body: 'New body' }, anchor]
+        if (change === 'changed author') h.room!.activeMessages = [{ ...source, nick: 'New name' }, anchor]
+        await act(async () => { release() })
+        expect(wire).not.toHaveBeenCalled()
+        expect(baseActive.sendMessage).toHaveBeenCalledTimes(1)
+        expect(editor).toHaveValue('Keep this draft')
+        expect(panel.getByRole('alert')).toHaveTextContent('chat.xmppThread.failed')
+        expect([...drafts.store.getState().values()]).toEqual([{ ...pending, status: 'failed' }])
+      },
+    )
+
+    if (kind.name === 'room') it('keeps an uncertain quote draft through a room view remount and never shares it with another room or account', async () => {
       const drafts = createRoomThreadDrafts()
       const first = roomMessage('head-a', { stanzaId: 'same-token' })
       const second = roomMessage('head-b', { stanzaId: 'same-token', roomJid: secondId, from: secondId + '/alice' })
@@ -892,6 +1052,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       kind.activate(firstId, [first])
       const original = render(<RoomView roomThreadDrafts={drafts} />)
       open(first)
+      fireEvent.click(panel().getByRole('button', { name: 'chat.reply' }))
       fireEvent.change(panel().getByRole('combobox', { name: 'chat.xmppThread.write' }), { target: { value: 'Room A only' } })
       await act(async () => { fireEvent.click(panel().getByRole('button', { name: 'Send' })) })
       original.unmount()
@@ -899,20 +1060,45 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const view = render(<RoomView roomThreadDrafts={drafts} />)
       open(second)
       expect(panel().getByRole('combobox', { name: 'chat.xmppThread.write' })).toHaveValue('')
+      expect(panel().queryByText('Replying to Alice')).toBeNull()
       kind.activate(firstId, [first])
+      h.account = 'another@example.com'
+      view.rerender(<RoomView roomThreadDrafts={drafts} />)
+      open(first)
+      expect(panel().getByRole('combobox', { name: 'chat.xmppThread.write' })).toHaveValue('')
+      expect(panel().queryByText('Replying to Alice')).toBeNull()
+      h.account = ME
       view.rerender(<RoomView roomThreadDrafts={drafts} />)
       open(first)
       expect(panel().getByRole('combobox', { name: 'chat.xmppThread.write' })).toHaveValue('Room A only')
       expect(panel().getByRole('alert')).toHaveTextContent('chat.xmppThread.uncertain')
+      expect(panel().getByText('Replying to Alice')).toBeVisible()
+      fireEvent.click(panel().getByRole('button', { name: 'common.cancel' }))
+      expect(panel().queryByText('Replying to Alice')).toBeNull()
+      expect(panel().getByRole('combobox', { name: 'chat.xmppThread.write' })).toHaveValue('Room A only')
       expect(baseActive.sendMessage).toHaveBeenCalledTimes(1)
+    })
+
+    if (kind.name === 'room') it.each([
+      { isPrivate: false, isIrcGateway: false }, { isPrivate: true, isIrcGateway: false }, { isPrivate: false, isIrcGateway: true },
+    ])('sends without disco proof (private: $isPrivate, IRC gateway: $isIrcGateway)', async ({ isPrivate, isIrcGateway }) => {
+      const head = roomMessage('head', { stanzaId: 'room-token' })
+      kind.activate(firstId, [head])
+      Object.assign(h.roomObject as Room, { isPrivate, isIrcGateway, supportsReactions: !isIrcGateway })
+      render(<RoomView roomThreadDrafts={createRoomThreadDrafts()} />)
+      fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      const panel = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))
+      const editor = panel.getByRole('combobox', { name: 'chat.xmppThread.write' })
+      expect(editor).not.toHaveAttribute('readonly')
+      fireEvent.change(editor, { target: { value: 'Only this reply' } })
+      await act(async () => { fireEvent.click(panel.getByRole('button', { name: 'Send' })) })
+      expect(baseActive.sendMessage).toHaveBeenCalledExactlyOnceWith(firstId, 'Only this reply', { threadId: 'room-token' })
     })
 
     if (kind.name === 'room') it.each([
       { reason: 'offline', fields: {} },
       { reason: 'joining', fields: { joined: false, isJoining: true } },
       { reason: 'notJoined', fields: { joined: false } },
-      { reason: 'mucUnconfirmed', fields: { threadMucConfirmed: undefined } },
-      { reason: 'roleUnconfirmed', fields: { selfOccupant: undefined } },
       { reason: 'roleCannotSend', fields: { selfOccupant: { nick: 'Me', role: 'visitor', affiliation: 'member' } } },
     ] satisfies { reason: keyof typeof roomSendReasons; fields: Partial<Room> }[])('explains $reason without sending or changing the draft', ({ reason, fields }) => {
       const drafts = createRoomThreadDrafts()
@@ -933,8 +1119,27 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(drafts.store.getState()).toBe(before)
     })
 
+    if (kind.name === 'room') it('follows ordinary room voice state without requiring a self role', () => {
+      const head = roomMessage('head', { stanzaId: 'room-token' })
+      kind.activate(firstId, [head])
+      const room = h.roomObject as Room
+      room.selfOccupant = undefined
+      const view = render(<RoomView />)
+      fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      const panel = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))
+      const editor = panel.getByRole('combobox', { name: 'chat.xmppThread.write' })
+      expect(editor).not.toHaveAttribute('readonly')
+      room.selfOccupant = { nick: room.nickname, role: 'visitor', affiliation: 'member' }
+      view.rerender(<RoomView />)
+      expect(editor).toHaveAttribute('readonly')
+      expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons.roleCannotSend)
+      room.selfOccupant = { ...room.selfOccupant, role: 'participant' }
+      view.rerender(<RoomView />)
+      expect(editor).not.toHaveAttribute('readonly')
+    })
+
     if (kind.name === 'room') it('uses a localized generic send block unless the reason is translated', async () => {
-      const reasonKey = 'chat.xmppThread.roomSendBlocked.mucUnconfirmed'
+      const reasonKey = 'chat.xmppThread.roomSendBlocked.roleCannotSend'
       const unavailableKey = 'chat.xmppThread.unavailable'
       const localizedUnavailable = 'L’envoi de messages dans ce fil est indisponible.'
       const i18n = createInstance()
@@ -947,83 +1152,46 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       })
       const head = roomMessage('head', { stanzaId: 'room-token' })
       kind.activate(firstId, [head])
-      Object.assign(h.roomObject as Room, { threadMucConfirmed: undefined })
+      Object.assign(h.roomObject as Room, { selfOccupant: { nick: 'Me', role: 'visitor', affiliation: 'member' } })
       render(<I18nextProvider i18n={i18n}><RoomView roomThreadDrafts={createRoomThreadDrafts()} /></I18nextProvider>)
       fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
       const status = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' })).getByRole('status')
-      expect(status).toHaveTextContent(roomSendReasons.mucUnconfirmed)
+      expect(status).toHaveTextContent(roomSendReasons.roleCannotSend)
 
       i18n.addResource('en', 'translation', reasonKey, 'English catalog reason')
       await act(async () => { await i18n.changeLanguage('fr') })
       expect(status).toHaveTextContent(localizedUnavailable)
 
-      const translatedReason = 'La découverte du salon est nécessaire.'
+      const translatedReason = 'Votre rôle ne permet pas de répondre dans ce fil.'
       i18n.addResource('fr', 'translation', reasonKey, translatedReason)
       await act(async () => { await i18n.changeLanguage('fr') })
       expect(status).toHaveTextContent(translatedReason)
     })
 
-    if (kind.name === 'room') it('reopens a retained draft without its head or room access, only for its owner', () => {
+    if (kind.name === 'room') it('keeps a room draft without a separate button when its head is unloaded', () => {
       const drafts = createRoomThreadDrafts()
       const head = roomMessage('head', { stanzaId: 'same-token' })
-      const draftOpener = () => screen.queryByRole('button', { name: 'chat.xmppThread.open — conversations.draft' })
       const threadPanel = () => screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })
-      function Layout() {
-        const sidebarList = React.useRef<HTMLDivElement>(null)
-        const mainContent = React.useRef<HTMLElement>(null)
-        const composer = React.useRef<HTMLDivElement>(null)
-        useFocusZones({ sidebarList, mainContent, composer })
-        return <RoomView mainContentRef={mainContent} roomThreadDrafts={drafts} />
-      }
+      const open = () => fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
       kind.activate(firstId, [head])
-      const view = render(<Layout />)
-      fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      const view = render(<RoomView roomThreadDrafts={drafts} />)
+      open()
       fireEvent.change(within(threadPanel()!).getByRole('combobox', { name: 'chat.xmppThread.write' }), { target: { value: 'Keep for copying' } })
       fireEvent.click(within(threadPanel()!).getByRole('button', { name: 'common.close' }))
 
-      kind.activate(secondId, [])
-      view.rerender(<Layout />)
-      expect(draftOpener()).not.toBeInTheDocument()
-      kind.activate(firstId, [roomMessage('whisper', { isPrivate: true, stanzaId: 'same-token', whisperWith: 'Alice' })])
-      Object.assign(h.roomObject as Room, { joined: false, isPrivate: true, threadMucConfirmed: undefined })
-      view.rerender(<Layout />)
-      const timeline = document.querySelector<HTMLElement>('[data-date-focus-target]')!
-      timeline.focus()
-      fireEvent.keyDown(timeline, { key: 'Tab' })
-      expect(draftOpener()).toHaveFocus()
-      fireEvent.click(draftOpener()!)
-      const panel = within(threadPanel()!)
-      expect(panelRows(threadPanel()!)).toHaveLength(0)
-      const editor = panel.getByRole('combobox', { name: 'chat.xmppThread.write' })
-      expect(editor).toHaveValue('Keep for copying')
-      expect(editor).toHaveAttribute('readonly')
-      const submit = panel.getByRole('button', { name: 'Send' })
-      expect(submit).toBeDisabled()
-      expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons.notJoined)
-      fireEvent.submit(submit.closest('form')!)
-      expect(baseActive.sendMessage).not.toHaveBeenCalled()
-
       const retainedDrafts = drafts.store.getState()
-      Object.assign(h.roomObject as Room, { joined: true, threadMucConfirmed: true })
-      view.rerender(<Layout />)
-      expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons.noLoadedMessages)
-      expect(editor).toHaveValue('Keep for copying')
-      expect(submit).toBeDisabled()
-      fireEvent.submit(submit.closest('form')!)
-
-      Object.assign(h.roomObject as Room, { isIrcGateway: true, threadMucConfirmed: undefined })
-      view.rerender(<Layout />)
-      expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons.ircGateway)
-      expect(editor).toHaveAttribute('readonly')
-      expect(submit).toBeDisabled()
-      fireEvent.submit(submit.closest('form')!)
-      expect(baseActive.sendMessage).not.toHaveBeenCalled()
+      kind.activate(firstId, [])
+      view.rerender(<RoomView roomThreadDrafts={drafts} />)
+      expect(screen.queryByRole('button', { name: 'chat.xmppThread.open — conversations.draft' })).not.toBeInTheDocument()
+      expect(threadPanel()).not.toBeInTheDocument()
       expect(drafts.store.getState()).toBe(retainedDrafts)
 
-      h.account = 'other@example.com'
-      view.rerender(<Layout />)
-      expect(threadPanel()).not.toBeInTheDocument()
-      expect(draftOpener()).not.toBeInTheDocument()
+      kind.activate(firstId, [head])
+      view.rerender(<RoomView roomThreadDrafts={drafts} />)
+      open()
+      const panel = within(threadPanel()!)
+      expect(panel.getByRole('combobox', { name: 'chat.xmppThread.write' })).toHaveValue('Keep for copying')
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
     })
 
     if (kind.name === 'room') it('keeps a private room draft read-only under strict policy or a MUC pin', () => {
@@ -1079,8 +1247,9 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
 
       Object.assign(h.roomObject as Room, { isIrcGateway: true })
       view.rerender(renderRoom())
-      expect(panel.querySelector('[data-xmpp-thread-composer]')).toBeNull()
-      expect(within(rowOf(head)).queryByRole('button', { name: 'chat.xmppThread.start' })).not.toBeInTheDocument()
+      expect(within(panel).getByRole('combobox', { name: 'chat.xmppThread.write' })).toHaveAttribute('readonly')
+      expect(submit).toBeDisabled()
+      expect(within(panel).getByRole('status')).toHaveTextContent(roomSendReasons.encryptedTraffic)
     })
 
     if (kind.name === 'room') it('omits whispers and corrected or retracted room rows from threads', () => {
