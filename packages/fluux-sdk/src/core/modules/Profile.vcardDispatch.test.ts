@@ -20,9 +20,9 @@ const error = (condition: string) => Object.assign(new Error(condition), { condi
 const contactPresence = (hash: string) => xml('presence', { from: `${JID}/phone` },
   xml('x', { xmlns: 'vcard-temp:x:update' }, xml('photo', {}, hash)))
 const occupantPresence = (options: { hash?: string; unavailable?: boolean; self?: boolean; id?: string; anonymous?: boolean } = {}) =>
-  xml('presence', { from: OCCUPANT, ...(options.unavailable && { type: 'unavailable' }) },
+  xml('presence', { from: options.self ? `${ROOM}/me` : OCCUPANT, ...(options.unavailable && { type: 'unavailable' }) },
     xml('x', { xmlns: 'http://jabber.org/protocol/muc#user' },
-      xml('item', { affiliation: 'member', role: 'participant', ...(!options.anonymous && { jid: `${JID}/phone` }) }),
+      xml('item', { affiliation: 'member', role: 'participant', ...(!options.anonymous && { jid: options.self ? `${OWN}/desktop` : `${JID}/phone` }) }),
       ...(options.self ? [xml('status', { code: '110' })] : [])),
     ...(options.hash ? [xml('x', { xmlns: 'vcard-temp:x:update' }, xml('photo', {}, options.hash))] : []),
     ...(options.id ? [xml('occupant-id', { xmlns: 'urn:xmpp:occupant-id:0', id: options.id })] : []))

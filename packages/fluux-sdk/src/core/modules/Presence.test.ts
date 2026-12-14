@@ -927,6 +927,9 @@ describe('XMPPClient Presence', () => {
         })
       )
 
+      // A self-presence completes a pending join, not an unsolicited status echo.
+      await xmppClient.rooms.joinRoom('room@conference.example.com', 'testuser')
+
       // Mock IQ response for vCard - return empty vCard (no avatar)
       mockXmppClientInstance.iqCaller.request.mockResolvedValueOnce(
         createMockElement('iq', { type: 'result' }, [
