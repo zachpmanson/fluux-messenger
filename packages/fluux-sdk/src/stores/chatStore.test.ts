@@ -3955,7 +3955,7 @@ describe('chatStore', () => {
           ownArchiveId: 'verified-entry', ownArchiveBy: 'owner@example.com', threadId: 'held topic',
         }
         chatStore.setState({ messages: new Map([[peer, [held]]]) })
-        const page = { ...held, id: 'page-client', from: `${peer}/two`, threadId: undefined, threadMetadataDiscarded: true }
+        const page: Message = { ...held, id: 'page-client', from: `${peer}/two`, threadId: undefined, threadMetadataDiscarded: true }
         chatStore.getState().mergeMAMMessages(peer, [page], {}, true, 'forward')
 
         expect(chatStore.getState().messages.get(peer)).toEqual([held, page])
