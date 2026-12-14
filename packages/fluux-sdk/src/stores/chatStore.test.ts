@@ -3944,6 +3944,12 @@ describe('chatStore', () => {
           const resident = { ...held, ...refused }
           expect(chatStore.getState().messages.get(peer)).toEqual([resident])
           expect(messageCache.saveMessages).toHaveBeenCalledExactlyOnceWith('chat', [reconciled, resident])
+
+          // Reopening the cache must not append the same occurrence under the page aliases.
+          const next = { ...createMessage(peer, 'newer'), timestamp: new Date(held.timestamp.getTime() + 1000) }
+          vi.mocked(messageCache.getMessages).mockResolvedValueOnce([{ ...reconciled }, next])
+          await chatStore.getState().loadMessagesFromCache(peer, { limit: 100 })
+          expect(chatStore.getState().messages.get(peer)).toEqual([resident, next])
         },
       )
 

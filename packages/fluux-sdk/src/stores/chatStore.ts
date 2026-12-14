@@ -506,8 +506,19 @@ async function retractChatAndForgetDelivery(
   return confirmed
 }
 
+/** MAM and cache hydration must agree even when the durable copy kept different aliases. */
+function chatHistoryConfig(): timeline.TimelineConfig<Message> {
+  return {
+    ...chatTimelineConfig(),
+    getKeys: chatThreadHistoryKeys,
+    // Do not backfill a weakly matching resident or let it suppress this page row's write.
+    sameMessage: (a, b) => (verifiedChatThreadArchiveMatch(a, b) ?? sameChatMessage(a, b)) &&
+      matchesChatThreadHistoryBoundary(a, b) && matchesChatThreadHistoryBoundary(b, a),
+  }
+}
+
 function reconcileCachedChatRows(resident: Message[], cached: Message[]): Message[] {
-  const config = chatTimelineConfig()
+  const config = chatHistoryConfig()
   const held = reconcileChatThreadRefusals(resident, cached)
   const { messages } = backfillArchiveIds(held, cached, config.getKeys, config.sameMessage, config.getMergeCandidates)
   return reconcileCachedCorrections(messages, cached, getStorageScopeJid())
@@ -530,7 +541,7 @@ function mergeCachedChatMessages(
   const { merged } = timeline.latestSlice(
     reconcileCachedChatRows(existingMessages, cachedMessages),
     cachedMessages,
-    chatTimelineConfig()
+    chatHistoryConfig()
   )
   return commitCachedChatMessages(state, conversationId, merged)
 }
@@ -552,7 +563,7 @@ function mergeCachedChatAround(
     cachedMessages,
     (messages) => findMessageRowIndex(messages, anchorRow),
     contextBefore,
-    chatTimelineConfig()
+    chatHistoryConfig()
   )
   const update = commitCachedChatMessages(state, conversationId, merged)
   if (!newestEvicted && !tailTruncated) return update
@@ -600,7 +611,7 @@ const chatCacheLoaderAdapter: CacheLoaderAdapter<Message, ChatState> = {
   kind: 'chat',
   captureRead: captureChatCacheRead,
   residentOf: (state, id) => state.messages.get(id) || EMPTY_MESSAGE_ARRAY,
-  timelineConfig: chatTimelineConfig,
+  timelineConfig: chatHistoryConfig,
   reconcileAround: reconcileCachedChatRows,
   reconcilePage: (resident, cached) => reconcileCachedCorrections(
     reconcileChatThreadRefusals(resident, cached), cached, getStorageScopeJid(),
@@ -3835,19 +3846,12 @@ export const chatStore = createStore<ChatState>()(
             // Refusals are not archive-id backfills: carry them even for archived or
             // parked rows, without making a duplicate-only page trim the window.
             const refused = reconcileChatThreadRefusals(rawExisting, mamMessages)
-            const sameHistoryMessage = (a: Message, b: Message) =>
-              (verifiedChatThreadArchiveMatch(a, b) ?? sameChatMessage(a, b)) &&
-              matchesChatThreadHistoryBoundary(a, b) && matchesChatThreadHistoryBoundary(b, a)
+            const config = chatHistoryConfig()
             const { merged: trimmed, resident, gated, newMessages, patched, backfilledExisting, newestEvicted } = timeline.mergeArchive(
               refused,
               mamMessages,
               direction,
-              {
-                ...chatTimelineConfig(),
-                getKeys: chatThreadHistoryKeys,
-                // Do not backfill a weakly matching resident or let it suppress this page row's write.
-                sameMessage: sameHistoryMessage,
-              },
+              config,
               isFetchLatest,
               state.windowAtLiveEdge.get(conversationId) !== false
             )
@@ -3864,7 +3868,7 @@ export const chatStore = createStore<ChatState>()(
               if (!chatArchivePair(row)) return false
               residentIndex ??= buildMessageIdentityIndex(backfilledExisting, chatThreadHistoryKeys)
               return findMessagesSharingIdentity(backfilledExisting, row, chatThreadHistoryKeys, residentIndex)
-                .some(held => verifiedChatThreadArchiveMatch(held, row) && !sameChatMessage(held, row) && sameHistoryMessage(held, row))
+                .some(held => verifiedChatThreadArchiveMatch(held, row) && !sameChatMessage(held, row) && config.sameMessage(held, row))
             })
             const rowsToSave = [...duplicateWrites, ...residentPatches]
 
