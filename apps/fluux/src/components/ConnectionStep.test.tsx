@@ -29,6 +29,7 @@ vi.mock('@/hooks', () => ({
 vi.mock('@/hooks/useHasHover', () => ({ useHasHover: () => true, hasHover: () => true }))
 
 vi.mock('@fluux/sdk/react', () => ({
+  usePinnedStore: (select: (s: { pins: unknown[] }) => unknown) => select({ pins: [] }),
   useRosterStore: (selector: (s: { contacts: Map<string, unknown> }) => unknown) =>
     selector({
       contacts: new Map([['emma@example.com', { jid: 'emma@example.com', name: 'Emma', presence: 'online', statusMessage: 'En ligne' }]]),
@@ -87,11 +88,11 @@ describe('connection step in the conversation header', () => {
     mockStatus = 'connecting'
     const { container, rerender } = renderHeader()
     act(() => { vi.advanceTimersByTime(DEGRADED_STATUS_GRACE_MS) })
-    expect(container.querySelector('header')!.className).toContain('h-14')
+    expect(container.querySelector('header')!.className).toContain('aurora-horizon')
     mockStatus = 'online'
     rerender(<ChatHeader name="Emma" type="chat" jid="emma@example.com" contact={{ jid: 'emma@example.com' } as never} />)
     expect(screen.getByText('En ligne')).toBeTruthy()
-    expect(container.querySelector('header')!.className).toContain('h-14')
+    expect(container.querySelector('header')!.className).toContain('aurora-horizon')
   })
 
   it('announces only the step, not the ticking countdown', () => {

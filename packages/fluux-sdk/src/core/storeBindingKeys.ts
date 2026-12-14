@@ -38,6 +38,7 @@ export const connectionBindingMethodKeys = [
   'setReconnectState',
   'setServerInfo',
   'setConnectionMethod',
+  'setConnectionSecurity',
   'setAuthMechanism',
   'setAuthMethod',
   // Own profile state
@@ -90,6 +91,7 @@ export const chatBindingMethodKeys = [
   'getConversationLastTimestamp',
   'archiveConversation',
   'unarchiveConversation',
+  'beginReconnectArchiveCapture',
   'mergeServerConversations',
 ] as const satisfies readonly (keyof StoreBindings['chat'])[]
 

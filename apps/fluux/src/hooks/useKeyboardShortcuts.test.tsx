@@ -35,12 +35,14 @@ const mockState = {
 
 // Mock SDK - vanilla stores only
 vi.mock('@fluux/sdk', () => ({
+  pinnedStore: { getState: () => ({ pins: [] }) },
   // Vanilla stores (for imperative .getState() access)
   chatStore: {
     getState: () => ({
       conversations: new Map(mockState.conversations.map(c => [c.id, c])),
       activeConversationId: mockState.activeConversationId,
       archivedConversations: mockState.archivedConversations,
+      conversationSidebarIds: () => mockState.conversations.filter(({ id }) => !mockState.archivedConversations.has(id)).map(({ id }) => id),
       setActiveConversation: mockState.setActiveConversation,
       loadMessagesFromCache: mockState.chatLoadMessagesFromCache,
       // Mirrors the real store action: hydrate from cache, then set active
@@ -53,11 +55,8 @@ vi.mock('@fluux/sdk', () => ({
   roomStore: {
     getState: () => ({
       joinedRooms: () => mockState.joinedRooms,
-      // The Alt+Up/Down navigation path reads `allRooms()` and filters by
-      // `joined`. Test fixtures populate `mockState.joinedRooms` and don't
-      // model unjoined rooms, so injecting `joined: true` here matches the
-      // semantic the fixture represents.
-      allRooms: () => mockState.joinedRooms.map(r => ({ ...r, joined: true })),
+      roomSidebarJids: () => mockState.joinedRooms.map(({ jid }) => `joined ${jid}`),
+      getRoom: (jid: string) => mockState.joinedRooms.find((r) => r.jid === jid) && { joined: true },
       activeRoomJid: mockState.activeRoomJid,
       messages: mockState.roomMessages,
       setActiveRoom: mockState.setActiveRoom,
@@ -1176,6 +1175,86 @@ describe('useKeyboardShortcuts', () => {
       f12!.action()
 
       expect(options.onToggleConsole).toHaveBeenCalledOnce()
+    })
+  })
+
+  // Intent: the captain asked for a keyboard shortcut to pin and unpin the open conversation (Alt+P).
+  describe('pin toggle key', () => {
+    const press = (init: KeyboardEventInit, target: EventTarget = window) =>
+      target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }))
+
+    it('calls the handler on Alt+P, by physical key as macOS types π', () => {
+      const onTogglePin = vi.fn()
+      renderHook(() => useKeyboardShortcuts({ ...createDefaultOptions(), onTogglePin }))
+      press({ key: 'π', code: 'KeyP', altKey: true })
+      expect(onTogglePin).toHaveBeenCalledTimes(1)
+    })
+
+    it('does nothing for P alone', () => {
+      const onTogglePin = vi.fn()
+      renderHook(() => useKeyboardShortcuts({ ...createDefaultOptions(), onTogglePin }))
+      press({ key: 'p', code: 'KeyP' })
+      expect(onTogglePin).not.toHaveBeenCalled()
+    })
+
+    it('works while typing in the composer', () => {
+      const onTogglePin = vi.fn()
+      renderHook(() => useKeyboardShortcuts({ ...createDefaultOptions(), onTogglePin }))
+      const input = document.createElement('textarea')
+      document.body.appendChild(input)
+      input.focus()
+      press({ key: 'π', code: 'KeyP', altKey: true }, input)
+      input.remove()
+      expect(onTogglePin).toHaveBeenCalledTimes(1)
+    })
+
+    it('registers nothing without a handler', () => {
+      const { result } = renderHook(() => useKeyboardShortcuts(createDefaultOptions()))
+      expect(result.current.filter(s => s.description === 'shortcuts.togglePin')).toHaveLength(0)
+    })
+
+    it('lists one help row', () => {
+      const { result } = renderHook(() => useKeyboardShortcuts({ ...createDefaultOptions(), onTogglePin: vi.fn() }))
+      expect(result.current.filter(s => s.description === 'shortcuts.togglePin')).toHaveLength(1)
+    })
+  })
+
+  // Intent: Ctrl/Cmd+1-9 open pins 1-9 in the desktop app only, and the help lists them once as 1–9.
+  describe('pinned conversation keys', () => {
+    const press = (init: KeyboardEventInit) =>
+      window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }))
+
+    it('opens the pin at the zero-based position of the digit pressed', () => {
+      const onOpenPinned = vi.fn()
+      renderHook(() => useKeyboardShortcuts({ ...createDefaultOptions(), onOpenPinned }))
+      press({ key: '3', code: 'Digit3', ctrlKey: true })
+      expect(onOpenPinned).toHaveBeenCalledExactlyOnceWith(2)
+    })
+
+    it('matches the physical digit key, as AZERTY types & for 1', () => {
+      const onOpenPinned = vi.fn()
+      renderHook(() => useKeyboardShortcuts({ ...createDefaultOptions(), onOpenPinned }))
+      press({ key: '&', code: 'Digit1', ctrlKey: true })
+      expect(onOpenPinned).toHaveBeenCalledExactlyOnceWith(0)
+    })
+
+    it('does nothing without the modifier', () => {
+      const onOpenPinned = vi.fn()
+      renderHook(() => useKeyboardShortcuts({ ...createDefaultOptions(), onOpenPinned }))
+      press({ key: '1', code: 'Digit1' })
+      expect(onOpenPinned).not.toHaveBeenCalled()
+    })
+
+    it('registers no pin shortcut where the app gives no handler (web)', () => {
+      const { result } = renderHook(() => useKeyboardShortcuts(createDefaultOptions()))
+      expect(result.current.filter(s => s.description === 'shortcuts.openPinned')).toHaveLength(0)
+    })
+
+    it('lists a single help row displayed as 1–9', () => {
+      const { result } = renderHook(() =>
+        useKeyboardShortcuts({ ...createDefaultOptions(), onOpenPinned: vi.fn() }))
+      const rows = result.current.filter(s => s.description === 'shortcuts.openPinned' && !s.hidden)
+      expect(rows.map(r => r.displayKey)).toEqual(['1–9'])
     })
   })
 })

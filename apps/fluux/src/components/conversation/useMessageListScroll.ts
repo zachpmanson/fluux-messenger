@@ -20,6 +20,7 @@ import { platform } from '@/platform'
 import { getComposedActiveElement } from '@/hooks/composedFocus'
 import type { ControllerFrameLoopRegistration } from './controllerFrameLoop'
 import { readUserScrollInput, useScrollContainerBinding } from './useScrollContainerBinding'
+import { noteScrollOverlap, noteScrollWrite, noteScrolled } from './scrollGestureTelemetry'
 import { useViewportResizeReconciliation } from './useViewportResizeReconciliation'
 import { useAmbientAnchorPreservation } from './useAmbientAnchorPreservation'
 import { useMediaGrowthPreservation } from './useMediaGrowthPreservation'
@@ -187,6 +188,7 @@ export interface UseMessageListScrollOptions {
   scopedStoreTarget?: { current: () => string | null; clear: (expected: string) => void }
   /** Row handle of the furthest read message, including XEP-0490 sync. */
   readPointerId?: string
+  syncedAnchor?: { conversationId: string; messageId: string }
   targetMessageId?: string | MessageRowRef | null  // ID of a message to scroll to (e.g., from activity log click)
   onTargetMessageConsumed?: () => void  // Called after scrolling to target message
   clearFirstNewMessageId?: () => void  // Called when user scrolls past the new message marker
@@ -268,6 +270,7 @@ export interface UseMessageListScrollOptions {
 
 export interface UseMessageListScrollResult {
   beginInteractionHold: (rowId: string, control?: HTMLElement) => boolean
+  activateInteractionQuickReaction: (rowId: string, emoji: string) => void
   releaseInteractionHold: (resume: boolean) => void
   setInteractionMenuOpen: (open: boolean) => void
   interactionMenuOpen: boolean
@@ -372,6 +375,7 @@ export function useMessageListScroll({
   canonicalTimeline,
   scopedStoreTarget,
   readPointerId,
+  syncedAnchor,
   clearFirstNewMessageId,
   targetMessageId: targetMessageReference,
   onTargetMessageConsumed,
@@ -742,7 +746,20 @@ export function useMessageListScroll({
   // REACT STATE - Only for things that need to trigger UI updates
   // ==========================================================================
 
-  const [showScrollToBottom, setShowScrollToBottom] = useState(false)
+  const [showScrollToBottom, updateShowScrollToBottom] = useState(false)
+  const requestedShowScrollToBottomRef = useRef(false)
+  const committedShowScrollToBottomRef = useRef(false)
+  useLayoutEffect(() => {
+    committedShowScrollToBottomRef.current = showScrollToBottom
+  }, [showScrollToBottom])
+  const setShowScrollToBottom = useCallback((show: boolean) => {
+    // Layout reconciliation runs after every commit. React cannot always eagerly bail out of
+    // same-value dispatches when this fiber has pending work (e.g. virtualizer updates).
+    // A queued transition is not a commit: an urgent request must still be able to promote it.
+    if (requestedShowScrollToBottomRef.current === show && committedShowScrollToBottomRef.current === show) return
+    requestedShowScrollToBottomRef.current = show
+    updateShowScrollToBottom(show)
+  }, [])
   const [interactionMenuOpen, setInteractionMenuOpen] = useState(false)
   // Whether the first-new-message divider currently sits ABOVE the viewport (scrolled past it, or
   // it hasn't scrolled into view yet). Drives the jump-to-last-read pill. Recomputed in the same
@@ -769,7 +786,7 @@ export function useMessageListScroll({
     const scroller = scrollerRef.current
     if (!scroller) return
     const show = shouldShowScrollToBottomFab(distanceBelowMessages(scroller), AT_BOTTOM_THRESHOLD, pinBottomClaim().isHeld(), positioningControllerRef.current?.hasInteractionHold())
-    setShowScrollToBottom(prev => prev !== show ? show : prev)
+    setShowScrollToBottom(show)
   })
 
 
@@ -808,7 +825,7 @@ export function useMessageListScroll({
     // At the bottom the newest message is visible → 0 new below the fold (anchor is the last row).
     setBottomVisibleMessageId(bottomAnchor?.messageId ?? null)
     engine.persistence.clearSavedPosition(conversationId)
-  }, [assumeAtBottom, conversationId])
+  }, [assumeAtBottom, conversationId, setShowScrollToBottom])
 
   // ==========================================================================
   // CALLBACK REFS: scroll container + content wrapper
@@ -1045,6 +1062,7 @@ export function useMessageListScroll({
       const element = findMessageTargetElement(scroller, messageReference)
       if (!element) return
       element.scrollIntoView({ block: 'center' })
+      noteScrollWrite('navigation')
       element.classList.add('message-highlight')
       setTimeout(() => element.classList.remove('message-highlight'), TARGET_HIGHLIGHT_MS)
       return
@@ -1172,6 +1190,7 @@ export function useMessageListScroll({
       // persistence. Preserve their isolated one-shot Home behavior inside this scroller; routing
       // it into the live-list controller would reject the request after preventDefault().
       scrollerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+      noteScrollWrite('navigation')
       return
     }
     // `triggerLoadOlder` intentionally lets explicit user travel back to the boundary bypass its
@@ -1216,8 +1235,10 @@ export function useMessageListScroll({
       clearTravel: (id, edge) =>
         engine.session.clearTravel(id, edge),
       buildExecutor: buildDirectionalHistoryExecutor,
-      beginDirectionalHistory: (input) =>
-        positioningControllerRef.current?.beginDirectionalHistory(input),
+      beginDirectionalHistory: (input) => {
+        noteScrollOverlap('history')
+        return positioningControllerRef.current?.beginDirectionalHistory(input)
+      },
       cancelWithoutShift: (input) =>
         positioningControllerRef.current?.cancelDirectionalHistoryWithoutShift(input),
       log: debugLog,
@@ -1267,6 +1288,9 @@ export function useMessageListScroll({
     createAnchorPreservationExecutor,
   })
 
+  const findInteractionTail = (scroller: HTMLElement) => lastMessageRowKey ? findMessageRowByKey(scroller, lastMessageRowKey) :
+    lastMessageId ? findMessageRowElement(scroller, lastMessageId) : null
+
   const beginInteractionHold = (rowId: string, control?: HTMLElement): boolean => {
     const scroller = scrollerRef.current
     const row = scroller && findMessageRowElement(scroller, rowId)
@@ -1290,8 +1314,7 @@ export function useMessageListScroll({
     }
     observeViewportGeometry(conversationId, undefined, true)
     if (!flow.interactionSpace) flow.interactionSpace = { conversationId, scroller, padding: scroller.style.paddingBottom }
-    const tail = lastMessageRowKey ? findMessageRowByKey(scroller, lastMessageRowKey) :
-      lastMessageId ? findMessageRowElement(scroller, lastMessageId) : null
+    const tail = findInteractionTail(scroller)
     const tailRect = tail?.getBoundingClientRect()
     const wasAtLatest = windowAtLiveEdge !== false && getDistanceFromBottom(scroller) <= 1
     const bandHeight = typingBandRef?.current?.getBoundingClientRect().height ?? 0
@@ -1331,6 +1354,45 @@ export function useMessageListScroll({
     return true
   }
 
+  const activateInteractionQuickReaction = (rowId: string, emoji: string) => {
+    const controller = positioningControllerRef.current
+    const desired = controller?.snapshot().active?.request.desired
+    if (!controller?.hasInteractionHold() || desired?.kind !== 'anchor' || desired.messageId !== rowId ||
+      desired.placement.kind !== 'top-offset' || desired.placement.rowHeightPx !== undefined) return
+    const scroller = scrollerRef.current
+    if (!scroller || windowAtLiveEdge === false || Math.abs(distanceBelowMessages(scroller)) > 1) return
+    const row = findMessageRowElement(scroller, rowId)
+    if (!row || row === findInteractionTail(scroller) || row.querySelector('[data-msg-reactions]')) return
+    const bottom = row.getBoundingClientRect().bottom
+    const viewport = scroller.getBoundingClientRect()
+    if (bottom <= viewport.top || bottom > viewport.bottom) return
+    controller.reconcileInteractionHold({
+      conversationId, reaction: { emoji }, executor: createAnchorPreservationExecutor('interaction-anchor'),
+    })
+  }
+
+  const commitInteractionQuickReaction = () => {
+    if (flow.interactionSpace?.conversationId !== conversationId) return false
+    const controller = positioningControllerRef.current
+    const desired = controller?.snapshot().active?.request.desired
+    if (!controller?.hasInteractionHold() || desired?.kind !== 'anchor' || desired.placement.kind !== 'top-offset') return false
+    const { quickReaction, offsetPx } = desired.placement
+    const scroller = scrollerRef.current
+    if (!scroller || quickReaction === undefined) return false
+    const row = findMessageRowElement(scroller, desired.messageId)
+    const bubble = row?.querySelector('[data-message-body]') ?? row
+    const strip = row?.querySelector('[data-msg-reactions]')
+    if (!bubble || !strip || !Array.from(strip.querySelectorAll<HTMLElement>('[data-reaction-emoji]'))
+      .some(chip => chip.dataset.reactionEmoji === quickReaction)) return false
+    const anchorDelta = bubble.getBoundingClientRect().top - scroller.getBoundingClientRect().top - offsetPx
+    // Fold in only the overflow created in this layout. A later arrival must not spend any
+    // unused strip height or move the held toolbar a second time.
+    const growthPx = Math.min(strip.getBoundingClientRect().height, Math.max(0, distanceBelowMessages(scroller) - anchorDelta))
+    return controller.reconcileInteractionHold({
+      conversationId, reaction: { growthPx }, executor: createAnchorPreservationExecutor('interaction-anchor'),
+    })
+  }
+
   const releaseInteractionHold = useStableCallback((resume: boolean) => {
     // Compositor movement may precede its scroll callback and pointer departure. Consume it before
     // saved following can replace the interaction's stricter native-reading policy.
@@ -1358,9 +1420,20 @@ export function useMessageListScroll({
       return
     }
     observeViewportGeometry(id)
+    const controller = positioningControllerRef.current
+    const active = controller?.snapshot().active?.request
+    const scroller = scrollerRef.current
+    const resumingAtBottom = active?.source.kind === 'ambient-live-edge' &&
+      active.source.reason === 'interaction-release' && scroller !== null && Math.abs(getDistanceFromBottom(scroller)) <= 1
     commit()
     observeViewportGeometry(id)
-    if (positioningControllerRef.current?.hasInteractionHold()) reconcileMessageTargetAfterResize()
+    if (controller?.hasInteractionHold()) {
+      if (!commitInteractionQuickReaction()) reconcileMessageTargetAfterResize()
+    } else if (resumingAtBottom && controller?.snapshot().active?.request === active && getDistanceFromBottom(scroller) > 1) {
+      // A late spacer expansion can land after release but before the pin's next animation frame.
+      // Reconcile in this commit without letting geometry re-arm follow after reader takeover.
+      live.reconcileLiveEdge('interaction-release', false)
+    }
   })
 
   const reconcileReadingWidth = () => {
@@ -1394,8 +1467,11 @@ export function useMessageListScroll({
     if (positioningControllerRef.current?.ownsMessageTarget()) return reconcileMessageTargetAfterResize()
     if (live.virtualizer || adjustment === 0) return false
     return positioningControllerRef.current?.preserveReadingLayout(id, () => {
-      scroller.scrollTop += adjustment
+      const before = scroller.scrollTop
+      scroller.scrollTop = before + adjustment
       const geometry = readViewportGeometry(scroller, session.observedRowIdFor(id))
+      // A correction the browser clamped away is not one.
+      if (geometry.top !== before) noteScrollWrite('measurement')
       session.recordProgrammaticWrite(id, Date.now(), geometry)
       return geometry.height - geometry.top - geometry.client < 1
     }) ?? false
@@ -1526,6 +1602,7 @@ export function useMessageListScroll({
     getLoggedConversationId: () => latestRef.current.conversationId,
     isDirectionalHistoryPending: (id) =>
       positioningControllerRef.current?.isDirectionalHistoryPending(id) ?? false,
+    getResidentMessageCount: () => live.window.messageCount,
     isMediaLoadBatchActive: isMediaBatchActive,
     reconcileMessageTargetAfterResize,
     reconcileContentLayout,
@@ -1587,6 +1664,7 @@ export function useMessageListScroll({
 
     const el = e.currentTarget
     const { scrollTop, scrollHeight, clientHeight } = el
+    noteScrolled(scrollTop, e.timeStamp)
     const distFromBottom = scrollHeight - scrollTop - clientHeight
     const now = Date.now()
 
@@ -1644,7 +1722,7 @@ export function useMessageListScroll({
     // transiently large distFromBottom before the loop re-pins, which would otherwise flash the FAB
     // on open-at-bottom (intermittent race). The loop settles AT the bottom, so the FAB stays hidden.
     const shouldShowFab = shouldShowScrollToBottomFab(distanceBelowMessages(el), AT_BOTTOM_THRESHOLD, pinBottomClaim().isHeld(), positioningControllerRef.current?.hasInteractionHold())
-    setShowScrollToBottom(prev => prev !== shouldShowFab ? shouldShowFab : prev)
+    setShowScrollToBottom(shouldShowFab)
 
     if (firstNewMessageId) {
       const v = latestRef.current.virtualizer
@@ -1832,6 +1910,8 @@ export function useMessageListScroll({
       const savedReadPositionId =
         persistenceEntry?.savedReadPositionId
       const arbitration = arbitrateEntry({
+        conversationId,
+        syncedAnchor,
         persistedAction: action,
         savedReadPositionId,
         firstUnreadMessageId: canonicalDividerId,
@@ -1859,14 +1939,16 @@ export function useMessageListScroll({
         firstOpenThisSession,
         scrollHeight: scroller.scrollHeight,
       })
+      const syncedAnchorId = arbitration.branch === 'synced-anchor' ? syncedAnchor?.messageId : undefined
       const entryFacts = runScrollShadowSafely({
         event: 'entry-facts',
         conversationId,
         fallback: null,
         observe: () => deriveEntryPositionFacts({
           syncedLiveEdge,
-          savedAnchor,
-          savedOffsetPx: savedPos,
+          syncedAnchorId,
+          savedAnchor: syncedAnchorId ? null : savedAnchor,
+          savedOffsetPx: syncedAnchorId ? null : savedPos,
           firstUnreadMessageId: firstNewMessageId,
           unreadMarkerAlign: live.virtualizer ? 'start' : 'top-third',
         }),
@@ -1880,17 +1962,19 @@ export function useMessageListScroll({
         fallback: null,
         observe: () => deriveEntryPositionFacts({
           syncedLiveEdge,
+          syncedAnchorId,
           savedAnchor: null,
-          savedOffsetPx: savedPos !== null && Number.isFinite(savedPos) ? savedPos : null,
+          savedOffsetPx: !syncedAnchorId && savedPos !== null && Number.isFinite(savedPos) ? savedPos : null,
           firstUnreadMessageId: firstNewMessageId,
           unreadMarkerAlign: live.virtualizer ? 'start' : 'top-third',
         }),
       })
 
-      // No renderable divider (or a newer explicit destination): don't substitute the edge.
+      // No renderable anchor/divider (or a newer explicit destination): don't substitute the edge.
       const deferEntry = canonicalTimeline && (hasExplicitJump() ||
-        (hiddenCanonicalDivider && arbitration.branch === 'unread-marker'))
-      if (!deferEntry && arbitration.branch === 'saved-position') {
+        (hiddenCanonicalDivider && arbitration.branch === 'unread-marker') ||
+        (syncedAnchorId !== undefined && residentRowIndex?.(syncedAnchorId) === -1 && !projectSavedAnchor?.(syncedAnchorId)))
+      if (!deferEntry && (arbitration.branch === 'saved-position' || arbitration.branch === 'synced-anchor')) {
         assumeAwayFromBottom()
         const request = entryExecutionFacts
           ? positioningControllerRef.current?.beginSavedPositionEntry({
@@ -1987,6 +2071,7 @@ export function useMessageListScroll({
       !shouldSupersedeWithLateSyncedLiveEdge({
         armedForConversation: pending?.conversationId,
         conversationId,
+        syncedAnchor,
         staticMode,
         hasGenuineInput:
           engine.session.hasGenuineInput(conversationId) ?? false,
@@ -2502,6 +2587,7 @@ export function useMessageListScroll({
   const rowGrowth = () => {
     const scroller = scrollerRef.current
     if (!scroller || staticMode) return
+    if (!virtualizer && commitInteractionQuickReaction()) return
     if (reconcileMessageTargetAfterResize()) return
 
     // Measure against the last geometry the reader actually saw, and keep the SIGN. A mounted list
@@ -2641,6 +2727,7 @@ export function useMessageListScroll({
     arrivalCount: live.arrivalCount,
     arrivalTailId: live.arrivalTailId,
     readPointerId,
+    syncedAnchor,
     targetMessageId,
     staticMode,
     lastMessageIsOutgoing: canonicalTimeline?.arrival.outgoing ?? lastMessageIsOutgoing,
@@ -2740,6 +2827,7 @@ export function useMessageListScroll({
 
   return {
     beginInteractionHold,
+    activateInteractionQuickReaction,
     releaseInteractionHold,
     setInteractionMenuOpen,
     interactionMenuOpen,

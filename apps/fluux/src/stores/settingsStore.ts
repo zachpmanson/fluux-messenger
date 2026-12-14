@@ -73,8 +73,6 @@ interface SettingsState {
   archiveOverrides: Record<string, ArchiveOverride>
   setArchiveOverride: (account: string, override: ArchiveOverride) => void
   clearArchiveOverride: (account: string) => void
-  replyToLatest: boolean
-  setReplyToLatest: (enabled: boolean) => void
   quickReactions: QuickReactions
   setQuickReaction: (slot: QuickReactionSlot, emoji: string) => void
   resetQuickReactions: () => void
@@ -104,7 +102,6 @@ const KEEP_IN_TRAY_KEY = 'fluux-keep-in-tray'
 const ARCHIVE_OVERRIDES_KEY = 'fluux-archive-overrides'
 const COLLAPSE_LONG_KEY = 'fluux-collapse-long'
 const COLLAPSE_THREADS_KEY = 'fluux-collapse-threads'
-const REPLY_TO_LATEST_KEY = 'fluux-reply-to-latest'
 const QUICK_REACTIONS_KEY = 'fluux-quick-reactions'
 
 function getInitialQuickReactions(): QuickReactions {
@@ -117,14 +114,6 @@ function getInitialQuickReactions(): QuickReactions {
 
 function saveQuickReactions(reactions: QuickReactions) {
   try { localStorage.setItem(QUICK_REACTIONS_KEY, JSON.stringify(reactions)) } catch { /* storage unavailable */ }
-}
-
-function getInitialReplyToLatest(): boolean {
-  try {
-    return localStorage.getItem(REPLY_TO_LATEST_KEY) === 'true'
-  } catch {
-    return false
-  }
 }
 
 /**
@@ -502,13 +491,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setKeepInSystemTray: (enabled) => {
     try { localStorage.setItem(KEEP_IN_TRAY_KEY, String(enabled)) } catch { /* localStorage not available */ }
     set({ keepInSystemTray: enabled })
-  },
-
-  replyToLatest: getInitialReplyToLatest(),
-
-  setReplyToLatest: (enabled) => {
-    try { localStorage.setItem(REPLY_TO_LATEST_KEY, String(enabled)) } catch { /* localStorage not available */ }
-    set({ replyToLatest: enabled })
   },
 
   quickReactions: getInitialQuickReactions(),

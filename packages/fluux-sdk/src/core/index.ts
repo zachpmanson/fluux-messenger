@@ -1,6 +1,12 @@
 // Core XMPP client for advanced usage
 export { XMPPClient } from './XMPPClient'
 
+// The stores this bundle's client watches. Each bundle has its own copy, so a
+// headless consumer activates a room and edits its ignore list through these.
+export { roomStore } from '../stores/roomStore'
+export { ignoreStore } from '../stores/ignoreStore'
+export type { IgnoredUser } from '../stores/ignoreStore'
+
 // This is the bot/CLI bundle, so it is the one that most has to read as
 // "XMPP without the XMPP". The stanza builder and the ltx `Element` type are
 // therefore not here either; they live on `@fluux/sdk/xmpp`.
@@ -22,6 +28,8 @@ export type {
   RoomMessage,
   SendMessageOptions,
   ReplyTarget,
+  QuotedMessage,
+  ForwardMessageOptions,
   AnyMessage,
   MentionReference,
   DataReference,
@@ -90,3 +98,6 @@ export {
 export type { AesgcmUriParts } from './modules/AesgcmUri'
 
 export { isSpamModerated } from '../utils/moderation'
+
+export { ConnectionError, classifyConnectionError } from './modules/transportErrors'
+export type { ConnectionErrorKind } from './modules/transportErrors'

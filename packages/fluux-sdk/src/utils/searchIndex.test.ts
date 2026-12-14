@@ -22,12 +22,17 @@ import {
   rebuildSearchIndex,
   clearSearchIndex,
   closeSearchIndex,
+  isPostingsReady,
+  isFilterIndexReady,
   tokenize,
   parseSearchQuery,
   _resetDBForTesting,
 } from './searchIndex'
 import { _resetDBForTesting as _resetMessageCacheDB } from './messageCache'
 import * as messageCache from './messageCache'
+import { retractChatMessageInStorage } from '../stores/shared/retractionStorage'
+import { cachedDeletions } from './savedLatestCopy'
+import { buildSavedMessage } from './savedMessageBuilder'
 import type { SearchIndexResult } from './searchIndex'
 
 // =============================================================================
@@ -74,6 +79,23 @@ async function useOldLists(scope = 'test@example.com') {
   db.close()
 }
 
+// Observing a no-op or initialization must not create the database being checked.
+async function readIndexState(scope = 'test@example.com') {
+  const name = `fluux-search-index:${scope}`
+  expect((await indexedDB.databases()).map(db => db.name)).toContain(name)
+  const db = await openDB(name)
+  try {
+    const stores = [...db.objectStoreNames]
+    const tx = db.transaction(stores)
+    const entries = await Promise.all(stores.map(async store => [store, {
+      keys: await tx.objectStore(store).getAllKeys(),
+      values: await tx.objectStore(store).getAll(),
+    }] as const))
+    await tx.done
+    return Object.fromEntries(entries)
+  } finally { db.close() }
+}
+
 // =============================================================================
 // Tests
 // =============================================================================
@@ -94,6 +116,25 @@ describe('searchIndex', () => {
   // ===========================================================================
   // tokenize
   // ===========================================================================
+
+  // FLM-1236: deleting one archived occurrence must not discard another with the same bare ID.
+  it('keeps the other archived chat searchable after deleting a selected message with a shared stanza ID', async () => {
+    const peer = 'travel@example.com'
+    const earlier = createChatMessage(peer, { from: peer, id: 'rail-directions', stanzaId: 'desk-37',
+      ownArchiveId: 'platform-directions', ownArchiveBy: 'test@example.com', body: 'Use the platform entrance' })
+    const later = { ...earlier, ownArchiveId: 'north-directions', body: 'Use the north entrance' }
+    onTestFinished(_clearRetractedIdentitiesForTesting)
+    expect(await messageCache.saveMessages('chat', [earlier, later])).toBe(true)
+    await indexMessages([earlier, later])
+    expect((await search('entrance')).map(row => row.body).sort()).toEqual([later.body, earlier.body])
+
+    expect(await retractChatMessageInStorage(peer, earlier, {}, 'test@example.com', earlier.stanzaId, true)).toBe(true)
+    expect(await messageCache.getMessage('chat', peer, earlier.id, earlier)).toMatchObject({ isRetracted: true, body: '' })
+    expect(await messageCache.getMessage('chat', peer, later.id, later)).toMatchObject({ body: later.body })
+    expect((await search('entrance')).map(row => row.body)).toEqual([later.body])
+    const saved = [earlier, later].map(row => buildSavedMessage(row, 'test@example.com'))
+    expect(await cachedDeletions(saved, 'test@example.com')).toEqual(new Set([saved[0].id]))
+  })
 
   it.each([undefined, 'archive'])('deduplicates a cached search document with prior stanza %s', async stanzaId => {
     const legacy = createRoomMessage('room@conference.example.com', {
@@ -510,8 +551,10 @@ describe('searchIndex', () => {
     it('judges retractions only for the documents it walks, not every match', async () => {
       await seed()
       const spy = vi.spyOn(messageCache, 'areRetractedInCache')
-      await search('common', { limit: 3 })
+      const results = await search('common', { limit: 3 })
+      expect(results.map(r => r.stanzaId ?? r.messageId)).toEqual(['scoped-room', 'scoped-59', 'scoped-58'])
       const judged = spy.mock.calls.reduce((n, [messages]) => n + messages.length, 0)
+      expect(judged).toBeGreaterThan(0)
       expect(judged).toBeLessThan(30)
       spy.mockRestore()
     })
@@ -759,13 +802,12 @@ describe('searchIndex', () => {
       expect(results[0].conversationId).toBe('alice@example.com')
     })
 
-    it('should handle removing non-existent message gracefully', async () => {
-      const msg = createChatMessage('alice@example.com', {
-        body: 'Never indexed',
-      })
-
-      // Should not throw
-      await removeMessage(msg)
+    it('leaves stored data unchanged when removing a missing message', async () => {
+      await indexMessage(createChatMessage('alice@example.com', { id: 'kept', body: 'Existing review' }))
+      const before = await readIndexState()
+      await removeMessage(createChatMessage('alice@example.com', { id: 'missing', body: 'Never indexed' }))
+      expect(await readIndexState()).toEqual(before)
+      expect((await search('existing')).map(r => r.messageId)).toEqual(['kept'])
     })
 
     // The end of the window a remote search used to open: the projection now
@@ -1281,9 +1323,12 @@ describe('searchIndex', () => {
       expect(results).toHaveLength(1)
     })
 
-    it('should handle empty array', async () => {
+    it('leaves stored data unchanged for an empty batch', async () => {
+      await indexMessage(createChatMessage('alice@example.com', { id: 'kept', body: 'Existing review' }))
+      const before = await readIndexState()
       await indexMessages([])
-      // Should not throw
+      expect(await readIndexState()).toEqual(before)
+      expect((await search('existing')).map(r => r.messageId)).toEqual(['kept'])
     })
   })
 
@@ -1352,10 +1397,13 @@ describe('searchIndex', () => {
   // ===========================================================================
 
   describe('initSearchIndex', () => {
-    it('should create the database without errors', async () => {
+    it('initializes the search store layout', async () => {
       await closeSearchIndex()
       _resetDBForTesting()
-      await expect(initSearchIndex('user@example.com')).resolves.not.toThrow()
+      await initSearchIndex('user@example.com')
+      expect(Object.keys(await readIndexState('user@example.com'))).toEqual([
+        'search-docs', 'search-meta', 'search-postings', 'search-tokens',
+      ])
     })
   })
 
@@ -1416,12 +1464,17 @@ describe('searchIndex', () => {
     })
   })
 
-  it('removes an obsolete fallback while retaining an unchanged enriched document', async () => {
+  it.each([false, true])('removes an obsolete fallback while retaining an unchanged enriched document (legacy=%s)', async legacy => {
+    if (legacy) await useOldLists()
     const original = createRoomMessage('room@example.com', { id: 'original', originId: 'origin', occupantId: 'occupant', body: 'obsolete caption' })
     const current = { ...backfillRoomStanzaId(original, { ...original, stanzaId: 'archive-original' }), body: '', isEdited: true }
     await indexMessage(original)
     await indexMessage(current)
     expect(await search('obsolete')).toHaveLength(1)
+    if (legacy) {
+      const db = await openDB('fluux-search-index:test@example.com')
+      try { expect(await db.count('search-tokens')).toBeGreaterThan(0) } finally { db.close() }
+    }
     await messageCache.saveMessages('room', [current])
     const put = vi.spyOn(IDBObjectStore.prototype, 'put')
     try {
@@ -1804,9 +1857,17 @@ describe('searchIndex', () => {
       expect(await search('post clear')).toHaveLength(1)
     })
 
-    it('should not throw on empty index', async () => {
+    it('restores empty ready storage when clearing an empty index', async () => {
+      await initSearchIndex('test@example.com')
+      const db = await openDB('fluux-search-index:test@example.com')
+      try { await db.clear('search-meta') } finally { db.close() }
       await clearSearchIndex()
-      // Should not throw
+      const state = await readIndexState()
+      for (const [store, rows] of Object.entries(state)) {
+        if (store !== 'search-meta') expect(rows).toEqual({ keys: [], values: [] })
+      }
+      expect(await isPostingsReady()).toBe(true)
+      expect(await isFilterIndexReady()).toBe(true)
     })
   })
 

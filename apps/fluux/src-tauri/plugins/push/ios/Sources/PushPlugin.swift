@@ -40,10 +40,8 @@ class PushPlugin: Plugin {
     }
     private func cleanDiagnostic() {
         mirrorQueue.async {
-            guard let root = NotificationMirror.root, let store = try? NotificationDiagnostic(root: root) else { return }
-            if SharedNames.load(root: root).account == nil { try? store.reset(active: false) }
-            else { try? store.activate() }
-            _ = try? store.export()
+            guard let root = NotificationMirror.root else { return }
+            NotificationDiagnostic.clean(root: root)
         }
     }
     @objc public func exportNotificationDiagnostic(_ invoke: Invoke) {
@@ -51,7 +49,7 @@ class PushPlugin: Plugin {
             do {
                 guard let root = NotificationMirror.root else { throw PushError.sharedContainerUnavailable }
                 let arguments = try invoke.parseArgs(WidgetDiagnostic.Arguments.self)
-                let data = try WidgetDiagnostic.export(root: root, publisher: arguments.publisher, badgeWrites: self.widgetBadgeWrites)
+                let data = try WidgetDiagnostic.export(root: root, account: arguments.account, publisher: arguments.publisher, badgeWrites: self.widgetBadgeWrites)
                 DispatchQueue.main.async {
                     do {
                         guard let presenter = self.manager.viewController else { throw NotificationDiagnostic.Failure.unavailable }
@@ -104,15 +102,12 @@ class PushPlugin: Plugin {
                     guard let root = NotificationMirror.root else { throw PushError.sharedContainerUnavailable }
                     let accountChanged = SharedNames.load(root: root).account != names.account || names.account == nil
                     if accountChanged { self.widgetReads.clear(); self.widgetBadgeWrites.clear() }
-                    if let diagnostic = try? NotificationDiagnostic(root: root) {
-                        if accountChanged {
-                            try? diagnostic.reset(active: names.account != nil)
-                            DispatchQueue.main.async { NotificationDiagnosticShare.clear() }
-                        } else { try? diagnostic.activate() }
-                    }
                     ShareSuggestions.update(names, root: root) { error in
                         if let error { invoke.reject(error.localizedDescription) } else { invoke.resolve() }
                     }
+                    // After publishing: a journal session belongs to the names it was opened under.
+                    NotificationDiagnostic.published(root: root, account: names.account, changed: accountChanged)
+                    if accountChanged { DispatchQueue.main.async { NotificationDiagnosticShare.clear() } }
                 } catch { invoke.reject(error.localizedDescription) }
             }
         } catch { invoke.reject(error.localizedDescription) }
@@ -156,6 +151,10 @@ class PushPlugin: Plugin {
             let args = try invoke.parseArgs(PreviewArguments.self)
             mirrorQueue.async {
                 do {
+                    if args.operation == "owner" {
+                        let owner = try PreviewKeychain.checkedPublishedAccount()
+                        invoke.resolve(owner.map { ["account": $0] } ?? [:]); return
+                    }
                     guard let root = NotificationMirror.root else { throw PushError.sharedContainerUnavailable }
                     if args.operation == "fastToken" {
                         guard let account = args.account else { throw PreviewLedger.Failure.invalid }
@@ -187,16 +186,20 @@ class PushPlugin: Plugin {
                     // Revoke the capability before retiring history or publishing a new revision.
                     var snapshot = args.snapshot.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
                     let account = snapshot?["account"] as? String
-                    // Revocation shares only the short state lock with worker reads/writes.
+                    // Revocation shares only the short state lock with worker reads and credential writes.
                     // It must complete even while an extension holds fast-token.lock on network I/O.
                     var released: PreviewToken?
-                    let session = try PreviewToken.withStateLock(root: root, onUnavailable: {
+                    let session: PreviewLedger.Session? = try PreviewToken.withStateLock(root: root, onUnavailable: {
                         // A failed lock must not leave the password/secret-key capability
                         // published after revoke or sign-out. Still report incomplete cleanup.
                         if args.operation == "revoke" || args.operation == "purge" {
                             try PreviewToken.revokeWithoutLock(purge: args.operation == "purge")
                         }
                     }) {
+                        if args.operation == "revokeOwner" {
+                            guard let owner = args.account else { throw PreviewLedger.Failure.invalid }
+                            guard try PreviewKeychain.checkedPublishedAccount() == owner else { return nil }
+                        }
                         try PreviewKeychain.write(nil)
                         if args.operation == "purge" || (account != nil && PreviewToken.stored()?.account != account) {
                             released = PreviewToken.stored().flatMap { $0.token.isEmpty ? nil : $0 }
@@ -555,7 +558,7 @@ private struct PreviewArguments: Decodable {
         let values = try decoder.container(keyedBy: Keys.self)
         operation = try values.decodeIfPresent(String.self, forKey: .operation) ?? "revoke"
         requestId = try values.decodeIfPresent(String.self, forKey: .requestId)
-        guard ["publish", "revoke", "purge", "merge", "claimApp", "fastToken", "storeFastToken"].contains(operation) else { throw PreviewLedger.Failure.invalid }
+        guard ["publish", "revoke", "purge", "merge", "claimApp", "fastToken", "storeFastToken", "owner", "revokeOwner"].contains(operation) else { throw PreviewLedger.Failure.invalid }
         account = try values.decodeIfPresent(String.self, forKey: .account)
         fastToken = try values.decodeIfPresent(PreviewToken.self, forKey: .fastToken)
         deltas = try values.decodeIfPresent([PreviewLedger.Delta].self, forKey: .deltas)

@@ -6,6 +6,7 @@ import type { Message, RoomMessage } from '../core/types'
 import { _resetStorageScopeForTesting, setStorageScopeJid } from './storageScope'
 import { selectCatchUpQuery } from './mamCatchUpUtils'
 import { directThreadHeadId } from './directThread'
+import { recordChatThreadHistoryEvidence } from '../stores/shared/chatThreadHandoff'
 import { CHAT_SCOPE, canonicalKey, identityKeys, receiptQualifiedKey, roomScope, type RoomIdentityFields } from './messageIdentity'
 import {
   _clearRetractedIdentitiesForTesting,
@@ -180,17 +181,30 @@ describe('messageCache', () => {
     expect(archiveRow?.threadMetadataDiscarded).toBeUndefined()
   })
 
-  it('rolls back a page if an independent history row cannot use its original key', async () => {
+  it('stores different account archive pairs separately even when their legacy stanza IDs match', async () => {
     const peer = 'alice@example.com'
     const held = createMockMessage(peer, { id: 'held-client', stanzaId: 'legacy-entry', ownArchiveId: 'held-entry',
       ownArchiveBy: 'owner@example.com', threadMetadataDiscarded: true })
     expect(await messageCache.saveMessages('chat', [held])).toBe(true)
     const independent = createMockMessage(peer, { stanzaId: held.stanzaId, ownArchiveBy: held.ownArchiveBy,
       ownArchiveId: 'page-entry', threadId: 'archive topic' })
+    const reconciled = await messageCache.reconcileHistoryMessages('chat', [independent], () => [])
+    expect(reconciled[0].threadId).toBe(independent.threadId)
+    expect(await messageCache.saveMessages('chat', reconciled)).toBe(true)
+    expect(await messageCache.getMessages('chat', peer)).toEqual(expect.arrayContaining([
+      expect.objectContaining(held), expect.objectContaining(independent),
+    ]))
+    expect(await messageCache.getMessages('chat', peer)).toHaveLength(2)
+  })
+
+  it('retains the guarded rollback boundary after an independent history row is withheld', async () => {
+    const peer = 'alice@example.com'
+    const held = createMockMessage(peer, { id: 'reused-id', body: 'First occurrence', threadMetadataDiscarded: true })
+    expect(await messageCache.saveMessages('chat', [held])).toBe(true)
+    const independent = createMockMessage(peer, { id: held.id, body: 'Second occurrence', threadId: 'archive topic' })
+    recordChatThreadHistoryEvidence(independent, independent, null, true)
     const unrelated = createMockMessage(peer, { stanzaId: 'unrelated-entry' })
-    const reconciled = await messageCache.reconcileHistoryMessages('chat', [unrelated, independent], () => [])
-    expect(reconciled[1].threadId).toBe(independent.threadId)
-    expect(await messageCache.saveMessages('chat', reconciled)).toBe(false)
+    expect(await messageCache.saveMessages('chat', [unrelated, messageCache.withholdChatPreview(independent)])).toBe(false)
 
     messageCache._resetDBForTesting()
     expect(await messageCache.getMessages('chat', peer)).toEqual([expect.objectContaining(held)])
