@@ -10,7 +10,7 @@ import { chatSelectors } from '../stores/chatSelectors'
 import { useChatStore, useConnectionStore } from '../react/storeHooks'
 import { useXMPPContext } from '../provider'
 import type { Conversation, HistoryQueryState, Message } from '../core'
-import { NS_MAM } from '../core/namespaces'
+import { connectionSelectors } from '../stores/connectionSelectors'
 import { useChatActions } from './useChatActions'
 import { createContinueCatchUp } from './shared'
 import { getGapList } from '../stores/shared/mamGap'
@@ -80,6 +80,7 @@ export function useChatActive() {
   // --- Active conversation state (focused selectors) ---
 
   const activeConversationId = useChatStore((s) => s.activeConversationId)
+  const openingReadAnchor = useChatStore((s) => s.openingReadAnchor?.conversationId === s.activeConversationId ? s.openingReadAnchor : undefined)
   const activeMessageIngressVersion = useChatStore((s) => getMessageIngressVersion('chat', s.activeConversationId))
 
   // Use focused selectors from separated entity/meta maps to avoid re-renders
@@ -169,9 +170,7 @@ export function useChatActive() {
   const targetMessageId = useChatStore((s) => s.targetMessageId)
 
   // XEP-0313: MAM support
-  const supportsMAM = useConnectionStore((s) => {
-    return s.serverInfo?.features?.includes(NS_MAM) ?? false
-  })
+  const supportsMAM = useConnectionStore(connectionSelectors.archiveSupport) ?? false
 
   // Get MAM query state for active conversation (individual fields for granularity)
   const mamIsLoading = useChatStore((s) => {
@@ -356,6 +355,7 @@ export function useChatActive() {
       firstNewMessageIsProvisional: activeFirstNewMessageIsProvisional,
       firstNewMessageCount: activeFirstNewMessageCount,
       readPointerRow: activeReadPointerRow,
+      openingReadAnchor,
       activeMessages,
       activeMessageIngressVersion,
       activeTypingUsers,
@@ -368,7 +368,7 @@ export function useChatActive() {
     }),
     [
       activeConversationId, activeConversation, activeFirstNewMessageRow, activeFirstNewMessageIsProvisional,
-      activeFirstNewMessageCount, activeReadPointerRow, activeMessages, activeMessageIngressVersion,
+      activeFirstNewMessageCount, activeReadPointerRow, openingReadAnchor, activeMessages, activeMessageIngressVersion,
       activeTypingUsers, activeAnimation, targetMessageId, supportsMAM, activeHistoryState,
       activeWindowAtLiveEdge, actions,
     ]

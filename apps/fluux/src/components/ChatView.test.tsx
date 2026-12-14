@@ -93,6 +93,7 @@ vi.mock('@fluux/sdk', async (importOriginal) => ({
   chatStore: { subscribe: () => () => {}, getState: () => ({}) },
   // The list resolves row handles through the SDK's own lookup; keep the real one.
   findMessageRowIndex: (await importOriginal<typeof import('@fluux/sdk')>()).findMessageRowIndex,
+  connectionSelectors: (await importOriginal<typeof import('@fluux/sdk')>()).connectionSelectors,
   // Saving a message uses the SDK's own identity and builder; keep the real ones.
   buildSavedMessage: (await importOriginal<typeof import('@fluux/sdk')>()).buildSavedMessage,
   // The header's Saved count reads the real saved store.
@@ -102,10 +103,15 @@ vi.mock('@fluux/sdk', async (importOriginal) => ({
   savedStore: (await importOriginal<typeof import('@fluux/sdk')>()).savedStore,
   findRoomMessageLink: (await importOriginal<typeof import('@fluux/sdk')>()).findRoomMessageLink,
   forwardedCopyQuoteRange: (await importOriginal<typeof import('@fluux/sdk')>()).forwardedCopyQuoteRange,
-  messageRowRef: (message: { id: string; stanzaId?: string; originId?: string }) => ({
-    id: message.id,
-    ...(message.stanzaId ? { stanzaId: message.stanzaId } : message.originId ? { originId: message.originId } : {}),
-  }),
+  // How a row reads a forward back, and whether a quoted message was encrypted.
+  editableForward: (await importOriginal<typeof import('@fluux/sdk')>()).editableForward,
+  forwardFallbackRange: (await importOriginal<typeof import('@fluux/sdk')>()).forwardFallbackRange,
+  forwardQuoteText: (await importOriginal<typeof import('@fluux/sdk')>()).forwardQuoteText,
+  isReadableSource: (await importOriginal<typeof import('@fluux/sdk')>()).isReadableSource,
+  withoutForwardFallback: (await importOriginal<typeof import('@fluux/sdk')>()).withoutForwardFallback,
+  isEncryptedSource: (await importOriginal<typeof import('@fluux/sdk')>()).isEncryptedSource,
+  chatArchivePair: (await importOriginal<typeof import('@fluux/sdk')>()).chatArchivePair,
+  messageRowRef: (await importOriginal<typeof import('@fluux/sdk')>()).messageRowRef,
   getBareJid: (jid: string) => jid.split('/')[0],
   getLocalPart: (jid: string) => jid.split('@')[0],
   useReferencedMessage: () => undefined,
@@ -230,6 +236,7 @@ vi.mock('@fluux/sdk', async (importOriginal) => ({
 
 // Mock React store hooks (from @fluux/sdk/react)
 vi.mock('@fluux/sdk/react', () => ({
+  usePinnedStore: (select: (s: { pins: unknown[] }) => unknown) => select({ pins: [] }),
   useSavedStore: (selector: (state: { entries: Record<string, never> }) => unknown) => selector({ entries: {} }),
   useChatStore: (selector: (state: {
     activeConversationId: null
@@ -391,37 +398,42 @@ vi.mock('date-fns', () => ({
 }))
 
 // Mock lucide-react icons
-vi.mock('lucide-react', () => ({
-  Hash: () => <span data-testid="icon-hash">Hash</span>,
-  ArrowLeft: () => <span data-testid="icon-back">Back</span>,
-  SmilePlus: () => <span data-testid="icon-emoji">Emoji</span>,
-  Pencil: () => <span data-testid="icon-edit">Edit</span>,
-  Forward: () => <span data-testid="icon-forward">Forward</span>,
-  MoreHorizontal: () => <span data-testid="icon-more">More</span>,
-  Reply: () => <span data-testid="icon-reply">Reply</span>,
-  Copy: () => <span data-testid="icon-copy">Copy</span>,
-  Upload: () => <span data-testid="icon-upload">Upload</span>,
-  Trash2: () => <span data-testid="icon-trash">Trash</span>,
-  Loader2: () => <span data-testid="icon-loader">Loading</span>,
-  ChevronUp: () => <span data-testid="icon-chevron-up">Up</span>,
-  ChevronDown: () => <span data-testid="icon-chevron-down">Down</span>,
-  ChevronRight: () => <span data-testid="icon-chevron-right" aria-hidden="true">Right</span>,
-  Lock: () => <span data-testid="icon-lock">Lock</span>,
-  Shield: () => <span data-testid="icon-shield">Shield</span>,
-  ShieldCheck: () => <span data-testid="icon-shield-check">ShieldCheck</span>,
-  ShieldAlert: () => <span data-testid="icon-shield-alert">ShieldAlert</span>,
-  ShieldOff: () => <span data-testid="icon-shield-off">ShieldOff</span>,
-  ShieldX: () => <span data-testid="icon-shield-x">ShieldX</span>,
-  AlertTriangle: () => <span data-testid="icon-alert-triangle">AlertTriangle</span>,
-  CalendarDays: () => <span data-testid="icon-calendar">Calendar</span>,
-  Archive: () => <span data-testid="icon-archive">Archive</span>,
-  ArchiveRestore: () => <span data-testid="icon-archive-restore">Unarchive</span>,
-  User: () => <span data-testid="icon-user">User</span>,
-  UserPlus: () => <span data-testid="icon-user-plus">UserPlus</span>,
-  Ban: () => <span data-testid="icon-ban">Ban</span>,
-  MoreVertical: () => <span data-testid="icon-more-vertical">More</span>,
-  MessageCircle: () => <span data-testid="icon-message-circle">MessageCircle</span>,
-}))
+vi.mock('lucide-react', async (importOriginal) => {
+  const { Pin, PinOff } = await importOriginal<typeof import('lucide-react')>()
+  return {
+    Pin,
+    PinOff,
+    Hash: () => <span data-testid="icon-hash">Hash</span>,
+    ArrowLeft: () => <span data-testid="icon-back">Back</span>,
+    SmilePlus: () => <span data-testid="icon-emoji">Emoji</span>,
+    Pencil: () => <span data-testid="icon-edit">Edit</span>,
+    Forward: () => <span data-testid="icon-forward">Forward</span>,
+    MoreHorizontal: () => <span data-testid="icon-more">More</span>,
+    Reply: () => <span data-testid="icon-reply">Reply</span>,
+    Copy: () => <span data-testid="icon-copy">Copy</span>,
+    Upload: () => <span data-testid="icon-upload">Upload</span>,
+    Trash2: () => <span data-testid="icon-trash">Trash</span>,
+    Loader2: () => <span data-testid="icon-loader">Loading</span>,
+    ChevronUp: () => <span data-testid="icon-chevron-up">Up</span>,
+    ChevronDown: () => <span data-testid="icon-chevron-down">Down</span>,
+    ChevronRight: () => <span data-testid="icon-chevron-right" aria-hidden="true">Right</span>,
+    Lock: () => <span data-testid="icon-lock">Lock</span>,
+    Shield: () => <span data-testid="icon-shield">Shield</span>,
+    ShieldCheck: () => <span data-testid="icon-shield-check">ShieldCheck</span>,
+    ShieldAlert: () => <span data-testid="icon-shield-alert">ShieldAlert</span>,
+    ShieldOff: () => <span data-testid="icon-shield-off">ShieldOff</span>,
+    ShieldX: () => <span data-testid="icon-shield-x">ShieldX</span>,
+    AlertTriangle: () => <span data-testid="icon-alert-triangle">AlertTriangle</span>,
+    CalendarDays: () => <span data-testid="icon-calendar">Calendar</span>,
+    Archive: () => <span data-testid="icon-archive">Archive</span>,
+    ArchiveRestore: () => <span data-testid="icon-archive-restore">Unarchive</span>,
+    User: () => <span data-testid="icon-user">User</span>,
+    UserPlus: () => <span data-testid="icon-user-plus">UserPlus</span>,
+    Ban: () => <span data-testid="icon-ban">Ban</span>,
+    MoreVertical: () => <span data-testid="icon-more-vertical">More</span>,
+    MessageCircle: () => <span data-testid="icon-message-circle">MessageCircle</span>,
+  }
+})
 
 // Create hoisted mock for MessageComposer (React 19: ref is a regular prop)
 const { MockMessageComposer, mockComposerCallbacks } = vi.hoisted(() => {
@@ -431,7 +443,9 @@ const { MockMessageComposer, mockComposerCallbacks } = vi.hoisted(() => {
   return {
     mockComposerCallbacks,
     MockMessageComposer: function MockMessageComposer(
-      { placeholder, onSend, editingMessage, pendingAttachment, onRemovePendingAttachment, onEncryptionClick, onComposingChange }: {
+      { placeholder, onSend, editingMessage, pendingAttachment, onRemovePendingAttachment, onEncryptionClick, onComposingChange, onCancelEdit, replyingTo }: {
+        onCancelEdit?: () => void
+        replyingTo?: { body: string } | null
         onEncryptionClick?: () => void
         onComposingChange?: (active: boolean) => void
         placeholder: string
@@ -441,7 +455,7 @@ const { MockMessageComposer, mockComposerCallbacks } = vi.hoisted(() => {
         onRemovePendingAttachment?: () => void
       },
     ) {
-      mockComposerCallbacks({ onEncryptionClick, onComposingChange })
+      mockComposerCallbacks({ onEncryptionClick, onComposingChange, onCancelEdit, replyingTo })
       return React.createElement('div', { 'data-testid': 'message-composer', 'data-edit-id': editingMessage?.id, 'data-edit-row-id': editingMessage?.rowId },
         pendingAttachment && React.createElement('div', { 'data-testid': 'pending-attachment' },
           pendingAttachment.file.name,
@@ -734,22 +748,17 @@ describe('ChatView', () => {
     it('should show reply button on message hover', async () => {
       render(<ChatView />)
 
-      // Find message container and hover
-      const messageText = screen.getByText('Hello there!')
-      const messageContainer = messageText.closest('[data-message-id]')
-
-      if (messageContainer) {
-        fireEvent.mouseEnter(messageContainer)
-
-        await waitFor(() => {
-          expect(screen.getByTestId('icon-reply')).toBeInTheDocument()
-        })
+      // Issue #61: each rendered row owns its Reply action, including the newest.
+      for (const text of ['Hello there!', 'Another message']) {
+        const row = screen.getByText(text).closest('[data-message-id]') as HTMLElement
+        fireEvent.mouseEnter(row)
+        await waitFor(() => expect(within(row).getByTestId('icon-reply')).toBeInTheDocument())
       }
     })
 
-    // The reply's quote is sent to the contact: it names them by address, never by the
-    // private name you gave them in your contact list.
-    it('quotes the contact by address, not by your contact-list name', async () => {
+    // The reply's quote is sent to the contact, so the SDK writes its name from the message itself;
+    // the private name you gave them in your contact list is never handed to it.
+    it('replies with the message itself, never with your contact-list name', async () => {
       render(<ChatView />)
       const row = screen.getByText('Hello there!').closest('[data-message-id]') as HTMLElement
       fireEvent.click(within(row).getByTestId('icon-reply').closest('button')!)
@@ -759,7 +768,7 @@ describe('ChatView', () => {
       expect(mockSendMessage).toHaveBeenCalledOnce()
       const [to, body, options] = mockSendMessage.mock.calls[0]
       expect([to, body]).toEqual(['alice@example.com', 'test message'])
-      expect(options.replyTo).toMatchObject({ id: 'msg-1', to: 'alice@example.com', fallback: { author: 'alice@example.com', body: 'Hello there!' } })
+      expect(options.replyTo).toEqual({ message: expect.objectContaining({ id: 'msg-1', from: 'alice@example.com', body: 'Hello there!' }) })
       expect(JSON.stringify(mockSendMessage.mock.calls)).not.toContain('Alice Smith')
     })
   })
@@ -872,7 +881,7 @@ describe('ChatView', () => {
     const secondRow = screen.getByText('second twin').closest('[data-message-id]') as HTMLElement
     expect(within(firstRow).queryByTestId('icon-edit')).toBeNull()
     expect(within(secondRow).getByTestId('icon-edit')).toBeInTheDocument()
-    expect(within(firstRow).getByTestId('icon-reply')).toBeInTheDocument()
+    expect(within(firstRow).queryByTestId('icon-reply')).toBeNull()
     expect(within(secondRow).queryByTestId('icon-reply')).toBeNull()
     expect(firstRow.querySelector('[data-message-toolbar]')).toHaveClass('opacity-0')
     expect(secondRow.querySelector('[data-message-toolbar]')).toHaveClass('opacity-100')
@@ -885,6 +894,10 @@ describe('ChatView', () => {
     fireEvent.click(within(firstRow).getByTestId('icon-emoji').closest('button')!)
     expect(firstRow.querySelector('[data-message-toolbar]')).toHaveClass('opacity-100')
     expect(secondRow.querySelector('[data-message-toolbar]')).toHaveClass('opacity-0')
+    act(() => mockComposerCallbacks.mock.calls.at(-1)![0].onCancelEdit())
+    fireEvent.click(within(secondRow).getByTestId('icon-reply').closest('button')!)
+    expect(mockComposerCallbacks.mock.calls.at(-1)![0].replyingTo.body).toBe('second twin')
+    expect(screen.getByTestId('message-composer')).not.toHaveAttribute('data-edit-id')
   })
 
   describe('Snapshots', () => {

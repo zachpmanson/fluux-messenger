@@ -7,8 +7,9 @@ import { iosHaptic } from '@/platform/ios/haptics'
  */
 import { useState, useMemo, useCallback, useRef, useEffect, useLayoutEffect, useContext, memo, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { format } from 'date-fns'
 import { Bookmark, CornerUpRight, AlertCircle, RefreshCw, Shield, ShieldCheck, ShieldX, ShieldAlert, Ear, UserX } from 'lucide-react'
-import { formatMessagePreview, formatXMPPError, forwardedFileName, getBareJid, type BaseMessage, type MentionReference, type Contact, type ContactIdentity, type RoomRole, type RoomAffiliation } from '@fluux/sdk'
+import { formatXMPPError, forwardFallbackRange, forwardQuoteText, forwardedCopyQuoteRange, isReadableSource, withoutForwardFallback, getBareJid, type BaseMessage, type Message, type RoomMessage, type MentionReference, type Contact, type ContactIdentity, type RoomRole, type RoomAffiliation } from '@fluux/sdk'
 import { useKeyDecisions } from '@/e2ee/openpgpTrustView'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { Avatar } from '../Avatar'
@@ -18,10 +19,10 @@ import { MessageToolbar } from './MessageToolbar'
 import { useForwardMessage } from './forwardMessageContext'
 import { ForwardedCopyCard } from './ForwardedCopyCard'
 import { RoomMessageLinkPreview } from './RoomMessageLinkPreview'
-import { forwardFallbackRange, forwardSourceIds, forwardableText, forwardedCopyFallbackRange, withoutForwardFallback } from '@/utils/forwardMessage'
 import { MessageBody } from './MessageBody'
 import { renderQuotePreview } from '@/utils/messageStyles'
 import { deriveCopyBody } from '@/utils/copyMessageBody'
+import { wordMessagePreview } from '@/utils/messagePreviewText'
 import { isSpamModerated } from '@/utils/spamModeration'
 import { EncryptedPlaceholder } from './EncryptedPlaceholder'
 import { UnsupportedEncryptionNotice } from './UnsupportedEncryptionNotice'
@@ -52,6 +53,7 @@ import { downloadAttachment } from '@/utils/download'
 import { roomMessageLinkFor } from '@/utils/roomMessageLink'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useSavedMessageAction } from './useSavedMessageAction'
+import { RoomReplyQuoteLayout } from './RoomReplyQuoteLayout'
 
 type ReplyQuoteCardStyle = CSSProperties & {
   '--fluux-quote-frame-color': string
@@ -65,8 +67,8 @@ function replyQuoteCardStyle(senderColor: string): ReplyQuoteCardStyle {
 }
 
 export interface MessageBubbleProps {
-  // Core message data (using BaseMessage interface)
-  message: BaseMessage
+  // Core message data, a chat or a room row
+  message: Message | RoomMessage
 
   // Display state
   showAvatar: boolean
@@ -75,7 +77,7 @@ export interface MessageBubbleProps {
   showToolbarForSelection?: boolean
   hideToolbar?: boolean
   isLastOutgoing: boolean
-  isLastMessage: boolean
+  replyDisabled?: boolean
   /**
    * Whether this row is the LAST in its avatar-group (the next message starts a
    * new group, or this is the last message). Combined with `showAvatar` (group
@@ -143,6 +145,8 @@ export interface MessageBubbleProps {
   readOnlyActions?: boolean
 
   // Reply context (view-specific rendering)
+  /** Only the live room timeline reserves quote geometry during cache resolution. */
+  roomQuotePending?: boolean
   replyContext?: {
     senderName: string
     senderColor: string
@@ -226,6 +230,8 @@ function arePropsEqual(prev: MessageBubbleProps, next: MessageBubbleProps): bool
   if (prev.message.isRetracted !== next.message.isRetracted) return false
   if (prev.message.isOutgoing !== next.message.isOutgoing) return false
   if (prev.message.deliveryError !== next.message.deliveryError) return false
+  // Forward captures the row, so a change in whether it can be read must replace the action.
+  if (isReadableSource(prev.message) !== isReadableSource(next.message)) return false
 
   // Reactions - compare stringified since object reference will differ
   const prevReactions = JSON.stringify(prev.message.reactions ?? {})
@@ -275,7 +281,7 @@ function arePropsEqual(prev: MessageBubbleProps, next: MessageBubbleProps): bool
   if (prev.showToolbarForSelection !== next.showToolbarForSelection) return false
   if (prev.hideToolbar !== next.hideToolbar) return false
   if (prev.isLastOutgoing !== next.isLastOutgoing) return false
-  if (prev.isLastMessage !== next.isLastMessage) return false
+  if (prev.replyDisabled !== next.replyDisabled) return false
   if (prev.isGroupEnd !== next.isGroupEnd) return false
   if (prev.isHovered !== next.isHovered) return false
   if ((prev.onReaction === undefined) !== (next.onReaction === undefined)) return false
@@ -291,6 +297,10 @@ function arePropsEqual(prev: MessageBubbleProps, next: MessageBubbleProps): bool
   if (prev.senderContact !== next.senderContact) return false
   if (prev.senderRole !== next.senderRole) return false
   if (prev.senderAffiliation !== next.senderAffiliation) return false
+
+  if (prev.roomQuotePending !== next.roomQuotePending) return false
+  if (next.roomQuotePending !== undefined && (prev.message.replyTo?.id !== next.message.replyTo?.id ||
+    prev.message.replyTo?.to !== next.message.replyTo?.to)) return false
 
   // Reply context - compare by reference (parent should memoize)
   if (prev.replyContext !== next.replyContext) {
@@ -350,7 +360,7 @@ export const MessageBubble = memo(function MessageBubble({
   showToolbarForSelection,
   hideToolbar,
   isLastOutgoing,
-  isLastMessage,
+  replyDisabled,
   isGroupEnd = true,
   isDarkMode,
   isHovered,
@@ -381,6 +391,7 @@ export const MessageBubble = memo(function MessageBubble({
   onRetry,
   onMediaLoad,
   readOnlyActions,
+  roomQuotePending,
   replyContext,
   mentions,
   nickname,
@@ -446,7 +457,7 @@ export const MessageBubble = memo(function MessageBubble({
   // A copy that is shown replaces the quote it came with; a copy that is missing, retracted or
   // still encrypted leaves the quote visible.
   const copyShown = !!message.forwarded && !message.isRetracted && !message.encryptedPayload && !message.unsupportedEncryption
-  const hideCopyQuote = copyShown && !!forwardedCopyFallbackRange(message)
+  const hideCopyQuote = copyShown && !!forwardedCopyQuoteRange(message)
   const shown = hideForwardFallback || hideCopyQuote ? withoutForwardFallback(message, mentions, hideCopyQuote) : { body: message.body, mentions }
   const [reactorEmoji, setReactorEmoji] = useState<string | null>(null)
   const [actionAnchor, setActionAnchor] = useState<HTMLElement | null>(null)
@@ -497,8 +508,6 @@ export const MessageBubble = memo(function MessageBubble({
     isOutgoing: message.isOutgoing,
     isPrivate: inThread,
     isLastOutgoing,
-    isLastMessage,
-    inThread,
     counterpartGone,
     isIrcGateway: isIrcGateway ?? false,
     canModerate: canModerate === true,
@@ -574,7 +583,8 @@ export const MessageBubble = memo(function MessageBubble({
     onMediaLoad?.()
   }
 
-  const { canReply, canEdit, canDelete } = actions
+  const { canEdit, canDelete } = actions
+  const canReply = actions.canReply && !replyDisabled && !readOnlyActions && !message.isRetracted
   const messageLink = roomMessageLinkFor(message, supportsMAM)
   const { isSaved, onToggleSaved, onRemoveSaved } = useSavedMessageAction(message)
   const hasSavedMarker = isSaved && !message.isRetracted
@@ -591,36 +601,15 @@ export const MessageBubble = memo(function MessageBubble({
   }, [])
   const onCopyMessageLink = messageLink ? () => { void copyToClipboard(messageLink) } : undefined
   // A source that cannot be read, such as an undecryptable one, is forwarded as a link only.
-  const readable = !message.isRetracted && !message.encryptedPayload && !message.unsupportedEncryption
-  // A message holding a copy forwards its displayed comment and the copied text as one readable quote.
+  const readable = isReadableSource(message)
   const forwardAttachment = readable && !message.deliveryError ? message.attachment : undefined
-  // A file without a caption is quoted by its name, so the forward still names its sender.
-  const fileName = forwardAttachment ? forwardedFileName(forwardAttachment) : ''
-  const sourceText = readable ? (copyShown ? forwardableText(shown.body, message.forwarded) : message.body) : ''
-  const forwardText = sourceText.trim() ? sourceText : fileName
-  const quotable = !!forwardText.trim()
-  // A room message forwards with its link; a one-to-one message has none, so it forwards its readable
-  // content. A message read from an encrypted chat is marked so it can only go into an encrypted chat.
-  const directForward = message.type === 'chat' && quotable && !message.deliveryError
+  // A room message forwards with its link; a one-to-one message has none, so it needs something to quote.
+  const directForward = message.type === 'chat' && !message.deliveryError && !!forwardQuoteText(message, forwardAttachment).trim()
   // A photo or file goes along as the file itself, whether the source is a room or a one-to-one chat.
   const onForward = forwardMessage && (messageLink || directForward) ? () => forwardMessage({
+    source: message.type === 'groupchat' ? { ...message, isPrivate: message.isPrivate === true } : message,
     ...(messageLink && { link: messageLink }),
     ...(forwardAttachment && { attachment: forwardAttachment }),
-    ...(quotable && { quote: {
-      // The displayed name can be the private contact-list name (a one-to-one sender, or a room
-      // sender who has left), which must not leave this device. Quote others by what they published:
-      // the occupant nick in a room, the address in a one-to-one chat. Your own name is already public.
-      author: message.isOutgoing ? senderName
-        : message.type === 'groupchat' ? (message.from.split('/').slice(1).join('/') || getBareJid(message.from))
-        : getBareJid(message.from),
-      text: forwardText,
-      ...(message.type === 'groupchat' && { from: message.from }),
-      ...(directForward && { from: getBareJid(message.from) }),
-      type: message.type,
-      timestamp: message.timestamp.getTime(),
-      ...forwardSourceIds(message, message.type === 'groupchat' ? getBareJid(message.from) : undefined),
-      ...(directForward && message.securityContext && { fromEncrypted: true }),
-    } }),
   }) : undefined
   const canCopyBody = !!message.body && !message.isRetracted && !message.encryptedPayload && !message.unsupportedEncryption
   const saveableAttachment = !message.isRetracted && !message.encryptedPayload ? message.attachment : undefined
@@ -628,6 +617,12 @@ export const MessageBubble = memo(function MessageBubble({
   useEffect(() => {
     if (!hasViewableReactions) setReactorEmoji(null)
   }, [hasViewableReactions])
+  useEffect(() => {
+    if (message.isRetracted) {
+      longPressFired.current = false
+      setShowActionSheet(false)
+    }
+  }, [message.isRetracted])
   const hasMessageActions = !message.isRetracted && (actions.canReact || canReply || canEdit || canDelete || canCopyBody || !!saveableAttachment || hasViewableReactions || !!messageLink || !!onForward || !!onToggleSaved)
 
   // Long-press (touch) → open the action menu; scrolling (touchmove) or lifting
@@ -701,12 +696,34 @@ export const MessageBubble = memo(function MessageBubble({
   useEffect(() => { if (!readable) messageMenu.close() }, [readable, messageMenu.close]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const showSenderHeader = showAvatar && !isActionMessage(message.body)
+  const quote = !message.isRetracted && replyContext && (
+    <button
+      type="button"
+      onClick={() => requestMessageTarget(replyContext.messageId)}
+      className="reply-quote-card flex items-start gap-1.5 py-1 pe-2 ps-2 mb-1.5 border-s-2 text-start min-w-0 max-w-full bg-fluux-bg-secondary hover:bg-fluux-hover/50 rounded-e transition-colors cursor-pointer select-none"
+      // Bulk-copy selection frames the reply card with its sender hue.
+      style={replyQuoteCardStyle(replyContext.senderColor)}
+    >
+      <CornerUpRight
+        className="rtl-mirror size-3.5 flex-shrink-0 mt-0.5"
+        style={{ color: replyContext.senderColor }}
+      />
+      <div className="text-sm text-fluux-muted min-w-0 max-w-full flex-1">
+        <span
+          className="font-medium"
+          style={{ color: replyContext.senderColor }}
+        ><NickText nick={replyContext.senderName} /></span>
+        <div className="reply-quote-preview min-w-0 max-w-full [overflow-wrap:anywhere] opacity-75 max-h-16 overflow-hidden">{renderQuotePreview(replyContext.body)}</div>
+      </div>
+    </button>
+  )
   return (
     <div
       ref={bubbleRef}
       data-message-id={message.id}
       data-message-from={senderName}
       data-message-time={formatTime(message.timestamp)}
+      data-message-date={format(message.timestamp, 'yyyy-MM-dd')}
       data-msg-saved-slot={hasSavedAction ? '' : undefined}
       data-message-body={deriveCopyBody(message, t)}
       data-hover-disabled={hasKeyboardSelection || isSelected || inThread ? '' : undefined}
@@ -813,7 +830,7 @@ export const MessageBubble = memo(function MessageBubble({
         onMouseDown={handleContentMouseDown}
         onContextMenu={handleContentContextMenu}
       >
-        {threadStart && (counterpartGone ? (
+        {threadStart && (!canReply ? (
           <div className="flex items-center gap-1.5 pb-1 text-xs font-medium text-fluux-private">
             <Ear className="size-3.5 shrink-0" />
             <span className="truncate"><NickSentence i18nKey="rooms.whisperThread" nick={whisperWith} /></span>
@@ -865,28 +882,9 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         )}
 
-        {/* Reply context - show what message this is replying to (hidden for retracted messages) */}
-        {!message.isRetracted && replyContext && (
-          <button
-            type="button"
-            onClick={() => requestMessageTarget(replyContext.messageId)}
-            className="reply-quote-card flex items-start gap-1.5 py-1 pe-2 ps-2 mb-1.5 border-s-2 text-start min-w-0 max-w-full bg-fluux-bg-secondary hover:bg-fluux-hover/50 rounded-e transition-colors cursor-pointer select-none"
-            // Bulk-copy selection frames the reply card with its sender hue.
-            style={replyQuoteCardStyle(replyContext.senderColor)}
-          >
-            <CornerUpRight
-              className="rtl-mirror size-3.5 flex-shrink-0 mt-0.5"
-              style={{ color: replyContext.senderColor }}
-            />
-            <div className="text-sm text-fluux-muted min-w-0 max-w-full flex-1">
-              <span
-                className="font-medium"
-                style={{ color: replyContext.senderColor }}
-              ><NickText nick={replyContext.senderName} /></span>
-              <div className="reply-quote-preview min-w-0 max-w-full [overflow-wrap:anywhere] opacity-75 max-h-16 overflow-hidden">{renderQuotePreview(replyContext.body)}</div>
-            </div>
-          </button>
-        )}
+        {roomQuotePending !== undefined && message.type === 'groupchat'
+          ? <RoomReplyQuoteLayout message={message} pending={roomQuotePending}>{quote}</RoomReplyQuoteLayout>
+          : quote}
 
         {/* Collapsible wrapper for long messages */}
         <CollapsibleContent messageId={messageRowId(message) ?? message.id} wrapIdentity={wrapIdentity} hasMedia={!!(message.attachment || message.linkPreview)}>
@@ -1087,7 +1085,7 @@ export const MessageBubble = memo(function MessageBubble({
 
       {/* Touch action menu — opened by a long press.
           Mounted only while open so the list never carries one menu per row. */}
-      {showActionSheet && (
+      {showActionSheet && !message.isRetracted && (
         <MessageActionSheet
           open
           anchor={actionAnchor}
@@ -1193,6 +1191,7 @@ export function buildReplyContext<T extends BaseMessage>(
   getSenderName: (msg: T | undefined, fallbackId: string | undefined) => string,
   getSenderColor: (msg: T | undefined, fallbackId: string | undefined, isDarkMode?: boolean) => string,
   getAvatarInfo: (msg: T | undefined, fallbackId: string | undefined) => { avatarUrl?: string; avatarIdentifier: string },
+  t: Parameters<typeof wordMessagePreview>[1],
   isDarkMode?: boolean
 ): MessageBubbleProps['replyContext'] {
   if (!message.replyTo || originalMessage === null || (originalMessage && isSpamModerated(originalMessage))) return undefined
@@ -1200,10 +1199,10 @@ export function buildReplyContext<T extends BaseMessage>(
   const fallbackId = message.replyTo.to
   const senderName = getSenderName(originalMessage, fallbackId)
   const senderColor = getSenderColor(originalMessage, fallbackId, isDarkMode)
-  // Use formatMessagePreview for consistent display (handles attachments, styling, etc.)
+  // The same wording as list previews (attachments, styling, etc.), keeping a leading quote of a non-reply
   const body = (originalMessage?.isRetracted && message.replyTo.fallbackBody)
-    || (originalMessage ? formatMessagePreview(originalMessage) : message.replyTo.fallbackBody)
-    || 'Original message not found'
+    || (originalMessage ? wordMessagePreview(originalMessage, t) : message.replyTo.fallbackBody)
+    || t('chat.originalMessageNotFound')
   const { avatarUrl, avatarIdentifier } = getAvatarInfo(originalMessage, fallbackId)
 
   const messageId = (originalMessage?.type === 'groupchat' ? messageRowRef(originalMessage) : originalMessage?.id)

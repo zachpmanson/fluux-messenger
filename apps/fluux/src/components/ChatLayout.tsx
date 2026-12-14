@@ -23,13 +23,14 @@ const StrangerRequestPreviewView = lazy(() => import('./StrangerRequestPreviewVi
 import { ShortcutHelp } from './ShortcutHelp'
 import { CommandPalette } from './CommandPalette'
 import { AppBar } from './AppBar'
+import { platform } from '@/platform'
 import { ToastContainer } from './ToastContainer'
 import { CreateRoomModal } from './CreateRoomModal'
 import { BrowseRoomsModal } from './BrowseRoomsModal'
 import { BrandMark } from './brand/BrandMark'
 import {
   // Vanilla stores for imperative .getState() access
-  chatStore, roomStore, consoleStore, adminStore, rosterStore, searchStore,
+  chatStore, roomStore, pinnedStore, consoleStore, adminStore, rosterStore, searchStore,
   useRosterActions, useEvents, useBlocking, getBareJid, getLocalPart, getDomain,
   useChatActions, useRoomActions, useXMPPContext, getStorageScopeJid,
   type Contact, type Conversation, type AdminCategory
@@ -38,6 +39,7 @@ import { getActiveMessageListController } from './conversation/activeMessageList
 import { useMessageRequestPreviewStore } from '@/stores/messageRequestPreviewStore'
 // React hook wrappers for reactive subscriptions
 import { useCacheMigration, useChatStore, useRoomStore, useRosterStore, useConnectionStore, useConsoleStore, useAdminStore, useSearchStore } from '@fluux/sdk/react'
+import { toggleConversationPin, useAppBarShown } from '@/hooks/usePinnedConversations'
 import { useNotificationBadge } from '@/hooks/useNotificationBadge'
 import { useDesktopNotifications } from '@/hooks/useDesktopNotifications'
 import { useWebPush } from '@/hooks/useWebPush'
@@ -54,7 +56,7 @@ import { useSavedOpener } from '@/hooks/useSavedOpener'
 import { useReactionNotifications } from '@/hooks/useReactionNotifications'
 import { reportStartupShell } from '@/utils/startupRecovery'
 import { useEasterEggNotifications } from '@/hooks/useEasterEggNotifications'
-import { useFocusZones, useViewNavigation, useIsSmallScreen, isMobileWeb, isSmallScreen, useWindowVisibility, useRouteSync, useDayBoundaryWatcher, type FocusZoneRefs } from '@/hooks'
+import { useFocusZones, useViewNavigation, usePaneMode, getPaneMode, occupantsCoverRoom, isMobileWeb, useWindowVisibility, useRouteSync, useDayBoundaryWatcher, type FocusZoneRefs } from '@/hooks'
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts'
 import { resolveEncryptionSubPage } from './settings-components/encryptionPages'
 import { useIosPaneNavigation } from '@/hooks/useIosPaneNavigation'
@@ -273,7 +275,13 @@ function ChatLayoutContent() {
   const chatActivationPending = useChatStore((s) => s.activationPending)
   const roomActivationPending = useRoomStore((s) => s.activationPending)
   const searchPreviewResult = useSearchStore((s) => s.previewResult)
-  const isSmallViewport = useIsSmallScreen()
+  const paneMode = usePaneMode()
+  const isSmallViewport = paneMode === 'one'
+  // Slide-over layout: the list slides over the conversation, opened from the rail.
+  const [slideListOpen, setSlideListOpen] = useState(false)
+  useEffect(() => {
+    if (paneMode !== 'slide-over') setSlideListOpen(false)
+  }, [paneMode])
   // Read-only message-request preview (transient; set by the Message-requests banner).
   const previewJid = useMessageRequestPreviewStore((s) => s.previewJid)
   const setPreviewJid = useMessageRequestPreviewStore((s) => s.setPreviewJid)
@@ -569,7 +577,7 @@ function ChatLayoutContent() {
     if (conversationCount === 0) return
 
     // Skip auto-selection on mobile web - let user choose from sidebar
-    if (isMobileWeb()) {
+    if (isMobileWeb() || getPaneMode() === 'slide-over') {
       hasAutoSelectedRef.current = true // Mark as handled to prevent future attempts
       return
     }
@@ -619,7 +627,7 @@ function ChatLayoutContent() {
     if (activeRoomJid) return
     if (roomCount === 0) return
 
-    if (isMobileWeb()) {
+    if (isMobileWeb() || getPaneMode() === 'slide-over') {
       hasAutoSelectedRoomRef.current = true
       return
     }
@@ -726,6 +734,16 @@ function ChatLayoutContent() {
     }
   }
 
+  // A pinned conversation opens the way a command-palette result does.
+  // Stable identity: AppBar is memoized and must not re-render with every layout render.
+  const latestSidebarViewChange = useRef(handleSidebarViewChange)
+  useLayoutEffect(() => { latestSidebarViewChange.current = handleSidebarViewChange })
+  const openPinned = useCallback((view: 'messages' | 'rooms', jid: string) => latestSidebarViewChange.current(view, jid), [])
+  const openPinnedByIndex = (index: number) => {
+    const pin = pinnedStore.getState().pins[index]
+    if (pin) openPinned(pin.kind === 'room' ? 'rooms' : 'messages', pin.jid)
+  }
+
   // Handle creating quick chat from keyboard shortcut
   const handleCreateQuickChat = () => {
     navigateToRooms()
@@ -803,6 +821,13 @@ function ChatLayoutContent() {
   // backgrounded conversation read while Settings or a stranger-request preview
   // is what's actually displayed.
   const isConversationViewDisplayed = sidebarView !== 'settings' && !previewJid
+  // Alt+P pins or unpins the conversation on screen: the room, else the chat, when a conversation view is displayed.
+  const appBarShown = useAppBarShown()
+  const togglePinOfDisplayedConversation = () => {
+    if (!isConversationViewDisplayed) return
+    if (activeRoomJid) toggleConversationPin(activeRoomJid, 'room')
+    else if (activeConversationId) toggleConversationPin(activeConversationId, 'chat')
+  }
   const onConversationEscape = useCallback((): boolean => {
     if (!isConversationViewDisplayed) return false
     if (activeRoomJid) {
@@ -818,8 +843,52 @@ function ChatLayoutContent() {
     return true
   }, [isConversationViewDisplayed, activeRoomJid, activeConversationId, markRoomRead, markChatRead])
 
+  const handleChatBack = () => {
+    hasAutoSelectedRef.current = true
+    void activateConversation(null)
+    navigateToMessages(undefined, { replace: true })
+  }
+
+  const handleRoomBack = () => {
+    hasAutoSelectedRoomRef.current = true
+    void activateRoom(null)
+    navigateToRooms(undefined, { replace: true })
+  }
+
+  const focusListAfterClose = useRef<'messages' | 'rooms' | null>(null)
+  const closeConversation = () => {
+    if (previewJid || (sidebarView !== 'messages' && sidebarView !== 'rooms')) return
+    if (document.activeElement?.closest('[data-xmpp-console]')) return
+    const pane = mobileMainRef.current
+    if (pane?.querySelector('[data-block-conversation-close]')) return
+
+    const selected = sidebarView === 'messages'
+      ? activeConversationId || chatActivationPending || activeJid
+      : activeRoomJid || roomActivationPending || activeJid
+    if (!selected) return
+
+    if (pane?.contains(document.activeElement)) focusListAfterClose.current = sidebarView
+    if (sidebarView === 'messages') handleChatBack()
+    else handleRoomBack()
+  }
+
+  useLayoutEffect(() => {
+    const view = focusListAfterClose.current
+    if (!view) return
+    if (view === sidebarView && (hasActiveContent || activeJid)) return
+    focusListAfterClose.current = null
+    // In a narrow window the list is hidden until the detail unmounts.
+    if (view === sidebarView && document.activeElement === document.body) {
+      sidebarListRef.current?.focus({ preventScroll: true })
+    }
+  }, [sidebarView, hasActiveContent, activeJid])
+
   const shortcuts = useKeyboardShortcuts({
     onToggleShortcutHelp: toggleShortcutHelp,
+    // The web app leaves Ctrl+1-9 to the browser's tabs.
+    onOpenPinned: platform().shell === 'desktop' ? openPinnedByIndex : undefined,
+    onTogglePin: appBarShown ? togglePinOfDisplayedConversation : undefined,
+    onCloseConversation: closeConversation,
     onToggleConsole: toggleConsole,
     onOpenSettings: () => handleSidebarViewChange('settings'),
     onQuitApp: handleQuitApp,
@@ -852,28 +921,30 @@ function ChatLayoutContent() {
     },
   })
 
-  // Note: We intentionally don't disconnect on window close/hide.
-  // On desktop (Tauri), clicking close hides the window but keeps the app running.
-  // The XMPP connection stays active in the background for notifications.
-  // Disconnect only happens via explicit user action (menu) or app quit.
-
-  const handleChatBack = () => {
-    hasAutoSelectedRef.current = true
-    void activateConversation(null)
-    navigateToMessages(undefined, { replace: true })
-  }
-
-  const handleRoomBack = () => {
-    hasAutoSelectedRoomRef.current = true
-    void activateRoom(null)
-    navigateToRooms(undefined, { replace: true })
-  }
-
   // Identity of what the main pane shows: a crash there clears once the user moves elsewhere.
   const mainViewKey = [
     sidebarView, settingsCategory, previewJid, activeRoomJid, activeConversationId,
     selectedContact?.jid, adminCategory, searchPreviewResult ? 'search' : null,
   ].join('|')
+  // The slide-over list closes when what the main pane shows changes within a view (a row, a
+  // dialog's new chat, a notification, another search result), but stays open when the rail only
+  // switches the view. A rail switch restores the remembered conversation or room asynchronously,
+  // so a pending activation counts as its target already landing.
+  const chatLanding = useChatStore((s) => s.activationPending ? s.activationTarget : s.activeConversationId)
+  const roomLanding = useRoomStore((s) => s.activationPending ? s.activationTarget : s.activeRoomJid)
+  const slideKey = [
+    settingsCategory, previewJid, roomLanding, chatLanding, selectedContact?.jid, adminCategory, searchPreviewResult?.indexId,
+  ].join('|')
+  const slideSeen = useRef({ view: sidebarView, key: slideKey })
+  useEffect(() => {
+    const seen = slideSeen.current
+    slideSeen.current = { view: sidebarView, key: slideKey }
+    if (seen.view === sidebarView && seen.key !== slideKey) setSlideListOpen(false)
+  }, [sidebarView, slideKey])
+  // A list docked beside an empty main pane is not the modal list the rail opened.
+  useEffect(() => {
+    if (!hasActiveContent) setSlideListOpen(false)
+  }, [hasActiveContent])
   const mainViewBack = sidebarView === 'settings' ? handleSettingsBack
     : previewJid ? () => setPreviewJid(null)
     : activeRoomJid ? handleRoomBack
@@ -911,9 +982,12 @@ function ChatLayoutContent() {
     },
   )
   const previewBack = mainPane.preview
+  // The list shows over the conversation while chosen; with no conversation open it stays docked.
+  const slideListModal = paneMode === 'slide-over' && hasActiveContent && slideListOpen
+  const slideListShown = paneMode === 'slide-over' && (slideListModal || !hasActiveContent)
   // On a small screen the member list covers the room, which stays mounted underneath so the
   // same edge swipe reveals it.
-  const mobileOccupants = !!activeRoomJid && showRoomOccupants && isSmallScreen()
+  const mobileOccupants = !!activeRoomJid && showRoomOccupants && occupantsCoverRoom()
   const occupantsPane = useIosPaneNavigation(
     occupantPaneRef,
     mobileOccupants,
@@ -1168,16 +1242,17 @@ function ChatLayoutContent() {
       {/* Desktop window app bar — hosts macOS traffic lights + nav/search/settings.
           On the desktop app it always renders (even in a narrow window); on the
           web it renders null on mobile, where the single-pane layout owns nav. */}
-      <AppBar />
+      <AppBar onOpenPinned={openPinned} />
 
       {/* Main content area */}
       <div className={`chrome-frame flex flex-1 min-h-0 ${previewBack ? 'relative overflow-hidden' : ''}`}>
         {/* Left Sidebar - Conversations */}
         {/* Hidden on mobile when conversation or room is active, full width on mobile */}
-        <div className={`${previewBack ? 'absolute inset-0 flex w-full' : adminHasMainContent ? 'flex w-auto' : hasActiveContent ? 'hidden md:flex w-full' : 'flex w-full'} md:w-auto`} inert={previewBack || undefined} aria-hidden={previewBack || undefined} data-testid="sidebar-pane">
+        <div className={`${previewBack ? 'absolute inset-0 flex w-full' : adminHasMainContent ? 'flex w-auto' : hasActiveContent ? 'hidden multi-pane:flex w-full' : 'flex w-full'} multi-pane:w-auto`} inert={previewBack || undefined} aria-hidden={previewBack || undefined} data-testid="sidebar-pane">
           <RegionErrorBoundary region="sidebar" variant="panel" resetKey={sidebarView}>
           <Sidebar
             mobileRailOnly={!!adminHasMainContent}
+            slideOver={{ shown: slideListShown, modal: slideListModal, onChange: setSlideListOpen }}
             onSelectContact={handleSelectContact}
             onStartChat={handleStartConversation}
             onStartChatWithJid={handleStartChatWithJid}
@@ -1193,9 +1268,19 @@ function ChatLayoutContent() {
           </RegionErrorBoundary>
         </div>
 
+        {/* Slide-over layout: the dimmed conversation behind the open list; a tap on it closes the list */}
+        {slideListModal && (
+          <div
+            data-testid="slide-over-backdrop"
+            aria-hidden="true"
+            className="fixed inset-0 z-30 bg-black/40"
+            onClick={() => setSlideListOpen(false)}
+          />
+        )}
+
         {/* Main Content Area */}
         {/* Hidden on mobile when no conversation/room selected */}
-        <main ref={mobileMainRef} className={`${hasActiveContent ? 'flex' : 'hidden md:flex'} ${previewBack ? 'relative z-10 shadow-[-8px_0_24px_rgba(0,0,0,0.18)]' : mobileOccupants ? 'relative' : ''} content-panel flex-1 flex-col bg-fluux-chat min-w-0 min-h-0`}>
+        <main ref={mobileMainRef} inert={slideListModal || undefined} className={`${hasActiveContent ? 'flex' : 'hidden multi-pane:flex'} ${previewBack ? 'relative z-10 shadow-[-8px_0_24px_rgba(0,0,0,0.18)]' : mobileOccupants ? 'relative' : ''} content-panel edge-top flex-1 flex-col bg-fluux-chat min-w-0 min-h-0`}>
           <RegionErrorBoundary region="main" resetKey={mainViewKey} onBack={mainViewBack}>
           {sidebarView === 'settings' ? (
             // One stable tree for every settings screen, so crossing the breakpoint or opening a
@@ -1249,7 +1334,7 @@ function ChatLayoutContent() {
               covered={mobileOccupants && !previewOccupantsBack}
               onCloseMobileOccupants={() => occupantsPane.back(() => setShowRoomOccupants(false))}
               renderMobileOccupants={mobileOccupants ? (panel) => (
-                <div ref={occupantPaneRef} className={`absolute inset-0 z-10 flex flex-col bg-fluux-chat ${previewOccupantsBack ? 'shadow-[-8px_0_24px_rgba(0,0,0,0.18)]' : ''}`}>
+                <div ref={occupantPaneRef} className={`edge-top absolute inset-0 z-10 flex flex-col bg-fluux-chat ${previewOccupantsBack ? 'shadow-[-8px_0_24px_rgba(0,0,0,0.18)]' : ''}`}>
                   {panel}
                 </div>
               ) : undefined}

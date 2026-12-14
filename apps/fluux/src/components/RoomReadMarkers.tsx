@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { MessageRowRef, RoomReader, RoomReadMarkers } from '@fluux/sdk'
@@ -22,10 +22,11 @@ export function RoomReadSharing({ markers, roomJid }: { markers: SharingPort; ro
   const saving = remoteSaving || pending?.markers === markers && pending.room === roomJid
   useEffect(() => markers.watchConsent(roomJid), [markers, roomJid])
   const label = t('readMarkers.shareInRoom')
+  const id = useId()
   return (
     <div className="space-y-2">
-      <SettingsRow label={label} description={t('readMarkers.roomDescription')}>
-        <Toggle checked={checked} aria-label={label} loading={saving} preserveFocusWhileLoading
+      <SettingsRow label={label}>
+        <Toggle checked={checked} aria-label={label} aria-describedby={`${id}-privacy ${id}-off`} loading={saving} preserveFocusWhileLoading
           onChange={async enabled => {
             if (pendingSave.current?.markers === markers && pendingSave.current.room === roomJid) return
             const choice = { markers, room: roomJid }
@@ -37,28 +38,47 @@ export function RoomReadSharing({ markers, roomJid }: { markers: SharingPort; ro
             }
           }} />
       </SettingsRow>
-      <p className="px-4 text-xs text-fluux-muted">{t('readMarkers.sharedChoice')}</p>
       {error && <p role="alert" className="px-4 text-xs text-fluux-error">{t(error === 'remote' ? 'readMarkers.syncFailed' : 'readMarkers.saveFailed')}</p>}
-      <p className="px-4 text-xs text-fluux-muted">{t('readMarkers.offHidesReaders')}</p>
-      <p className="px-4 text-xs text-fluux-muted">{t('readMarkers.metadata')}</p>
+      <p id={`${id}-privacy`} className="px-4 text-xs text-fluux-muted">{t('readMarkers.metadata')}</p>
+      <p id={`${id}-off`} className="px-4 text-xs text-fluux-muted">{t('readMarkers.offHidesReaders')}</p>
+      <p className="px-4 text-xs text-fluux-muted">{t('readMarkers.sharedChoice')}</p>
+      <details key={roomJid} className="px-4 text-xs text-fluux-muted">
+        <summary className="focus-ring rounded-sm cursor-pointer hover:text-fluux-text">{t('readMarkers.sharingRequirements')}</summary>
+        <p className="mt-2">{t('readMarkers.roomDescription')}</p>
+      </details>
     </div>
   )
 }
 
+export function roomReadMarkerPresentation(markers: Pick<RoomReadMarkers, 'sharingState'>, roomJid: string) {
+  const consent = markers.sharingState(roomJid)
+  if (consent.enabled) return 'show'
+  return consent.foregroundPending ? 'reserve' : 'hide'
+}
+
+const noReaders: readonly RoomReader[] = []
+
 /** Per-row subscriptions keep peer advances out of the message-body render path. */
 export const RoomReadBadge = memo(function RoomReadBadge({ markers, roomJid, row }: {
-  markers: Pick<RoomReadMarkers, 'subscribe' | 'readers' | 'isEnabledFor'>; roomJid: string; row: MessageRowRef
+  markers: Pick<RoomReadMarkers, 'subscribe' | 'readers' | 'sharingState'>; roomJid: string; row: MessageRowRef
 }) {
   const { t, i18n } = useTranslation()
-  const read = useCallback(() => markers.readers(roomJid, row), [markers, roomJid, row])
+  const read = useCallback(() => {
+    const presentation = roomReadMarkerPresentation(markers, roomJid)
+    return presentation === 'show' ? markers.readers(roomJid, row) : presentation
+  }, [markers, roomJid, row])
   const reconcileRowLayout = useContext(RowLayoutContext)
-  const snapshot = useSyncExternalStore(markers.subscribe, read)
-  const readSharing = useCallback(() => markers.isEnabledFor(roomJid), [markers, roomJid])
-  const sharing = useSyncExternalStore(markers.subscribe, readSharing)
+  const view = useSyncExternalStore(markers.subscribe, read)
+  const sharing = typeof view !== 'string'
+  const snapshot = sharing ? view : noReaders
+  const [lineHeight, setLineHeight] = useState(0)
+  const reservedHeight = view === 'reserve' ? lineHeight : 0
+  const hasLine = snapshot.length > 0 || reservedHeight > 0
+  if (!hasLine && lineHeight) setLineHeight(0)
   const hadLine = useRef(false)
   useLayoutEffect(() => {
-    if (snapshot.length || hadLine.current) reconcileRowLayout?.()
-    hadLine.current = snapshot.length > 0
+    if (hasLine || hadLine.current) reconcileRowLayout?.()
+    hadLine.current = hasLine
   })
   useLayoutEffect(() => () => {
     // A removed marker has no post-commit effect. This microtask runs after
@@ -95,6 +115,7 @@ export const RoomReadBadge = memo(function RoomReadBadge({ markers, roomJid, row
         if (node.getBoundingClientRect().width <= available) fit = Number(node.dataset.names)
       }
       setFitting(previous => previous === fit ? previous : fit)
+      setLineHeight(element.getBoundingClientRect().height)
     }
     const observer = new ResizeObserver(() => {
       measure()
@@ -119,6 +140,9 @@ export const RoomReadBadge = memo(function RoomReadBadge({ markers, roomJid, row
     })
   }, [openReaders])
 
+  // Keep only the former line's geometry until a fresh decision arrives.
+  // Removing its names and controls must not change virtual row measurements.
+  if (reservedHeight) return <div aria-hidden="true" style={{ height: reservedHeight }} />
   if (!sharing || !readers.length && !openReaders) return null
   return (
     <>

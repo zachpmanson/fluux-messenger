@@ -7,11 +7,14 @@
  * behaviour that drifts between the two fails here by name. Entity-specific behaviour
  * (occupants, bookmarks, conversation lists) stays in each store's own suites.
  */
+import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { chatStore } from './chatStore'
 import { roomStore } from './roomStore'
 import { _resetStorageScopeForTesting } from '../utils/storageScope'
 import { setResidentWindowSize } from './shared/residentWindow'
+import { setSlowStageSink } from '../utils/measure'
 import { _clearAllTransientForTesting } from './shared/transientUnread'
 import { _clearRetractedIdentitiesForTesting } from '../utils/retractedIdentities'
 import type { Message, RoomMessage } from '../core/types'
@@ -99,7 +102,7 @@ const chatSurface: TimelineSurface = {
     chatStore.setState({
       conversationEntities: new Map(), conversationMeta: new Map(), conversations: new Map(),
       messages: new Map(), activeConversationId: null, archivedConversations: new Set(),
-      firstNewMessageMarkers: new Map(), windowAtLiveEdge: new Map(), mamQueryStates: new Map(),
+      firstNewMessageMarkers: new Map(), windowAtLiveEdge: new Map(), mamQueryStates: new Map(), pendingRetractions: new Map(),
       conversationGaps: new Map(), drafts: new Map(), activeAnimation: null, targetMessageId: null,
     })
   },
@@ -468,11 +471,18 @@ describe.each([chatSurface, roomSurface])('timeline scenarios: $name store', (s)
 
   describe('pending retractions', () => {
     it('records a retraction that arrived before its target and tombstones the target on arrival', async () => {
-      s.recordPendingRetraction('late-target')
-      expect(s.pendingRetractionCount()).toBe(1)
-      await s.add(s.message('late-target', '2024-01-15T10:00:00Z', { from: s.name === 'chat' ? s.id : `${s.id}/alice` }))
-      await Promise.resolve()
-      expect(s.getMessage('late-target')?.isRetracted).toBe(true)
+      // Applying a lower-tier chat reference needs a readable archive to rule out a stronger match.
+      vi.stubGlobal('indexedDB', new IDBFactory())
+      messageCache._resetDBForTesting()
+      try {
+        s.recordPendingRetraction('late-target')
+        expect(s.pendingRetractionCount()).toBe(1)
+        await s.add(s.message('late-target', '2024-01-15T10:00:00Z', { from: s.name === 'chat' ? s.id : `${s.id}/alice` }))
+        await vi.waitFor(() => expect(s.getMessage('late-target')?.isRetracted).toBe(true))
+      } finally {
+        messageCache._resetDBForTesting()
+        vi.unstubAllGlobals()
+      }
     })
   })
 
@@ -504,6 +514,18 @@ describe.each([chatSurface, roomSurface])('timeline scenarios: $name store', (s)
       const read = await s.loadAround('a2')
       expect(ids(read)).toEqual(['a1', 'a2', 'a3'])
       expect(ids(s.window())).toEqual(['a1', 'a2', 'a3'])
+    })
+
+    // FLM-1041 part 2: opening at an anchor waits on this read, so a slow one must be named.
+    it('reports a slow around read as a cache wait', async () => {
+      const stages: string[] = []
+      setSlowStageSink((name) => stages.push(name), 0)
+      try {
+        await s.loadAround('a2')
+      } finally {
+        setSlowStageSink(null)
+      }
+      expect(stages).toContain(`cacheLoad:${s.name}`)
     })
 
     it('returns nothing and leaves the window alone when the around read is empty', async () => {
