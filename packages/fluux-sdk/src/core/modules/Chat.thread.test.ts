@@ -9,7 +9,7 @@ import type { E2EEManager } from '../e2ee/E2EEManager'
 import { MAM } from './MAM'
 import type { ModuleDependencies } from './BaseModule'
 import { createMockPresenceReader, createMockRoom, createMockStores } from '../test-utils'
-import { NS_DISCO_INFO, NS_EME, NS_FALLBACK, NS_FORWARD, NS_HATS, NS_MAM, NS_MUC, NS_MUC_USER, NS_OCCUPANT_ID, NS_REPLY } from '../namespaces'
+import { NS_DISCO_INFO, NS_EME, NS_FALLBACK, NS_FORWARD, NS_HATS, NS_MAM, NS_MENTION_ALL, NS_MUC, NS_MUC_USER, NS_OCCUPANT_ID, NS_REFERENCE, NS_REPLY } from '../namespaces'
 import type { Room } from '../types'
 
 const roomJid = 'team@conference.example.org'
@@ -275,13 +275,35 @@ describe('groupchat threads', () => {
     h.muc.cleanup()
   })
 
-  it('sends a quote with the exact thread token and room-assigned reply ID, awaiting the matching self-echo', async () => {
+  it('serializes mention references and the room-wide marker in a plain thread reply', async () => {
+    const h = harness()
+    const pending = h.chat.sendMessage(roomJid, '🙂 @Bob @all', { threadId: token, references: [
+      { type: 'mention', begin: 3, end: 7, uri: `xmpp:${roomJid}/Bob` },
+      { type: 'mention', begin: 8, end: 12, uri: `xmpp:${roomJid}` },
+    ] })
+    const sent = h.send.mock.calls[0][0]
+    const stanza = parse(sent.toString())
+    expect(stanza.getChildText('thread')).toBe(token)
+    expect(stanza.getChild('reply', NS_REPLY)).toBeUndefined()
+    expect(stanza.getChild('mention-all', NS_MENTION_ALL)).toBeDefined()
+    expect(stanza.getChildren('reference', NS_REFERENCE).map(child => child.attrs)).toEqual([
+      { xmlns: NS_REFERENCE, begin: '2', end: '6', type: 'mention', uri: `xmpp:${roomJid}/Bob` },
+      { xmlns: NS_REFERENCE, begin: '7', end: '11', type: 'mention', uri: `xmpp:${roomJid}` },
+    ])
+    h.chat.handle(xml('message', { from: `${roomJid}/Alice`, type: 'groupchat', id: sent.attrs.id }, ...sent.children))
+    await expect(pending).resolves.toBe(sent.attrs.id)
+  })
+
+  it('sends a quoted mention with the exact thread token and room-assigned reply ID, awaiting the matching self-echo', async () => {
     const h = harness()
     const accepted = vi.fn()
     const to = `${roomJid}/Bob`
     const validateRoomThreadQuoteBeforeWrite = vi.fn(() => true)
-    const pending = h.chat.sendMessage(roomJid, 'New text', {
+    const body = '🙂 @Bob'
+    const prefix = '> Bob wrote:\n> Quoted 🙂 text\n'
+    const pending = h.chat.sendMessage(roomJid, body, {
       threadId: token, replyTo: { id: 'sender-id', stanzaId: 'Room & Reply ID', to, fallback: { author: 'Bob', body: 'Quoted 🙂 text' } },
+      references: [{ type: 'mention', begin: 3, end: 7, uri: `xmpp:${roomJid}/Bob` }],
       validateRoomThreadQuoteBeforeWrite,
     }).then(accepted)
     await Promise.resolve()
@@ -291,8 +313,14 @@ describe('groupchat threads', () => {
     expect(stanza.attrs).toMatchObject({ to: roomJid, type: 'groupchat' })
     expect(stanza.getChildText('thread')).toBe(token)
     expect(stanza.getChild('reply', NS_REPLY)?.attrs).toEqual({ xmlns: NS_REPLY, id: 'Room & Reply ID', to })
-    expect(stanza.getChild('fallback', NS_FALLBACK)?.attrs.for).toBe(NS_REPLY)
-    expect(stanza.getChildText('body')).toBe('> Bob wrote:\n> Quoted 🙂 text\nNew text')
+    const fallback = stanza.getChild('fallback', NS_FALLBACK)
+    const prefixLength = [...prefix].length
+    expect(fallback?.attrs.for).toBe(NS_REPLY)
+    expect(fallback?.getChild('body')?.attrs).toEqual({ start: '0', end: String(prefixLength) })
+    expect(stanza.getChildText('body')).toBe(prefix + body)
+    expect(stanza.getChild('reference', NS_REFERENCE)?.attrs).toEqual({
+      xmlns: NS_REFERENCE, begin: String(prefixLength + 2), end: String(prefixLength + 6), type: 'mention', uri: `xmpp:${roomJid}/Bob`,
+    })
     expect(accepted).not.toHaveBeenCalled()
     const echo = (threadId: string, room = roomJid) => xml('message', { from: `${room}/Alice`, type: 'groupchat', id: sent.attrs.id },
       ...sent.children.filter(child => typeof child !== 'string' && child.name !== 'thread'), xml('thread', {}, threadId))
@@ -304,7 +332,7 @@ describe('groupchat threads', () => {
     await pending
     expect(accepted).toHaveBeenCalledExactlyOnceWith(sent.attrs.id)
     expect(h.emit).toHaveBeenCalledWith('room:message', expect.objectContaining({ roomJid, message: expect.objectContaining({
-      threadId: token, body: 'New text', replyTo: expect.objectContaining({ id: 'Room & Reply ID', to }),
+      threadId: token, body, replyTo: expect.objectContaining({ id: 'Room & Reply ID', to }),
     }) }))
   })
 

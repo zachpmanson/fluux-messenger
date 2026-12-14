@@ -53,6 +53,8 @@ export interface RoomComposerEditorProps {
   references: readonly MentionReference[]
   placeholder: string
   ariaProps: ComposerAutocompleteAriaProps
+  readOnly?: boolean
+  tabIndex?: number
   /** Receives the root element, which doubles as the composer's input element. */
   mergedRef: (node: ComposerInputElement | null) => void
   /** The editor's own edit: the text and the mentions it now holds. */
@@ -99,7 +101,7 @@ function exposeInputApi(root: HTMLElement, editor: LexicalEditor): ComposerInput
 }
 
 export function RoomComposerEditor(props: RoomComposerEditorProps) {
-  const { value, references, placeholder, ariaProps } = props
+  const { value, references, placeholder, ariaProps, readOnly = false, tabIndex } = props
   const rootRef = useRef<HTMLDivElement | null>(null)
   const latest = useRef(props)
   latest.current = props
@@ -195,7 +197,6 @@ export function RoomComposerEditor(props: RoomComposerEditorProps) {
       tag: EXTERNAL_TAG,
     })
     editor.setRootElement(root)
-    editor.setEditable(true)
     latest.current.mergedRef(input)
 
     cleanups.push(
@@ -243,6 +244,8 @@ export function RoomComposerEditor(props: RoomComposerEditorProps) {
       latest.current.mergedRef(null)
     }
   }, [editor])
+
+  useLayoutEffect(() => { editor.setEditable(!readOnly) }, [editor, readOnly])
 
   // A `value` the editor did not produce (draft restore, edit prefill, clearing
   // after send, a mention or emoji inserted by the composer) is written into it.
@@ -295,7 +298,9 @@ export function RoomComposerEditor(props: RoomComposerEditorProps) {
       <div
         ref={rootRef}
         // Lexical drives the contents; React must never render children here.
-        contentEditable
+        contentEditable={!readOnly}
+        tabIndex={tabIndex}
+        aria-readonly={readOnly || undefined}
         suppressContentEditableWarning
         aria-multiline="true"
         aria-placeholder={placeholder}
