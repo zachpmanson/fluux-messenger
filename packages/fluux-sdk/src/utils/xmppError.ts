@@ -112,11 +112,13 @@ export function formatXMPPError(error: XMPPStanzaError): string {
  * Check whether a caught error carries the given RFC 6120 defined condition.
  *
  * xmpp.js iqCaller rejections are StanzaErrors exposing `.condition`
- * (e.g. 'forbidden'); the error message is checked as a fallback for
- * errors that only carry the condition in their text.
+ * (e.g. 'forbidden'); the error message is checked only for errors that carry
+ * no condition. A StanzaError's message quotes free server text, which can name
+ * another condition.
  */
 export function hasErrorCondition(err: unknown, condition: string): boolean {
-  if ((err as { condition?: string } | null)?.condition === condition) return true
+  const own = (err as { condition?: string } | null)?.condition
+  if (own) return own === condition
   return err instanceof Error && err.message.includes(condition)
 }
 
@@ -134,6 +136,16 @@ function elementName(el: Element): string {
   return (el as Ltx).getName?.() ?? el.name
 }
 
+/** Require one unambiguous RFC 6120 condition in the error XML, not a parsed name or message. */
+export function hasStanzaErrorCondition(error: unknown, condition: string): boolean {
+  const element = (error as { element?: Element } | null)?.element
+  if (!element || elementName(element) !== 'error') return false
+  const conditions = (element.children ?? []).filter((child): child is Element =>
+    typeof child !== 'string' && elementNs(child) === NS_XMPP_STANZAS && elementName(child) !== 'text',
+  )
+  return conditions.length === 1 && elementName(conditions[0]) === condition
+}
+
 /**
  * Order an error's children the way xmpp.js reads them: the defined condition
  * (in `ns`), then the protocol `<text/>` (in `textNs`), then everything else
@@ -147,8 +159,13 @@ function conditionFirst(errorEl: Element, ns: string, textNs: readonly string[])
   if (!Array.isArray(children)) return
   const isElement = (c: unknown): c is Element => typeof c !== 'string'
   const isText = (c: Element) => elementName(c) === 'text'
-  const condition = children.find(c => isElement(c) && !isText(c) && elementNs(c) === ns)
+  const condition = children.find((c): c is Element => isElement(c) && !isText(c) && elementNs(c) === ns)
   if (!condition) return
+  // xmpp.js reads the condition by its name as written, prefix included.
+  if (condition.name !== elementName(condition)) {
+    condition.name = elementName(condition)
+    condition.attrs.xmlns = ns
+  }
   const protocolText = children.filter(c => isElement(c) && isText(c) && textNs.includes(elementNs(c) ?? ''))
   const foreignText = children.filter(c => isElement(c) && isText(c) && !protocolText.includes(c))
   const rest = children.filter(c => c !== condition && !protocolText.includes(c) && !foreignText.includes(c))
@@ -162,8 +179,10 @@ function conditionFirst(errorEl: Element, ns: string, textNs: readonly string[])
  * and acts on it while parsing (`see-other-host` redirects, rejected FAST
  * tokens, auth failures). RFC 6120 (§4.9.3, §6.5, §8.3.2) does not fix the
  * child order, and ejabberd 26.09 (xmpp 1.13.5) sends `<text/>` before the
- * condition, so the condition read as `text`. Covers stream errors, SASL
- * failures and stanza errors. Call it before xmpp.js reads the element.
+ * condition, so the condition read as `text`. A condition with a namespace
+ * prefix loses it, keeping its namespace, as xmpp.js would read the prefix as
+ * part of its name. Covers stream errors, SASL failures and stanza errors.
+ * Call it before xmpp.js reads the element.
  */
 export function putErrorConditionFirst(el: Element): void {
   if (elementName(el) === 'error' && elementNs(el) === NS_STREAM) {

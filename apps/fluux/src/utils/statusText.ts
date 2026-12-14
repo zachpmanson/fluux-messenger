@@ -1,4 +1,4 @@
-import type { Contact, PresenceStatus } from '@fluux/sdk'
+import { getLastSeenInfo, type Contact, type PresenceStatus } from '@fluux/sdk'
 
 // Use simplified type for translation function to avoid complex i18next type issues
  
@@ -30,10 +30,9 @@ function formatDuration(ms: number, t: TranslateFn): string {
  * Format idle duration to a translated string
  */
 function formatIdleDuration(ms: number, t: TranslateFn): string {
-  if (ms < MINUTE) return t('presence.active')
-  if (ms < HOUR) return `${t('presence.idle')} ${Math.floor(ms / MINUTE)}m`
-  if (ms < DAY) return `${t('presence.idle')} ${Math.floor(ms / HOUR)}h`
-  return `${t('presence.idle')} ${Math.floor(ms / DAY)}d`
+  if (ms < HOUR) return t('presence.idleMinutes', { count: Math.floor(ms / MINUTE) })
+  if (ms < DAY) return t('presence.idleHours', { count: Math.floor(ms / HOUR) })
+  return t('presence.idleDays', { count: Math.floor(ms / DAY) })
 }
 
 /**
@@ -50,78 +49,22 @@ function getPresenceLabel(presence: PresenceStatus, t: TranslateFn): string {
 }
 
 /**
- * Get translated last seen information
- */
-function getLastSeenInfo(contact: Contact, t: TranslateFn): { text: string; isActive: boolean } {
-  const now = Date.now()
-
-  // Online contacts
-  if (contact.presence !== 'offline') {
-    // Check last interaction for idle status
-    if (contact.lastInteraction) {
-      const idleMs = now - contact.lastInteraction.getTime()
-      const isActive = idleMs < MINUTE
-      return {
-        text: isActive ? t('presence.activeNow') : formatIdleDuration(idleMs, t),
-        isActive
-      }
-    }
-    // No idle info means actively using device
-    return { text: t('presence.activeNow'), isActive: true }
-  }
-
-  // Offline contacts
-  if (contact.lastSeen) {
-    const sinceMs = now - contact.lastSeen.getTime()
-    return {
-      text: t('presence.lastSeen', { time: formatDuration(sinceMs, t) }),
-      isActive: false
-    }
-  }
-
-  // No last seen information
-  return { text: t('presence.offline'), isActive: false }
-}
-
-/**
- * A contact's own `<status>` text, normalised for a single-line display, or
- * undefined when they haven't set one. Whitespace is collapsed because a status
- * may legitimately contain newlines, which would otherwise break the header's
- * one-line layout.
- */
-function statusMessageOf(contact: Contact): string | undefined {
-  const raw = contact.statusMessage?.replace(/\s+/g, ' ').trim()
-  return raw ? raw : undefined
-}
-
-/**
  * Get translated combined status text for a contact
- * This is the translated version of getStatusText from the SDK
- *
- * When the contact has set a custom `<status>` and `preferStatusMessage` is on,
- * that message replaces the show label — "In a meeting" says everything
- * "Online" does and more, so printing both is noise. The idle / last-seen
- * suffix is untouched either way, so an offline contact who left a status reads
- * "on holiday · last seen 2h ago".
  */
-export function getTranslatedStatusText(
-  contact: Contact,
-  t: TranslateFn,
-  preferStatusMessage: boolean = true
-): string {
-  const statusMessage = preferStatusMessage ? statusMessageOf(contact) : undefined
-  const presenceLabel = getPresenceLabel(contact.presence, t)
-  const lastSeenInfo = getLastSeenInfo(contact, t)
+export function getTranslatedStatusText(contact: Contact, t: TranslateFn, preferStatusMessage = true): string {
+  const { isActive, idleDuration, lastSeenDuration } = getLastSeenInfo(contact)
+  // Custom status replaces the show label, but keep the localized time suffix.
+  const status = preferStatusMessage && contact.statusMessage?.replace(/\s+/g, ' ').trim()
 
   if (contact.presence === 'offline') {
-    return statusMessage ? `${statusMessage} · ${lastSeenInfo.text}` : lastSeenInfo.text
+    const lastSeen = lastSeenDuration === undefined
+      ? t('presence.offline')
+      : t('presence.lastSeen', { time: formatDuration(lastSeenDuration, t) })
+    return status ? `${status} · ${lastSeen}` : lastSeen
   }
 
-  const label = statusMessage ?? presenceLabel
+  const presenceLabel = status || getPresenceLabel(contact.presence, t)
+  if (isActive || idleDuration === undefined) return presenceLabel
 
-  if (lastSeenInfo.isActive) {
-    return label
-  }
-
-  return `${label} · ${lastSeenInfo.text}`
+  return `${presenceLabel} · ${formatIdleDuration(idleDuration, t)}`
 }

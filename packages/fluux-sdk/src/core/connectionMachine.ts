@@ -65,6 +65,7 @@
  *
  * @module Core/ConnectionMachine
  */
+import { classifyConnectionError, type ConnectionErrorKind } from './modules/transportErrors'
 import { setup, assign, type ActorRefFrom } from 'xstate'
 import type { ConnectionStatus } from './types'
 
@@ -98,7 +99,8 @@ export type ConnectionMachineEvent =
   | { type: 'CONNECT' }
   | { type: 'DISCONNECT' }
   | { type: 'CONNECTION_SUCCESS' }
-  | { type: 'CONNECTION_ERROR'; error: string }
+  /** `permanent`: another attempt would meet the same answer, so reconnection ends. */
+  | { type: 'CONNECTION_ERROR'; error: string; errorKind?: ConnectionErrorKind; permanent?: boolean }
   | { type: 'SOCKET_DIED' }
   | { type: 'SLEEP' }
   | { type: 'WAKE'; sleepDurationMs?: number }
@@ -106,7 +108,8 @@ export type ConnectionMachineEvent =
   | { type: 'VERIFY_SUCCESS' }
   | { type: 'VERIFY_FAILED' }
   | { type: 'CONFLICT' }
-  | { type: 'AUTH_ERROR' }
+  /** `error` replaces the generic message, for a refusal that is not a wrong password. */
+  | { type: 'AUTH_ERROR'; error?: string; errorKind?: ConnectionErrorKind }
   | { type: 'CANCEL_RECONNECT' }
   | { type: 'TRIGGER_RECONNECT' }
   | { type: 'SET_RETRY_INITIAL'; retry: boolean }
@@ -128,6 +131,7 @@ export interface ConnectionMachineContext {
   reconnectTargetTime: number | null
   /** Last error message, null when no error */
   lastError: string | null
+  lastErrorKind: ConnectionErrorKind | null
   /** Whether SM session resumption is viable for the next reconnect attempt.
    *  Set to false when a long sleep (> SM timeout) is detected, so attemptReconnect
    *  starts a fresh session instead of attempting a doomed SM resume. */
@@ -208,6 +212,7 @@ export const connectionMachine = setup({
       nextRetryDelayMs: 0,
       reconnectTargetTime: null,
       lastError: null,
+      lastErrorKind: null,
       smResumeViable: true,
       sleepStartTime: null,
       retryInitialFailure: false,
@@ -240,7 +245,7 @@ export const connectionMachine = setup({
     // Store error message from event
     setError: assign(({ event }) => {
       if (event.type === 'CONNECTION_ERROR') {
-        return { lastError: event.error }
+        return { lastError: event.error, lastErrorKind: event.errorKind ?? classifyConnectionError(event.error) }
       }
       return {}
     }),
@@ -248,11 +253,13 @@ export const connectionMachine = setup({
     // Set a static error message (for terminal states)
     setConflictError: assign({
       lastError: 'Session replaced by another client',
+      lastErrorKind: 'unknown',
     }),
 
-    setAuthError: assign({
-      lastError: 'Authentication failed',
-    }),
+    setAuthError: assign(({ event }) => ({
+      lastError: event.type === 'AUTH_ERROR' && event.error ? event.error : 'Authentication failed',
+      lastErrorKind: event.type === 'AUTH_ERROR' ? event.errorKind ?? (event.error ? classifyConnectionError(event.error) : 'auth') : 'auth',
+    })),
 
     // Clear target time (entering attempting state)
     clearTargetTime: assign({
@@ -269,6 +276,7 @@ export const connectionMachine = setup({
     // Clear error
     clearError: assign({
       lastError: null,
+      lastErrorKind: null,
     }),
 
     // Record when the system goes to sleep (entering connected.sleeping)
@@ -351,6 +359,7 @@ export const connectionMachine = setup({
     nextRetryDelayMs: 0,
     reconnectTargetTime: null,
     lastError: null,
+    lastErrorKind: null,
     smResumeViable: true,
     sleepStartTime: null,
     retryInitialFailure: false,
@@ -674,10 +683,17 @@ export const connectionMachine = setup({
               target: '#connection.connected',
               actions: 'resetReconnectState',
             },
-            CONNECTION_ERROR: {
-              target: 'waiting',
-              actions: ['setError', 'incrementAttempt'],
-            },
+            CONNECTION_ERROR: [
+              {
+                guard: ({ event }) => !!event.permanent,
+                target: '#connection.terminal.initialFailure',
+                actions: ['resetReconnectState', 'setError'],
+              },
+              {
+                target: 'waiting',
+                actions: ['setError', 'incrementAttempt'],
+              },
+            ],
             // Socket can die during reconnect attempt (e.g., proxy failure)
             SOCKET_DIED: {
               target: 'waiting',
@@ -760,7 +776,7 @@ export const connectionMachine = setup({
       states: {
         /** Resource conflict — another client connected with same resource */
         conflict: {},
-        /** Authentication failed — wrong password or account issue */
+        /** Authentication failed — wrong password, account issue, or a server that failed its SCRAM or FAST proof */
         authFailed: {},
         /** Exhausted all reconnect attempts */
         maxRetries: {},

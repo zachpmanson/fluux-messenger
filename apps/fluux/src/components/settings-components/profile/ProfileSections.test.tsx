@@ -27,6 +27,7 @@ vi.mock('@fluux/sdk', () => ({
   getLocalPart: (jid: string) => jid.split('@')[0],
   getClientType: () => 'desktop',
 }))
+vi.mock('@/components/MinimumConnectionLevel', () => ({ AccountMinimumConnectionLevel: () => null }))
 vi.mock('@/hooks/useRouteSync', () => ({ useRouteSync: () => ({ navigateToSettings }) }))
 vi.mock('./OwnProfileHero', () => ({ OwnProfileHero: ({ actualShow }: { actualShow?: PresenceShow }) => <div data-testid="identity" data-show={actualShow}>Identity</div> }))
 vi.mock('./ProfileDetailsSection', () => ({ ProfileDetailsSection: () => <div>Personal details</div> }))
