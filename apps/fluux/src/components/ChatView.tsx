@@ -276,10 +276,11 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
           return sendMessage(threadPeer, body, { threadId, threadProtection: protection })
         },
       } : undefined}
-      renderXmppList={(messages, listId, landOn) => (
+      renderXmppList={(messages, listId, landOn, _selection, acceptedSendId) => (
         <ChatMessageList
           threadListId={listId}
           threadLanding={landOn}
+          acceptedSendId={acceptedSendId}
           messages={messages.filter(message => message.type === 'chat')}
           conversationId={activeConversation.id}
           conversationType={activeConversation.type}
@@ -436,6 +437,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   messages,
   threadListId,
   threadLanding,
+  acceptedSendId,
   messageIngressVersion,
   interiorPlacementVersion = 0,
   contactsByJid,
@@ -491,6 +493,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   /** Loaded-only thread preview; never connects to the active conversation controller. */
   threadListId?: string
   threadLanding?: StaticContextLanding
+  acceptedSendId?: string
   messageIngressVersion?: number
   interiorPlacementVersion?: number
   contactsByJid: Map<string, ContactIdentity>
@@ -627,7 +630,7 @@ export const ChatMessageList = memo(function ChatMessageList({
       conversationId={threadListId}
       handleRef={threadListHandle}
       timeline={{ messages }}
-      staticRows={{ preserveOrder: true, localRegionLabel: t('chat.xmppThread.messages'), landOn: threadLanding }}
+      staticRows={{ preserveOrder: true, localRegionLabel: t('chat.xmppThread.messages'), landOn: threadLanding, acceptedSendId, followIncoming: true }}
       renderMessage={renderMessage}
       emptyState={<p className="text-sm text-fluux-muted">{t('chat.xmppThread.empty')}</p>}
     />

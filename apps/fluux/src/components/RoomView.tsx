@@ -409,10 +409,11 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
         mediaAutoLoad={mediaAutoLoad}
         rootClassName="flex flex-1 min-h-0 relative"
         xmppMessages={displayMessages}
-        renderXmppList={(messages, listId, landOn, selection) => (
+        renderXmppList={(messages, listId, landOn, selection, acceptedSendId) => (
           <RoomMessageList
             threadListId={listId}
             threadLanding={landOn}
+            acceptedSendId={acceptedSendId}
             sendReaction={account && selection.type === 'groupchat' && threadSendBlockReason === null ? async (roomJid, archiveId, emojis) => {
               const readCurrent = () => {
                 if (threadDraftAccount() !== account || connectionStore.getState().status !== 'online' ||
@@ -822,6 +823,7 @@ export const RoomMessageList = memo(function RoomMessageList({
   messages,
   threadListId,
   threadLanding,
+  acceptedSendId,
   identityMessages = messages,
   loadedMessageCount: suppliedLoadedMessageCount,
   messageIngressVersion,
@@ -884,6 +886,7 @@ export const RoomMessageList = memo(function RoomMessageList({
   /** Loaded-only thread preview; never connects to the active conversation controller. */
   threadListId?: string
   threadLanding?: StaticContextLanding
+  acceptedSendId?: string
   identityMessages?: readonly RoomMessage[]
   loadedMessageCount?: number
   messageIngressVersion?: number
@@ -1205,7 +1208,7 @@ export const RoomMessageList = memo(function RoomMessageList({
       conversationId={threadListId}
       handleRef={threadListHandle}
       timeline={{ messages }}
-      staticRows={{ preserveOrder: true, localRegionLabel: t('chat.xmppThread.messages'), landOn: threadLanding }}
+      staticRows={{ preserveOrder: true, localRegionLabel: t('chat.xmppThread.messages'), landOn: threadLanding, acceptedSendId, followIncoming: true }}
       renderMessage={renderMessage}
       emptyState={<p className="text-sm text-fluux-muted">{t('chat.xmppThread.empty')}</p>}
     />
@@ -1488,7 +1491,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
   // Resolve the replied-to message reactively from the store. Reading a render-time
   // lookup here would freeze this memoized row on the XEP-0428 fallback when the quoted
   // message only paginates in later. Uses the roomJid prop (the row never sees `room`).
-  const replyTarget = useReferencedMessage({ type: 'groupchat', roomJid, id: threadPreview ? undefined : message.replyTo?.id, from: message.replyTo?.to, cache: !threadPreview })
+  const replyTarget = useReferencedMessage({ type: 'groupchat', roomJid, id: message.replyTo?.id, from: message.replyTo?.to, cache: true })
 
   const contact = senderBareJid ? contactsByJid.get(senderBareJid) : undefined
 
