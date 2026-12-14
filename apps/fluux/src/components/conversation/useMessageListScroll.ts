@@ -749,6 +749,9 @@ export function useMessageListScroll({
   const [showScrollToBottom, updateShowScrollToBottom] = useState(false)
   const requestedShowScrollToBottomRef = useRef(false)
   const committedShowScrollToBottomRef = useRef(false)
+  useLayoutEffect(() => {
+    committedShowScrollToBottomRef.current = showScrollToBottom
+  }, [showScrollToBottom])
   const setShowScrollToBottom = useCallback((show: boolean) => {
     // Layout reconciliation runs after every commit. React cannot always eagerly bail out of
     // same-value dispatches when this fiber has pending work (e.g. virtualizer updates).
@@ -2787,7 +2790,6 @@ export function useMessageListScroll({
   }
 
   useLayoutEffect(() => {
-    committedShowScrollToBottomRef.current = showScrollToBottom
     const previous = flow.previousFacts
     if (hiddenCanonicalDivider) positioningControllerRef.current?.dropUnreadMarkerPlacement(conversationId)
     const events = planCommit(previous, facts)
