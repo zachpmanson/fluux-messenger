@@ -752,7 +752,7 @@ export function MessageList<T extends BaseMessage>({
   useMessageCopyFormatter({
     containerRef: scrollContainerRef,
     locale: copyLocale,
-    enabled: !staticMode,
+    enabled: !isolated, // Thread previews keep the exact browser selection.
     messages: virtualized ? deduplicatedMessages : undefined,
     formatForCopy: virtualized ? formatMessageForCopy : undefined,
   })

@@ -28,9 +28,10 @@ import { buildCopyText, type CopyMessageMeta } from '@/utils/buildCopyText'
 interface UseMessageCopyFormatterOptions<T extends { id: string }> {
   /** Callback ref setter - returns the element when set */
   containerRef: React.RefObject<HTMLElement | null>
+  /** Leave copy entirely native when false. */
+  enabled?: boolean
   /** Locale for date formatting */
   locale?: string
-  enabled?: boolean
   /** Ordered store rows for virtualized copy; without them, copy the mounted bubbles. */
   messages?: T[]
   /** Maps a message to its copy metadata, faithful to the rendered bubble (the caller
@@ -76,8 +77,8 @@ function collectDomSelection(container: HTMLElement, range: Range): CopyMessageM
  */
 export function useMessageCopyFormatter<T extends { id: string } = { id: string }>({
   containerRef,
-  locale = 'en',
   enabled = true,
+  locale = 'en',
   messages,
   formatForCopy,
 }: UseMessageCopyFormatterOptions<T>): void {
@@ -91,15 +92,13 @@ export function useMessageCopyFormatter<T extends { id: string } = { id: string 
   const formatForCopyRef = useRef(formatForCopy)
   formatForCopyRef.current = formatForCopy
 
-  // Sync ref to state (check on every render)
   useEffect(() => {
-    if (containerRef.current !== container) {
-      setContainer(containerRef.current)
-    }
-  }, [containerRef, container])
+    const target = enabled ? containerRef.current : null
+    if (target !== container) setContainer(target)
+  }, [containerRef, container, enabled])
 
   useEffect(() => {
-    if (!container || !enabled) return
+    if (!enabled || !container) return
 
     const handleCopy = (e: ClipboardEvent) => {
       const selection = window.getSelection()

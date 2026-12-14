@@ -24,6 +24,7 @@ import { MessageBody } from './MessageBody'
 import { renderQuotePreview } from '@/utils/messageStyles'
 import { deriveCopyBody } from '@/utils/copyMessageBody'
 import { wordMessagePreview } from '@/utils/messagePreviewText'
+import { formatLocalizedDate } from '@/utils/dateFormat'
 import { isSpamModerated } from '@/utils/spamModeration'
 import { EncryptedPlaceholder } from './EncryptedPlaceholder'
 import { UnsupportedEncryptionNotice } from './UnsupportedEncryptionNotice'
@@ -147,7 +148,7 @@ export interface MessageBubbleProps {
   onMediaLoad?: () => void
   /** A read-only preview (search results): the pointer menu hides Reply, Edit and Delete, which do nothing there. */
   readOnlyActions?: boolean
-  /** Render resident content, without actions or source lookups into the live conversation. */
+  /** Render resident thread content with standalone metadata and native text selection, without live conversation actions or lookups. */
   threadPreview?: boolean
 
   // Reply context (view-specific rendering)
@@ -228,6 +229,7 @@ function arePropsEqual(prev: MessageBubbleProps, next: MessageBubbleProps): bool
   if (prev.message.id !== next.message.id) return false
   if (messageRowId(prev.message) !== messageRowId(next.message)) return false
   if (prev.message.body !== next.message.body) return false
+  if (next.threadPreview && +prev.message.timestamp !== +next.message.timestamp) return false
   if (prev.message.threadId !== next.message.threadId || prev.message.type !== next.message.type) return false
   if (next.message.type === 'groupchat') {
     const before = prev.message as RoomMessage
@@ -370,14 +372,14 @@ function arePropsEqual(prev: MessageBubbleProps, next: MessageBubbleProps): bool
 
 export const MessageBubble = memo(function MessageBubble({
   message,
-  showAvatar,
+  showAvatar: startsGroup,
   isSelected,
   hasKeyboardSelection,
   showToolbarForSelection,
   hideToolbar,
   isLastOutgoing,
   replyDisabled,
-  isGroupEnd = true,
+  isGroupEnd: endsGroup = true,
   isDarkMode,
   isHovered,
   onMouseEnter,
@@ -432,7 +434,9 @@ export const MessageBubble = memo(function MessageBubble({
   readMarkerBadge,
   groupSecurityContext,
 }: MessageBubbleProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const showAvatar = threadPreview || startsGroup
+  const isGroupEnd = threadPreview || endsGroup
   // Route jumps to the list this row is rendered in, so a click inside a search/activity preview
   // positions that preview instead of no-opping or scrolling the live conversation.
   const requestMessageTarget = useRequestMessageTarget()
@@ -479,9 +483,9 @@ export const MessageBubble = memo(function MessageBubble({
   const [showErrorDetails, setShowErrorDetails] = useState(false)
 
   // Touch: long-press the message content opens the action menu — the touch
-  // counterpart of the hover-only MessageToolbar. Handlers are attached
-  // unconditionally (a mouse never fires touch events); native text selection is
-  // suppressed on touch via `touch:select-none` so the hold opens the sheet cleanly.
+  // counterpart of the hover-only MessageToolbar. Suppress native selection on
+  // touch only where the app's action menu replaces it; thread previews use the
+  // platform's own selection and copy.
   const [showActionSheet, setShowActionSheet] = useState(false)
   const forwardMessage = useForwardMessage()
   // A forward's quote and link stay until its source is on screen; then the preview replaces them.
@@ -732,7 +736,9 @@ export const MessageBubble = memo(function MessageBubble({
   // A message that is retracted or turns unreadable takes its open menu with it.
   useEffect(() => { if (!readable) messageMenu.close() }, [readable, messageMenu.close]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const showSenderHeader = showAvatar && !isActionMessage(message.body)
+  const actionHasInlineSender = !threadPreview && isActionMessage(message.body)
+  const showSenderHeader = showAvatar && !actionHasInlineSender
+  const messageTime = formatTime(message.timestamp)
   const ReplyCard = threadPreview ? 'div' : 'button'
   const quote = !message.isRetracted && replyContext && (
     <ReplyCard
@@ -759,7 +765,7 @@ export const MessageBubble = memo(function MessageBubble({
       ref={bubbleRef}
       data-message-id={message.id}
       data-message-from={senderName}
-      data-message-time={formatTime(message.timestamp)}
+      data-message-time={messageTime}
       data-message-date={format(message.timestamp, 'yyyy-MM-dd')}
       data-msg-saved-slot={hasSavedAction ? '' : undefined}
       data-message-body={deriveCopyBody(message, t)}
@@ -770,8 +776,8 @@ export const MessageBubble = memo(function MessageBubble({
     >
       {/* Avatar, timestamp (when selected), or spacer - width adapts to time format and density */}
       <div className={`${avatarColWidth} flex-shrink-0 flex flex-col`} data-msg-avatar-column="">
-        {/* /me action messages always show timestamp instead of avatar */}
-        {isActionMessage(message.body) ? (
+        {/* Grouped timelines show a gutter timestamp, not an avatar, for /me. */}
+        {actionHasInlineSender ? (
           <span className={`block text-center text-[10px] text-fluux-muted font-mono pt-0.5 ${isSelected ? 'opacity-100' : hasKeyboardSelection ? 'opacity-0' : 'opacity-0 group-hover:opacity-100 touch:opacity-100'} transition-opacity`}>
             {formatTime(message.timestamp)}
           </span>
@@ -855,7 +861,7 @@ export const MessageBubble = memo(function MessageBubble({
       <div className="relative flex-1 min-w-0" data-msg-column="">
       <div
         // Opacity keeps the previous focus target available while the overlay captures and restores focus.
-        className={`relative ${showActionSheet ? 'opacity-0' : ''} w-full min-w-0 touch:select-none touch:[-webkit-touch-callout:none] ${inThread ? ` bg-fluux-private-soft border-x border-fluux-private-border px-2.5 py-1 ${threadStart ? 'border-t rounded-t-lg' : ''} ${threadEnd ? 'border-b rounded-b-lg' : ''}` : ''}`}
+        className={`relative ${showActionSheet ? 'opacity-0' : ''} w-full min-w-0 ${threadPreview ? 'select-text [-webkit-touch-callout:default]' : 'touch:select-none touch:[-webkit-touch-callout:none]'} ${inThread ? ` bg-fluux-private-soft border-x border-fluux-private-border px-2.5 py-1 ${threadStart ? 'border-t rounded-t-lg' : ''} ${threadEnd ? 'border-b rounded-b-lg' : ''}` : ''}`}
         data-msg-chrome={showAvatar ? 'header' : 'cont'}
         data-msg-outgoing={message.isOutgoing ? '' : undefined}
         // Whisper borders/padding are not the ordinary row's width or chrome.
@@ -888,14 +894,14 @@ export const MessageBubble = memo(function MessageBubble({
             <span className="truncate"><NickSentence i18nKey="rooms.whisperThread" nick={whisperWith} /></span>
           </button>
         ))}
-        {/* Nick header - hidden for /me action messages (nick is shown inline) */}
+        {/* In grouped timelines /me shows its nick inline instead. */}
         {showSenderHeader && (
           // Row-chrome sampling needs the sender header to tell header rows apart (useRowMetrics).
           <div data-msg-sender className="flex items-center gap-1 pb-1">
             <div className="flex flex-1 min-w-0 items-baseline gap-2 flex-wrap">
               <UserInfoPopover
                 contact={senderContact} jid={senderJid} occupantJid={senderOccupantJid} role={senderRole} affiliation={senderAffiliation}
-                className={hasPassiveSavedMarker ? 'max-w-full [overflow-wrap:anywhere]' : undefined}
+                className={hasPassiveSavedMarker || threadPreview ? 'max-w-full [overflow-wrap:anywhere]' : undefined}
               >
                 <span
                   className="font-medium"
@@ -912,9 +918,11 @@ export const MessageBubble = memo(function MessageBubble({
                 </span>
               </UserInfoPopover>
               {nickExtras}
-              <span className="text-xs text-fluux-muted">
-                {formatTime(message.timestamp)}
-              </span>
+              {threadPreview ? (
+                <time className="text-xs text-fluux-muted" dateTime={message.timestamp.toISOString()}>
+                  {formatLocalizedDate(message.timestamp, i18n.language)} {messageTime}
+                </time>
+              ) : <span className="text-xs text-fluux-muted">{messageTime}</span>}
               {message.isOutgoing && message.receiptState === 'delivered' && (
                 <Tooltip content={t('chat.readReceiptDelivered')} position="top" triggerMode="hover">
                   <span
@@ -973,6 +981,7 @@ export const MessageBubble = memo(function MessageBubble({
               noStyling={message.noStyling}
               senderName={senderName}
               senderColor={senderColor}
+              senderShownInHeader={threadPreview && showSenderHeader}
               mentions={shown.mentions}
               nickname={nickname}
               knownNicks={knownNicks}

@@ -6,15 +6,17 @@
  * cannot drift in one of them. Source of intent: FLM-571 (move the shared thread code into
  * one component without changing behaviour) under FLM-559's guardrail-first rule.
  *
- * What is faked: the SDK's active-conversation hooks, and three boundaries the thread talks
- * to through props — the message list, the composer and the header. They are stubs that record
- * their props and expose the callbacks the thread hands them. Everything the thread owns runs
- * for real: message selection, find on page, drag and drop, attachment staging, type to focus.
+ * What is faked: the SDK's active-conversation hooks and the live list, composer and header
+ * boundaries. The XMPP thread panel's static list and composer run for real, as do message
+ * selection, find on page, drag and drop, attachment staging and type to focus.
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, within } from '@testing-library/react'
+import { createInstance } from 'i18next'
+import { I18nextProvider } from 'react-i18next'
 import { useFocusZones } from '@/hooks/useFocusZones'
+import { formatLocalizedDate } from '@/utils/dateFormat'
 import { DirectThreadWriteUncertainError, E2EEManager, InMemoryStorageBackend, RoomThreadSendUnconfirmedError, directThreadHeadId, type ContactIdentity, type Message, type RoomMessage, type Room } from '@fluux/sdk'
 import { createRoomThreadDrafts } from './conversation/roomThreadDrafts'
 import type { ConversationEncryptionState } from '@/hooks/useConversationEncryptionState'
@@ -33,6 +35,7 @@ const h = vi.hoisted(() => ({
   room: null as Record<string, unknown> | null,
   roomObject: null as unknown,
   account: 'me@example.com',
+  connectionStatus: 'online',
   listProps: null as unknown,
   previewListProps: null as unknown,
   composerProps: null as null | Record<string, unknown>,
@@ -102,7 +105,7 @@ vi.mock('@fluux/sdk/react', () => ({
     interiorPlacementVersions: h.emptyMap, getVotedPollIds: () => h.emptySet, getDismissedPollIds: () => h.emptySet,
   }),
   useConnectionStore: (selector: (s: unknown) => unknown) => selector({
-    jid: 'me@example.com/resource', ownAvatar: null, ownNickname: 'Me', status: 'online', serverInfo: h.serverInfo, httpUploadService: { supportsRetention: false },
+    jid: 'me@example.com/resource', ownAvatar: null, ownNickname: 'Me', status: h.connectionStatus, serverInfo: h.serverInfo, httpUploadService: { supportsRetention: false },
   }),
   useBlockingStore: (selector: (s: unknown) => unknown) => selector({ blockedJids: h.blocked }),
   useIgnoreStore: (selector: (s: unknown) => unknown) => selector({ ignoredUsers: h.ignored }),
@@ -190,7 +193,13 @@ vi.mock('./ChatHeader', () => ({
   ChatHeader: (props: Record<string, unknown>) => { h.headerProps = props; return <div data-testid="header"><button type="button" data-header-overflow-trigger>Conversation actions</button></div> },
 }))
 vi.mock('./RoomHeader', () => ({
-  RoomHeader: (props: Record<string, unknown>) => { h.headerProps = props; return <div data-testid="header"><button type="button" data-header-overflow-trigger>Conversation actions</button></div> },
+  RoomHeader: (props: import('./RoomHeader').RoomHeaderProps) => {
+    h.headerProps = { ...props }
+    return <div data-testid="header">
+      <button type="button" data-header-overflow-trigger>Conversation actions</button>
+      <button type="button" onClick={props.onToggleOccupants}>{props.showOccupants ? 'rooms.hideMembers' : 'rooms.showMembers'}</button>
+    </div>
+  },
 }))
 
 const ME = 'me@example.com'
@@ -284,6 +293,20 @@ const KINDS: Kind[] = [
   },
 ]
 
+const roomSendReasons = {
+  offline: /Connect to send/,
+  joining: /Joining the room/,
+  notJoined: /Join the room/,
+  ircGateway: /IRC gateway/,
+  mucUnconfirmed: /Room discovery/,
+  encryptedTraffic: /This room has encrypted messages/,
+  roleUnconfirmed: /Your role in the room isn’t confirmed/,
+  roleCannotSend: /Your role in the room doesn’t allow/,
+  strictEncryption: /Your encryption policy/,
+  roomEncryptionPinned: /An encryption method is set/,
+  noLoadedMessages: /Load a message from this thread/,
+}
+
 const root = () => document.body.firstElementChild!.firstElementChild as HTMLElement
 const listProps = () => h.listProps as MessageListProps<Message>
 const composerProps = () => h.composerProps as Record<string, unknown> & {
@@ -324,6 +347,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     h.headerProps = null
     h.serverInfo = null
     h.account = 'me@example.com'
+    h.connectionStatus = 'online'
     h.contacts.clear()
     h.blocked.clear()
     h.encryption = { kind: 'disabled' }
@@ -394,6 +418,71 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       kind.activate(firstId, threaded)
       view.rerender(<View />)
       expect(screen.queryByRole('complementary', { name: 'chat.xmppThread.title' })).not.toBeInTheDocument()
+    })
+
+    it('shows author and full timestamp on every thread row and leaves native selection and copy available', () => {
+      const [first] = kind.messages()
+      const rows = [
+        { ...first, threadId: 'shared' },
+        { ...first, id: 'continuation', threadId: 'shared', body: 'Text to copy', timestamp: new Date(+first.timestamp + 60_000) },
+        { ...first, id: 'action', threadId: 'shared', body: '/me waves' },
+      ]
+      kind.activate(firstId, rows)
+      kind.mount()
+      const listen = vi.spyOn(HTMLElement.prototype, 'addEventListener')
+      try {
+        fireEvent.click(within(rowOf(rows[0])).getByRole('button', { name: 'chat.xmppThread.open' }))
+        const scroller = screen.getByRole('region', { name: 'chat.xmppThread.messages' })
+        expect(listen.mock.calls.some(([event], index) => event === 'copy' && listen.mock.contexts[index] === scroller)).toBe(false)
+      } finally {
+        listen.mockRestore()
+      }
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      const [head, continuation, action] = panelRows(panel)
+      for (const [index, row] of [head, continuation, action].entries()) {
+        const liveBubble = rowOf(rows[index]).querySelector('[data-message-time]')!
+        const sender = row.querySelector('[data-msg-sender]')!
+        expect(sender).toHaveTextContent(kind.name === 'room' ? 'Alice' : 'alice')
+        const time = sender.querySelector('time')
+        expect(time).toHaveAttribute('datetime', rows[index].timestamp.toISOString())
+        expect(time).toHaveTextContent(`${formatLocalizedDate(rows[index].timestamp, 'en')} ${liveBubble.getAttribute('data-message-time')}`)
+      }
+      const author = kind.name === 'room' ? 'Alice' : 'alice'
+      expect(action.querySelector('[data-msg-text]')).toHaveTextContent(/^\*\s*waves$/)
+      const liveAction = rowOf(rows[2])
+      expect(liveAction.querySelector('[data-msg-sender]')).toBeNull()
+      expect(liveAction.querySelector('[data-msg-text]')).toHaveTextContent(`${author} waves`)
+      const liveContent = rowOf(rows[1]).querySelector('[data-msg-chrome]')
+      expect(liveContent).toHaveAttribute('data-msg-chrome', 'cont')
+      expect(liveContent).toHaveClass('touch:select-none', 'touch:[-webkit-touch-callout:none]')
+      expect(rowOf(rows[1]).querySelector('[data-msg-sender]')).toBeNull()
+      const content = continuation.querySelector('[data-msg-chrome]')!
+      expect(content).toHaveClass('select-text', '[-webkit-touch-callout:default]')
+      expect(content).not.toHaveClass('touch:select-none')
+      const body = within(continuation).getByText(rows[1].body)
+      vi.useFakeTimers()
+      fireEvent.touchStart(body, { touches: [{}] })
+      act(() => vi.advanceTimersByTime(550))
+      expect(body).toBeVisible()
+      expect(fireEvent.touchEnd(body)).toBe(true)
+      expect(fireEvent.contextMenu(body)).toBe(true)
+      const range = document.createRange()
+      const selection = window.getSelection()!
+      range.setStart(within(head).getByText(first.body).firstChild!, 2)
+      range.setEnd(body.firstChild!, 'Text to'.length)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      try {
+        const selectedText = selection.toString()
+        expect(selectedText.startsWith(first.body.slice(2))).toBe(true)
+        expect(selectedText.endsWith('Text to')).toBe(true)
+        const setData = vi.fn()
+        expect(fireEvent.copy(body, { clipboardData: { setData } })).toBe(true)
+        expect(setData).not.toHaveBeenCalled()
+        expect(selection.toString()).toBe(selectedText)
+      } finally {
+        selection.removeAllRanges()
+      }
     })
 
     it('opens the keyboard-selected thread and operates the panel with production focus zones', () => {
@@ -634,7 +723,12 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       fireEvent.submit(form)
       expect(baseActive.sendMessage).not.toHaveBeenCalled()
       expect(panel.querySelector('input[type="file"]')).toBeNull()
-      fireEvent.drop(input, { dataTransfer: { types: ['Files'], files: [new File(['x'], 'attachment.png')] } })
+      const dataTransfer = { types: ['Files'], files: [new File(['x'], 'attachment.png')] }
+      const threadRow = panelRows(panel)[0]
+      fireEvent.dragEnter(threadRow, { dataTransfer })
+      expect(screen.queryByText(/drop.*upload/i)).toBeNull()
+      fireEvent.drop(threadRow, { dataTransfer })
+      fireEvent.drop(input, { dataTransfer })
       expect(h.composerProps?.pendingAttachment).toBeFalsy()
       fireEvent.change(input, { target: { value: '  Thread text!  ' } })
       fireEvent.submit(form)
@@ -672,7 +766,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(head).not.toHaveProperty('threadId')
     })
 
-    if (kind.name === 'room') it('restores Members after switching threads and remembers separate sidebar widths', () => {
+    if (kind.name === 'room') it('keeps Members navigation in the room header and remembers separate sidebar widths', () => {
       const width = window.innerWidth
       window.innerWidth = 1100
       try {
@@ -681,43 +775,54 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         kind.activate(firstId, [head, other])
         function Layout() {
           const [members, setMembers] = React.useState(false)
-          return <><RoomView showOccupants={members} onShowOccupantsChange={setMembers} />
-            <button onClick={() => setMembers(true)}>Show members</button></>
+          return <RoomView showOccupants={members} onShowOccupantsChange={setMembers} />
         }
         render(<Layout />)
         Object.defineProperty(root(), 'clientWidth', { value: 800 })
-        const openThread = (row: RoomMessage) => fireEvent.click(within(rowOf(row)).getByRole('button', { name: 'chat.xmppThread.start' }))
+        const threadOpener = (row: RoomMessage) => within(rowOf(row)).getByRole('button', { name: 'chat.xmppThread.start' })
         const threadPanel = () => screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+        const closeThread = () => within(threadPanel()).getByRole('button', { name: 'common.close' })
         const resize = (name: string) => screen.getByRole('separator', { name })
         const members = () => screen.queryByTestId('occupant-panel')
         const closeMembers = () => screen.getByRole('button', { name: 'Close members' })
+        const membersToggle = (showing = false) => within(screen.getByTestId('header')).getByRole('button', {
+          name: showing ? 'rooms.hideMembers' : 'rooms.showMembers',
+        })
 
-        fireEvent.click(screen.getByRole('button', { name: 'Show members' }))
+        fireEvent.click(membersToggle())
         const slot = members()?.closest('[data-room-accessory]')
         expect(resize('rooms.members')).toHaveAttribute('aria-valuenow', '256')
         fireEvent.keyDown(resize('rooms.members'), { key: 'ArrowLeft' })
 
-        openThread(head)
+        fireEvent.click(threadOpener(head))
         expect(members()).toBeNull()
         expect(threadPanel().closest('[data-room-accessory]')).toBe(slot)
+        expect(within(closeThread().closest('header')!).getAllByRole('button')).toEqual([closeThread()])
+        expect(closeThread()).toHaveFocus()
         expect(resize('chat.xmppThread.title')).toHaveAttribute('aria-valuenow', '416')
         fireEvent.keyDown(resize('chat.xmppThread.title'), { key: 'ArrowLeft' })
-        openThread(other)
+        fireEvent.click(threadOpener(other))
         fireEvent.keyDown(resize('chat.xmppThread.title'), { key: 'Escape' })
         expect(members()?.closest('[data-room-accessory]')).toBe(slot)
         expect(closeMembers()).toHaveFocus()
         expect(resize('rooms.members')).toHaveAttribute('aria-valuenow', '272')
 
         fireEvent.click(closeMembers())
-        openThread(head)
+        fireEvent.click(threadOpener(head))
         expect(resize('chat.xmppThread.title')).toHaveAttribute('aria-valuenow', '432')
-        fireEvent.click(within(threadPanel()).getByRole('button', { name: 'common.close' }))
+        fireEvent.click(closeThread())
         expect(members()).toBeNull()
+        expect(threadOpener(head)).toHaveFocus()
 
-        openThread(head)
-        fireEvent.click(within(threadPanel()).getByRole('button', { name: 'rooms.members' }))
-        expect(closeMembers()).toHaveFocus()
+        fireEvent.click(threadOpener(head))
+        const panel = threadPanel()
+        membersToggle().focus()
+        fireEvent.click(membersToggle())
+        expect(panel).not.toBeInTheDocument()
+        expect(membersToggle(true)).toHaveFocus()
         expect(resize('rooms.members')).toHaveAttribute('aria-valuenow', '272')
+        fireEvent.click(membersToggle(true))
+        expect(members()).toBeNull()
       } finally {
         window.innerWidth = width
         localStorage.removeItem('fluux:right-panel-width:room-members')
@@ -802,6 +907,62 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(baseActive.sendMessage).toHaveBeenCalledTimes(1)
     })
 
+    if (kind.name === 'room') it.each([
+      { reason: 'offline', fields: {} },
+      { reason: 'joining', fields: { joined: false, isJoining: true } },
+      { reason: 'notJoined', fields: { joined: false } },
+      { reason: 'mucUnconfirmed', fields: { threadMucConfirmed: undefined } },
+      { reason: 'roleUnconfirmed', fields: { selfOccupant: undefined } },
+      { reason: 'roleCannotSend', fields: { selfOccupant: { nick: 'Me', role: 'visitor', affiliation: 'member' } } },
+    ] satisfies { reason: keyof typeof roomSendReasons; fields: Partial<Room> }[])('explains $reason without sending or changing the draft', ({ reason, fields }) => {
+      const drafts = createRoomThreadDrafts()
+      const head = roomMessage('head', { stanzaId: 'room-token' })
+      kind.activate(firstId, [head])
+      if (reason === 'offline') h.connectionStatus = 'disconnected'
+      Object.assign(h.roomObject as Room, fields)
+      const before = drafts.store.getState()
+      render(<RoomView roomThreadDrafts={drafts} />)
+      fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      const panel = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))
+      expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons[reason])
+      expect(panel.getByRole('combobox', { name: 'chat.xmppThread.write' })).toHaveAttribute('readonly')
+      const submit = panel.getByRole('button', { name: 'Send' })
+      expect(submit).toBeDisabled()
+      fireEvent.submit(submit.closest('form')!)
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
+      expect(drafts.store.getState()).toBe(before)
+    })
+
+    if (kind.name === 'room') it('uses a localized generic send block unless the reason is translated', async () => {
+      const reasonKey = 'chat.xmppThread.roomSendBlocked.mucUnconfirmed'
+      const unavailableKey = 'chat.xmppThread.unavailable'
+      const localizedUnavailable = 'L’envoi de messages dans ce fil est indisponible.'
+      const i18n = createInstance()
+      await i18n.init({
+        lng: 'en-GB', fallbackLng: 'en',
+        resources: {
+          en: { translation: {} },
+          fr: { translation: { [unavailableKey]: localizedUnavailable } },
+        },
+      })
+      const head = roomMessage('head', { stanzaId: 'room-token' })
+      kind.activate(firstId, [head])
+      Object.assign(h.roomObject as Room, { threadMucConfirmed: undefined })
+      render(<I18nextProvider i18n={i18n}><RoomView roomThreadDrafts={createRoomThreadDrafts()} /></I18nextProvider>)
+      fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
+      const status = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' })).getByRole('status')
+      expect(status).toHaveTextContent(roomSendReasons.mucUnconfirmed)
+
+      i18n.addResource('en', 'translation', reasonKey, 'English catalog reason')
+      await act(async () => { await i18n.changeLanguage('fr') })
+      expect(status).toHaveTextContent(localizedUnavailable)
+
+      const translatedReason = 'La découverte du salon est nécessaire.'
+      i18n.addResource('fr', 'translation', reasonKey, translatedReason)
+      await act(async () => { await i18n.changeLanguage('fr') })
+      expect(status).toHaveTextContent(translatedReason)
+    })
+
     if (kind.name === 'room') it('reopens a retained draft without its head or room access, only for its owner', () => {
       const drafts = createRoomThreadDrafts()
       const head = roomMessage('head', { stanzaId: 'same-token' })
@@ -838,8 +999,26 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(editor).toHaveAttribute('readonly')
       const submit = panel.getByRole('button', { name: 'Send' })
       expect(submit).toBeDisabled()
+      expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons.notJoined)
       fireEvent.submit(submit.closest('form')!)
       expect(baseActive.sendMessage).not.toHaveBeenCalled()
+
+      const retainedDrafts = drafts.store.getState()
+      Object.assign(h.roomObject as Room, { joined: true, threadMucConfirmed: true })
+      view.rerender(<Layout />)
+      expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons.noLoadedMessages)
+      expect(editor).toHaveValue('Keep for copying')
+      expect(submit).toBeDisabled()
+      fireEvent.submit(submit.closest('form')!)
+
+      Object.assign(h.roomObject as Room, { isIrcGateway: true, threadMucConfirmed: undefined })
+      view.rerender(<Layout />)
+      expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons.ircGateway)
+      expect(editor).toHaveAttribute('readonly')
+      expect(submit).toBeDisabled()
+      fireEvent.submit(submit.closest('form')!)
+      expect(baseActive.sendMessage).not.toHaveBeenCalled()
+      expect(drafts.store.getState()).toBe(retainedDrafts)
 
       h.account = 'other@example.com'
       view.rerender(<Layout />)
@@ -856,7 +1035,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const head = roomMessage('head', { stanzaId: 'room-token' })
       kind.activate(firstId, [head])
       ;(h.roomObject as Room).isPrivate = true
-      kind.mount()
+      render(<RoomView />)
       fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
       const panel = within(screen.getByRole('complementary', { name: 'chat.xmppThread.title' }))
       const editor = () => panel.getByRole('combobox', { name: 'chat.xmppThread.write' })
@@ -865,7 +1044,8 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(submit()).toBeEnabled()
 
       const target = { kind: 'muc' as const, room: firstId, participants: [] }
-      const expectReadOnly = () => {
+      const expectReadOnly = (reason: 'strictEncryption' | 'roomEncryptionPinned') => {
+        expect(panel.getByRole('status')).toHaveTextContent(roomSendReasons[reason])
         expect(editor()).toHaveValue('Keep this draft')
         expect(editor()).toHaveAttribute('readonly')
         expect(submit()).toBeDisabled()
@@ -873,12 +1053,12 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         expect(baseActive.sendMessage).not.toHaveBeenCalled()
       }
       act(() => e2ee.setSendPolicy('strict'))
-      expectReadOnly()
-      act(() => e2ee.setSendPolicy('opportunistic'))
-      expect(submit()).toBeEnabled()
+      expectReadOnly('strictEncryption')
       act(() => e2ee.setPinnedStrategy(target, 'not-registered'))
-      expectReadOnly()
+      act(() => e2ee.setSendPolicy('opportunistic'))
+      expectReadOnly('roomEncryptionPinned')
       act(() => e2ee.setPinnedStrategy(target, null))
+      expect(panel.queryByRole('status')).not.toBeInTheDocument()
       expect(submit()).toBeEnabled()
     })
 
@@ -886,15 +1066,21 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const head = roomMessage('head', { stanzaId: 'room-token' })
       kind.activate(firstId, [head])
       Object.assign(h.roomObject as Room, { isPrivate: true, hasEncryptedRoomTraffic: true })
-      kind.mount()
+      const renderRoom = () => <RoomView />
+      const view = render(renderRoom())
       fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.start' }))
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
       expect(within(panel).getByRole('combobox', { name: 'chat.xmppThread.write' })).toHaveAttribute('readonly')
       const submit = within(panel).getByRole('button', { name: 'Send' })
       expect(submit).toBeDisabled()
-      expect(within(panel).getByRole('status')).toHaveTextContent('chat.xmppThread.unavailable')
+      expect(within(panel).getByRole('status')).toHaveTextContent(roomSendReasons.encryptedTraffic)
       fireEvent.submit(submit.closest('form')!)
       expect(baseActive.sendMessage).not.toHaveBeenCalled()
+
+      Object.assign(h.roomObject as Room, { isIrcGateway: true })
+      view.rerender(renderRoom())
+      expect(panel.querySelector('[data-xmpp-thread-composer]')).toBeNull()
+      expect(within(rowOf(head)).queryByRole('button', { name: 'chat.xmppThread.start' })).not.toBeInTheDocument()
     })
 
     if (kind.name === 'room') it('omits whispers and corrected or retracted room rows from threads', () => {
