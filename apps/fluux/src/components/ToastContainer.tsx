@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react'
 import { RoomAvatar } from '@/components/RoomAvatar'
-import { useToastStore, type ToastType } from '@/stores/toastStore'
+import { useToastStore, type Toast, type ToastType } from '@/stores/toastStore'
 
 const iconMap: Record<ToastType, typeof CheckCircle2> = {
   success: CheckCircle2,
@@ -52,11 +52,13 @@ export function ToastContainer() {
   const removeToast = useToastStore((s) => s.removeToast)
 
   const stackRef = useRef<HTMLDivElement>(null)
-  const hasToasts = toasts.length > 0
+  const topToasts = toasts.filter((toast) => toast.placement !== 'bottom-right')
+  const bottomToasts = toasts.filter((toast) => toast.placement === 'bottom-right')
+  const hasTopStack = topToasts.length > 0
 
   useLayoutEffect(() => {
     const stack = stackRef.current
-    if (!hasToasts || !stack) return
+    if (!hasTopStack || !stack) return
     let frame = 0
     let find: Element | null = null
     let lastBox: StackBox = { top: null, maxHeight: null }
@@ -91,20 +93,64 @@ export function ToastContainer() {
       stack.style.top = ''
       stack.style.maxHeight = ''
     }
-  }, [hasToasts])
+  }, [hasTopStack])
 
   // Arrival banners are announced politely; focus never moves.
   const announced = [...toasts].reverse().find((toast) => toast.onClick)?.message ?? ''
 
-  return createPortal(
-    <>
-    <div aria-live="polite" className="sr-only">{announced}</div>
-    {hasToasts && <div
-      ref={stackRef}
-      className="fixed top-[calc(env(safe-area-inset-top)+4.5rem)] end-4 z-[9999] flex flex-col gap-2 overflow-y-auto overscroll-contain pointer-events-none transition-none"
-      data-toast-stack
+  const bottomStackRef = useRef<HTMLDivElement>(null)
+  const hasReaction = bottomToasts.length > 0
+  useLayoutEffect(() => {
+    const stack = bottomStackRef.current
+    if (!hasReaction || !stack) return
+    const viewport = window.visualViewport
+    const root = document.getElementById('root') ?? document.body
+    let composer: HTMLElement | null = null
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const keyboard = viewport?.scale === 1 ? window.innerHeight - viewport.height - viewport.offsetTop : 0
+      const nextComposer = root.querySelector<HTMLElement>('.composer-form')
+      if (composer !== nextComposer) {
+        if (composer) resize?.unobserve(composer)
+        composer = nextComposer
+        if (composer) resize?.observe(composer)
+      }
+      const rect = composer?.getBoundingClientRect()
+      const inset = rect?.height && rect.bottom > 0 && rect.top < window.innerHeight ? window.innerHeight - rect.top : 0
+      stack.style.setProperty('--toast-viewport-inset', `${Math.max(0, keyboard)}px`)
+      stack.style.setProperty('--toast-composer-inset', `${inset}px`)
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    // The body portal doesn't move with the on-screen keyboard or the composer.
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule)
+    const remount = new MutationObserver(schedule)
+    remount.observe(root, { childList: true, subtree: true })
+    update()
+    viewport?.addEventListener('resize', schedule)
+    viewport?.addEventListener('scroll', schedule)
+    window.addEventListener('resize', schedule)
+    return () => {
+      cancelAnimationFrame(frame)
+      resize?.disconnect()
+      remount.disconnect()
+      viewport?.removeEventListener('resize', schedule)
+      viewport?.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+      stack.style.removeProperty('--toast-viewport-inset')
+      stack.style.removeProperty('--toast-composer-inset')
+    }
+  }, [hasReaction])
+
+  const renderStack = (stack: Toast[], position: string, ref?: RefObject<HTMLDivElement | null>, isTop = false) => stack.length > 0 && (
+    <div
+      ref={ref}
+      className={`fixed z-[9999] flex flex-col gap-2 pointer-events-none ${position}`}
+      data-toast-stack={isTop ? '' : undefined}
     >
-      {toasts.map((toast) => {
+      {stack.map((toast) => {
         const Icon = iconMap[toast.type]
         const colors = colorMap[toast.type]
         const hasAction = Boolean(toast.onClick)
@@ -114,7 +160,13 @@ export function ToastContainer() {
             role={hasAction ? 'button' : 'status'}
             tabIndex={hasAction ? 0 : undefined}
             onClick={hasAction ? () => { toast.onClick!(); removeToast(toast.id) } : undefined}
-            onKeyDown={hasAction ? (e) => { if (e.key === 'Enter' || e.key === ' ') { toast.onClick!(); removeToast(toast.id) } } : undefined}
+            onKeyDown={hasAction ? (e) => {
+              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault()
+                toast.onClick!()
+                removeToast(toast.id)
+              }
+            } : undefined}
             className={`pointer-events-auto flex items-center gap-3 px-4 py-3
                         bg-fluux-sidebar border border-fluux-border border-s-4
                         ${colors.border}
@@ -151,7 +203,14 @@ export function ToastContainer() {
           </div>
         )
       })}
-    </div>}
+    </div>
+  )
+
+  return createPortal(
+    <>
+      <div aria-live="polite" className="sr-only">{announced}</div>
+      {renderStack(topToasts, 'end-4 top-[calc(env(safe-area-inset-top)+4.5rem)] overflow-y-auto overscroll-contain transition-none', stackRef, true)}
+      {renderStack(bottomToasts, 'right-4 bottom-[calc(max(var(--toast-composer-inset,0px),var(--toast-viewport-inset,0px)+env(safe-area-inset-bottom))+1rem)]', bottomStackRef)}
     </>,
     document.body
   )

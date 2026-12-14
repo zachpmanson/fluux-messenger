@@ -19,7 +19,6 @@ import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import type { MessageListProps } from './conversation/MessageList'
 import type { MessageComposerHandle } from './MessageComposer'
 import { messageRowId } from './conversation/messageRowIdentity'
-import { reactionMentionStore } from '@/stores/reactionMentionStore'
 import { easterEggMentionStore } from '@/stores/easterEggMentionStore'
 import { ChatView } from './ChatView'
 import { RoomView } from './RoomView'
@@ -309,7 +308,6 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     kind.activate(firstId, kind.messages())
     h.triggerAnimation = storeSpies.triggerAnimation
     h.setTargetMessageId = storeSpies.setTargetMessageId
-    reactionMentionStore.setState({ mentions: new Map() })
     easterEggMentionStore.setState({ mentions: new Map() })
     Element.prototype.scrollIntoView = vi.fn()
     URL.createObjectURL = vi.fn(() => 'blob:preview')
@@ -867,23 +865,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
     })
   })
 
-  describe('mentions above the composer', () => {
-    it('jumps to the reacted message from its pill', () => {
-      reactionMentionStore.getState().addMention({ id: 'r1', conversationId: firstId, messageId: 'm1', reactorName: 'Alice', emoji: '👍', preview: 'hi' })
-      kind.mount()
-      const pill = screen.getByRole('button', { name: 'See' })
-      fireEvent.click(pill)
-      expect(kind.storeSpies.setTargetMessageId).toHaveBeenCalledWith('m1')
-    })
-
-    it('forgets this conversation\'s reaction pills when it is left', () => {
-      reactionMentionStore.getState().addMention({ id: 'r1', conversationId: firstId, messageId: 'm1', reactorName: 'Alice', emoji: '👍', preview: 'hi' })
-      const { unmount } = kind.mount()
-      expect(reactionMentionStore.getState().mentions.has(firstId)).toBe(true)
-      unmount()
-      expect(reactionMentionStore.getState().mentions.has(firstId)).toBe(false)
-    })
-
+  describe('easter eggs above the composer', () => {
     it('plays a pending easter egg once when its conversation opens, and replays it on request', () => {
       easterEggMentionStore.getState().add({ id: 'e1', conversationId: firstId, animation: 'confetti', senderName: 'Alice' })
       kind.mount()

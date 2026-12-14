@@ -84,7 +84,7 @@ export function ChatLayout() {
  * to per-message state, which drives 100+ re-renders/sec of that tree during MAM
  * loading.
  */
-function GlobalEffects() {
+function GlobalEffects({ revealRoom }: { revealRoom: () => void }) {
   const { client } = useXMPPContext()
   // Update dock/favicon badge with unread count
   useNotificationBadge()
@@ -123,8 +123,8 @@ function GlobalEffects() {
   useSDKErrorToasts()
   useSavedRefusalToast()
 
-  // Notify received reactions via toast (inactive conversation) or in-flow mention (active, off-screen)
-  useReactionNotifications()
+  // Notify received reactions via floating toasts.
+  useReactionNotifications(revealRoom)
 
   // Notify received easter eggs via toast (inactive conversation); active playback handled by the store binding
   useEasterEggNotifications()
@@ -332,6 +332,9 @@ function ChatLayoutContent() {
 
   // Room occupants panel state (persisted across view switches)
   const [showRoomOccupants, setShowRoomOccupants] = useState(false)
+  const revealRoom = useCallback(() => {
+    if (isSmallScreen()) setShowRoomOccupants(false)
+  }, [])
 
   // Get URL-derived state for store sync and settings detection
   const { sidebarView: urlSidebarView, settingsCategory, settingsSubPage, activeJid } = useRouteSync()
@@ -1162,7 +1165,7 @@ function ChatLayoutContent() {
       className="chrome-shell flex flex-col h-full bg-fluux-bg text-fluux-text no-focus-ring"
     >
       {/* Global side-effect hooks isolated from ChatLayout re-renders */}
-      <GlobalEffects />
+      <GlobalEffects revealRoom={revealRoom} />
       <ShareInbox />
 
       {/* Desktop window app bar — hosts macOS traffic lights + nav/search/settings.

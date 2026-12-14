@@ -5,7 +5,6 @@ import { MediaAutoloadProvider } from '@/contexts'
 import type { ConversationThreadLayout } from '@/hooks/useConversationThread'
 import { ConversationColumn, ConversationTail } from './ConversationColumn'
 import { FindOnPageBar } from './FindOnPageBar'
-import { ReactionMentions } from './ReactionMentions'
 import { EasterEggMentions } from './EasterEggMentions'
 import { EasterEggAnimation } from '../easter-eggs/EasterEggAnimation'
 import { JumpToDateDialog } from './JumpToDateDialog'
@@ -94,8 +93,6 @@ export function ConversationThread({
       </div>
 
       <ConversationTail>
-        {/* Mention pills pinned above the composer */}
-        {id && <ReactionMentions conversationId={id} onSee={thread.onSeeReaction} />}
         {id && <EasterEggMentions conversationId={id} onReplay={thread.onReplayEasterEgg} />}
         {composer}
       </ConversationTail>
