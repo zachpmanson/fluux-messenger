@@ -23,7 +23,7 @@ export function BrandMark({ size = 72, className = '' }: BrandMarkProps) {
         style={{ background: 'var(--fluux-grad)' }}
         aria-hidden="true"
       />
-      {import.meta.env.VITE_FLUUX_ICON_STYLE === 'plain'
+      {import.meta.env.VITE_FLUUX_ICON_STYLE !== 'hollow'
         ? <AppIconMark size={size} className={iconClass} />
         : <HollowIconMark size={size} className={iconClass} />}
     </div>
