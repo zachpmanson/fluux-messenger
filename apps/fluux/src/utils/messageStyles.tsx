@@ -8,12 +8,21 @@
  * - `code` (inline preformatted)
  * - ```code block``` (preformatted block)
  * - > blockquote (lines starting with >)
- * - Unordered lists (lines starting with -, +, or * followed by space)
- * - Ordered lists (lines starting with 1., 2., etc.)
+ * - Unordered lists (lines starting with -, +, or * followed by space), nestable
+ *   by indenting two spaces per level
+ * - Ordered lists (lines starting with 1., 2., etc.), likewise nestable
  * - Headings (# H1, ## H2, ### H3, #### H4)
- * - URLs (auto-linked)
+ * - Task lists ("- [ ] todo", "- [x] done"), rendered as read-only checkboxes
+ * - Tables (GFM pipe tables, with :--- / :---: / ---: alignment)
+ * - URLs (auto-linked) and [label](url) labelled links
  * - @mentions (highlighted)
- * - Escape sequences (\* \_ \~ \` \> \#)
+ * - Escape sequences (\* \_ \~ \` \> \# \[)
+ *
+ * The block constructs Markdown adds on top of XEP-0393 — headings, lists,
+ * tables, labelled links — are gated behind the `markdown` parameter, which
+ * callers wire to the user's `markdownEnabled` setting. XEP-0393's own styling
+ * (emphasis, code, code fences, quotes) is the XMPP standard for styled bodies
+ * and always renders.
  */
 
 import React, { useContext, useState } from 'react'
@@ -21,6 +30,7 @@ import { createPortal } from 'react-dom'
 import { findMentionRanges, findIrcPrefixRange, type MentionReference } from '@fluux/sdk'
 import { Maximize2, WrapText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import MarkdownIt from 'markdown-it'
 import { useWrappedCodeBlocksStore, type WrapIdentity } from '../stores/wrappedCodeBlocksStore'
 import { LiveEdgeGrowthContext } from '../components/conversation/liveEdgeGrowthContext'
 import { ModalShell } from '../components/ModalShell'
@@ -69,11 +79,20 @@ const MENTION_REGEX = /(?:^|(?<=\s))(@[\p{L}\p{N}_]+)(?![\p{L}\p{N}_]|\.[\p{L}\p
 // Escape sequences: \* \_ \~ \` \>
 const ESCAPE_PLACEHOLDER = '\u0000'
 
+// Markdown labelled link: [label](https://example.com). Only http(s) targets are
+// linkified — a bare [text](foo) stays literal rather than becoming a link to an
+// unknown scheme, which keeps javascript:/data: out of message bodies entirely.
+const LABELLED_LINK_REGEX = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g
+
 interface StyledSegment {
   type: 'text' | 'bold' | 'italic' | 'strike' | 'code' | 'link' | 'mention'
   content: string
   /** For mentions: identifier used to generate consistent user color (nick extracted from URI or @text) */
   identifier?: string
+  /** For links: the target, when it differs from the visible text (Markdown labelled links) */
+  href?: string
+  /** For emphasis-wrapped links (e.g. `**url**`): style applied on top of the link */
+  linkStyle?: 'bold' | 'italic' | 'strike'
 }
 
 /** Mention range with optional URI for nick extraction */
@@ -93,7 +112,8 @@ function parseInlineStyles(
   text: string,
   mentionRanges: MentionRange[] | null = null,
   textOffset: number = 0,
-  disableMentionFallback: boolean = false
+  disableMentionFallback: boolean = false,
+  markdown: boolean = true
 ): StyledSegment[] {
   const segments: StyledSegment[] = []
 
@@ -102,18 +122,134 @@ function parseInlineStyles(
   const escapeMap: Map<string, string> = new Map()
   let escapeIndex = 0
 
-  escaped = escaped.replace(/\\([*_~`>#])/g, (_, char) => {
+  escaped = escaped.replace(/\\([*_~`>#[])/g, (_, char) => {
     const placeholder = `${ESCAPE_PLACEHOLDER}${escapeIndex}${ESCAPE_PLACEHOLDER}`
     escapeMap.set(placeholder, char)
     escapeIndex++
     return placeholder
   })
 
-  // Split by URLs first
-  const urlParts = escaped.split(URL_REGEX)
-
   // Track position in the original text for mention matching
   let currentPos = textOffset
+
+  // Pull out Markdown labelled links before the bare-URL split, otherwise the
+  // URL inside the parens gets linkified on its own and the label is left as
+  // stray brackets.
+  if (markdown) {
+    let lastIndex = 0
+    let linkMatch: RegExpExecArray | null
+    LABELLED_LINK_REGEX.lastIndex = 0
+
+    while ((linkMatch = LABELLED_LINK_REGEX.exec(escaped)) !== null) {
+      if (linkMatch.index > lastIndex) {
+        const before = escaped.slice(lastIndex, linkMatch.index)
+        currentPos = parseUrlsAndStyles(before, segments, escapeMap, mentionRanges, currentPos, disableMentionFallback)
+      }
+
+      segments.push({
+        type: 'link',
+        content: restoreEscapes(linkMatch[1], escapeMap),
+        href: restoreEscapes(linkMatch[2], escapeMap),
+      })
+
+      lastIndex = linkMatch.index + linkMatch[0].length
+      currentPos += linkMatch[0].length
+    }
+
+    if (lastIndex > 0) {
+      if (lastIndex < escaped.length) {
+        parseUrlsAndStyles(escaped.slice(lastIndex), segments, escapeMap, mentionRanges, currentPos, disableMentionFallback)
+      }
+      return segments
+    }
+  }
+
+  parseUrlsAndStyles(escaped, segments, escapeMap, mentionRanges, currentPos, disableMentionFallback)
+  return segments
+}
+
+/**
+ * Split a span on bare URLs, parsing mentions and inline styling in between.
+ * Returns the position reached in the original message (for mention matching).
+ */
+function parseUrlsAndStyles(
+  escaped: string,
+  segments: StyledSegment[],
+  escapeMap: Map<string, string>,
+  mentionRanges: MentionRange[] | null,
+  startPos: number,
+  disableMentionFallback: boolean
+): number {
+  let currentPos = startPos
+
+  // Emphasis-wrapped URLs first: **url** / *url* / _url_ / ~~url~~ / ~url~.
+  // Without this pre-pass the bare-URL split folds the trailing marker into the
+  // URL — the link comes out regular weight and literally includes the stars —
+  // and the opening marker is left as stray text (the `**url**` bug). Emit the
+  // whole thing as one styled link, then process the remainder the usual way.
+  // The URL is matched lazily so a URL that ends in the same character still
+  // resolves: **https://example.com/foo*bar** keeps the real asterisk.
+  const wrappedUrlRE = /(\*\*|~~|\*|_|~)(https?:\/\/[^\s<>]+?)\1(?=$|[\s\p{P}])/gu
+  wrappedUrlRE.lastIndex = 0
+
+  let lastIndex = 0
+  let wm: RegExpExecArray | null
+  while ((wm = wrappedUrlRE.exec(escaped)) !== null) {
+    if (wm.index > lastIndex) {
+      currentPos = parseBareUrlsAndStyles(
+        escaped.slice(lastIndex, wm.index),
+        segments,
+        escapeMap,
+        mentionRanges,
+        currentPos,
+        disableMentionFallback
+      )
+    }
+
+    const linkStyle = wm[1] === '_' ? 'italic' : wm[1] === '~' || wm[1] === '~~' ? 'strike' : 'bold'
+    segments.push({ type: 'link', content: restoreEscapes(wm[2], escapeMap), linkStyle })
+    currentPos += wm[0].length
+    lastIndex = wm.index + wm[0].length
+  }
+
+  if (lastIndex > 0) {
+    if (lastIndex < escaped.length) {
+      parseBareUrlsAndStyles(
+        escaped.slice(lastIndex),
+        segments,
+        escapeMap,
+        mentionRanges,
+        currentPos,
+        disableMentionFallback
+      )
+    }
+    return currentPos
+  }
+
+  return parseBareUrlsAndStyles(
+    escaped,
+    segments,
+    escapeMap,
+    mentionRanges,
+    currentPos,
+    disableMentionFallback
+  )
+}
+
+/**
+ * Split a span on bare URLs, parsing mentions and inline styling in between.
+ * Returns the position reached in the original message (for mention matching).
+ */
+function parseBareUrlsAndStyles(
+  escaped: string,
+  segments: StyledSegment[],
+  escapeMap: Map<string, string>,
+  mentionRanges: MentionRange[] | null,
+  startPos: number,
+  disableMentionFallback: boolean
+): number {
+  const urlParts = escaped.split(URL_REGEX)
+  let currentPos = startPos
 
   for (const part of urlParts) {
     if (URL_REGEX.test(part)) {
@@ -127,7 +263,7 @@ function parseInlineStyles(
     }
   }
 
-  return segments
+  return currentPos
 }
 
 /**
@@ -317,22 +453,30 @@ function parseStyledText(
 function renderSegment(segment: StyledSegment, index: number, isDarkMode?: boolean, resolveMentionColor?: (identifier: string) => string | undefined): React.ReactNode {
   switch (segment.type) {
     case 'bold':
-      return <strong key={index} className="font-semibold">{segment.content}</strong>
+      return <strong key={index}>{segment.content}</strong>
     case 'italic':
       return <em key={index}>{segment.content}</em>
     case 'strike':
-      return <del key={index} className="line-through opacity-70">{segment.content}</del>
+      return <del key={index}>{segment.content}</del>
     case 'code':
-      return (
-        <code
-          key={index}
-          className="bg-fluux-bg/50 text-fluux-brand px-1.5 py-0.5 rounded text-sm font-mono"
-        >
-          {segment.content}
-        </code>
-      )
-    case 'link':
-      return <MessageLink key={index} href={segment.content} />
+      return <code key={index}>{segment.content}</code>
+    case 'link': {
+      // Labelled links carry the target in `href` and the visible text in
+      // `content`; bare URLs put the URL in `content` and MessageLink shows it.
+      const link = segment.href
+        ? <MessageLink key={index} href={segment.href}>{segment.content}</MessageLink>
+        : <MessageLink key={index} href={segment.content} />
+      // Emphasis-wrapped links (**url**, _url_, ~url~) render the link snippet
+      // itself bold / italic / struck-through.
+      if (segment.linkStyle === 'bold') {
+        return <strong key={index}>{link}</strong>
+      }
+      if (segment.linkStyle === 'italic') return <em key={index}>{link}</em>
+      if (segment.linkStyle === 'strike') {
+        return <del key={index}>{link}</del>
+      }
+      return link
+    }
     case 'mention': {
       // Use per-user consistent color when identifier is available, otherwise fall back to brand.
       // Prefer the caller's resolver so the mention pill matches the person's displayed color;
@@ -660,27 +804,123 @@ export function renderQuotePreview(text: string): React.ReactNode {
   return result
 }
 
+/** Two spaces per nesting level, the CommonMark-ish convention; tabs count as one level. */
+const INDENT_WIDTH = 2
+/** Deeper than this and the indentation is almost certainly not a list. */
+const MAX_LIST_DEPTH = 5
+
+/** Leading-whitespace width of a line, in nesting levels. */
+function indentDepth(line: string): number {
+  const leading = line.match(/^[ \t]*/)?.[0] ?? ''
+  const spaces = leading.replace(/\t/g, ' '.repeat(INDENT_WIDTH)).length
+  return Math.min(Math.floor(spaces / INDENT_WIDTH), MAX_LIST_DEPTH)
+}
+
 /**
  * Check if a line is an unordered list item (starts with -, +, or * followed by space)
  * Note: * must be followed by space to distinguish from *bold* formatting
+ * Leading whitespace sets the nesting depth.
  */
-function isUnorderedListItem(line: string): { isList: boolean; content: string; marker: string } {
-  const match = line.match(/^([-+*])\s+(.*)$/)
+function isUnorderedListItem(line: string): { isList: boolean; content: string; marker: string; depth: number } {
+  const match = line.match(/^[ \t]*([-+*])\s+(.*)$/)
   if (match) {
-    return { isList: true, marker: match[1], content: match[2] }
+    return { isList: true, marker: match[1], content: match[2], depth: indentDepth(line) }
   }
-  return { isList: false, marker: '', content: line }
+  return { isList: false, marker: '', content: line, depth: 0 }
 }
 
 /**
  * Check if a line is an ordered list item (starts with number. followed by space)
+ * Leading whitespace sets the nesting depth.
  */
-function isOrderedListItem(line: string): { isList: boolean; number: number; content: string } {
-  const match = line.match(/^(\d+)\.\s+(.*)$/)
+function isOrderedListItem(line: string): { isList: boolean; number: number; content: string; depth: number } {
+  const match = line.match(/^[ \t]*(\d+)\.\s+(.*)$/)
   if (match) {
-    return { isList: true, number: parseInt(match[1], 10), content: match[2] }
+    return { isList: true, number: parseInt(match[1], 10), content: match[2], depth: indentDepth(line) }
   }
-  return { isList: false, number: 0, content: line }
+  return { isList: false, number: 0, content: line, depth: 0 }
+}
+
+/** A buffered list item, flattened; `depth` drives the nesting when it's flushed. */
+interface ListItem {
+  depth: number
+  content: string
+  offset: number
+  /** Ordered lists only: the literal number the sender typed. */
+  number?: number
+}
+
+/**
+ * A GFM task-list item: "- [ ] todo" / "- [x] done". Applies to the *content* of
+ * an already-recognised list item, so the leading marker is gone by now.
+ * Deliberately read-only — a checkbox in a received message reflects what the
+ * sender typed; toggling it would have to edit and resend their message.
+ */
+function parseTaskItem(content: string): { isTask: boolean; checked: boolean; content: string } {
+  const match = content.match(/^\[([ xX])\]\s+(.*)$/)
+  if (match) {
+    return { isTask: true, checked: match[1].toLowerCase() === 'x', content: match[2] }
+  }
+  return { isTask: false, checked: false, content }
+}
+
+/** Column alignment from a table's delimiter row. */
+type ColumnAlign = 'left' | 'center' | 'right'
+
+/**
+ * Split a table row on unescaped pipes, dropping the optional leading/trailing
+ * ones. "| a | b |" and "a | b" both yield ["a", "b"].
+ */
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+  const cells: string[] = []
+  let cell = ''
+
+  for (let i = 0; i < trimmed.length; i++) {
+    const char = trimmed[i]
+    if (char === '\\' && trimmed[i + 1] === '|') {
+      cell += '|'
+      i++
+    } else if (char === '|') {
+      cells.push(cell.trim())
+      cell = ''
+    } else {
+      cell += char
+    }
+  }
+  cells.push(cell.trim())
+  return cells
+}
+
+/**
+ * Is this the delimiter row under a table header? Every cell must be dashes,
+ * optionally colon-anchored on either side: |---|:--|--:|:-:|
+ */
+function parseTableDelimiter(line: string): ColumnAlign[] | null {
+  if (!line.includes('-') || !line.includes('|')) return null
+
+  const cells = splitTableRow(line)
+  if (cells.length === 0) return null
+
+  const aligns: ColumnAlign[] = []
+  for (const cell of cells) {
+    const match = cell.match(/^(:?)-+(:?)$/)
+    if (!match) return null
+    const [, left, right] = match
+    aligns.push(left && right ? 'center' : right ? 'right' : left ? 'left' : 'left')
+  }
+  return aligns
+}
+
+/**
+ * Does a table start at `lines[i]`? Requires a header row containing a pipe
+ * immediately followed by a delimiter row, which keeps prose that merely
+ * contains a "|" from being swallowed as a one-column table.
+ */
+function tableStartsAt(lines: string[], i: number): ColumnAlign[] | null {
+  if (!lines[i]?.includes('|')) return null
+  if (i + 1 >= lines.length) return null
+  return parseTableDelimiter(lines[i + 1])
 }
 
 /**
@@ -741,8 +981,397 @@ export function renderTextWithLinks(text: string): React.ReactNode {
  * @param mentions - Optional XEP-0372 mention references for precise highlighting
  * @param nickname - Optional user nickname for IRC-style mention detection fallback
  * @param wrapIdentity - Optional message identity; lets code blocks remember their "Wrap lines" state
+ * @param markdown - Render Markdown-only constructs; XEP-0393 styling is unaffected.
  */
-export function renderStyledMessage(text: string, mentions?: MentionReference[], nickname?: string, knownNicks?: ReadonlySet<string>, isDarkMode?: boolean, resolveMentionColor?: (identifier: string) => string | undefined, wrapIdentity?: WrapIdentity): React.ReactNode {
+// ---------------------------------------------------------------------------
+// GFM rendering (markdown === true). A hand-rolled token walker over a
+// markdown-it parser (CommonMark + GFM) that emits React nodes directly — no
+// raw HTML, so mention pills, link safety and the code-block widget keep
+// behaving exactly like the XEP-0393 branch instead of being bypassed by a
+// library's escaped-string output.
+// ---------------------------------------------------------------------------
+
+interface GfmTok {
+  type: string
+  content?: string
+  info?: string
+  tag?: string
+  nesting?: number
+  attrs?: Array<[string, string]>
+  children?: GfmTok[]
+}
+
+interface GfmMention {
+  text: string
+  identifier?: string
+  used: boolean
+}
+
+interface GfmCtx {
+  wrapIdentity?: WrapIdentity
+  nextBlockIndex: () => number
+  isDarkMode?: boolean
+  disableMentionFallback: boolean
+  resolveMentionColor?: (identifier: string) => string | undefined
+  mentions: GfmMention[]
+}
+
+let gfmRendererSingleton: MarkdownIt | undefined
+
+function getGfmRenderer(): MarkdownIt {
+  if (gfmRendererSingleton) return gfmRendererSingleton
+  const md = new MarkdownIt({ html: false, linkify: true, typographer: false, breaks: false })
+  // GFM link safety: markdown-it lets any scheme through by default; block
+  // javascript:/data: and anything that is not a plain-text scheme so the
+  // fork's no-script-scheme policy holds on the GFM branch too.
+  md.validateLink = (url: string): boolean => {
+    const scheme = url.trim().match(/^([a-z][a-z0-9+.-]*):/i)?.[1] ?? ''
+    return scheme === '' || /^(https?|ftp|mailto)$/i.test(scheme)
+  }
+  gfmRendererSingleton = md
+  return md
+}
+
+/** Collect a token run until the matching close of `openType`, nesting-aware. */
+function collectGfm(tokens: GfmTok[], i: number, openType: string, closeType: string): { nodes: GfmTok[]; next: number } {
+  const nodes: GfmTok[] = []
+  let depth = 1
+  let j = i + 1
+  while (j < tokens.length) {
+    const t = tokens[j]
+    if (t.type === openType) depth++
+    else if (t.type === closeType) {
+      depth--
+      if (depth === 0) break
+    }
+    nodes.push(t)
+    j++
+  }
+  return { nodes, next: Math.min(j + 1, tokens.length) }
+}
+
+/** Split a run of plain text on @mentions, colouring each identified mention. */
+function gfmTextNodes(raw: string, ctx: GfmCtx, keyBase: number): React.ReactNode[] {
+  const matches: Array<{ start: number; end: number; text: string; identifier?: string }> = []
+
+  // Preserve precise XEP-0372 ranges and IRC-style room-prefix mentions in GFM
+  // mode too. Markdown-it strips formatting markers before producing text
+  // tokens, so match each known mention by its visible text in the token stream.
+  for (const mention of ctx.mentions) {
+    if (mention.used || !mention.text) continue
+    const start = raw.indexOf(mention.text)
+    if (start < 0) continue
+    mention.used = true
+    matches.push({ start, end: start + mention.text.length, text: mention.text, identifier: mention.identifier })
+  }
+
+  // As in the XEP-0393 renderer, only use the @word fallback in room contexts.
+  if (!ctx.disableMentionFallback) {
+    const regex = new RegExp(MENTION_REGEX.source, 'gu')
+    for (const match of raw.matchAll(regex)) {
+      const text = match[1]
+      const start = match.index ?? 0
+      const end = start + text.length
+      if (matches.some((candidate) => start < candidate.end && end > candidate.start)) continue
+      matches.push({ start, end, text, identifier: text.slice(1) })
+    }
+  }
+
+  if (matches.length === 0) return [raw]
+  matches.sort((a, b) => a.start - b.start || a.end - b.end)
+
+  const out: React.ReactNode[] = []
+  let cursor = 0
+  matches.forEach((match, index) => {
+    if (match.start < cursor) return
+    if (match.start > cursor) out.push(raw.slice(cursor, match.start))
+    const identifier = match.identifier ?? match.text.replace(/^@/, '')
+    const color = ctx.resolveMentionColor?.(identifier) ?? getConsistentTextColor(identifier, ctx.isDarkMode ?? true)
+    out.push(
+      <span
+        key={`${keyBase}-m${index}`}
+        className="px-1 rounded font-medium"
+        style={{ color, backgroundColor: `${color}15` }}
+        data-mention={identifier}
+      >
+        {match.text}
+      </span>
+    )
+    cursor = match.end
+  })
+  if (cursor < raw.length) out.push(raw.slice(cursor))
+  return out
+}
+
+/** Render a markdown-it INLINE token stream into React nodes (nesting-aware). */
+function gfmInlineTokens(tokens: GfmTok[], ctx: GfmCtx): React.ReactNode[] {
+  const out: React.ReactNode[] = []
+  let i = 0
+  while (i < tokens.length) {
+    const t = tokens[i]
+    if (t.type === 'text') {
+      out.push(...gfmTextNodes(t.content ?? '', ctx, i))
+      i++
+    } else if (t.type === 'softbreak') {
+      // The message container is whitespace-pre-wrap (like the XEP path), so a
+      // single line break should stay a visible break — a space would collapse
+      // paragraphs the way plain markdown renders, but that diverges from the
+      // XMPP formatting the app already displays.
+      out.push('\n')
+      i++
+    } else if (t.type === 'hardbreak') {
+      out.push(<br key={i} />)
+      i++
+    } else if (t.type === 'code_inline') {
+      out.push(<code key={i}>{t.content}</code>)
+      i++
+    } else if (t.type === 'html_inline') {
+      out.push(t.content ?? '')
+      i++
+    } else if (t.type === 'image') {
+      const src = t.attrs?.find((a) => a[0] === 'src')?.[1] ?? ''
+      const alt = t.attrs?.find((a) => a[0] === 'alt')?.[1] ?? ''
+      out.push(<span key={i} className="text-fluux-muted">{alt || 'image'}{src ? ` (${src})` : ''}</span>)
+      i++
+    } else if (t.type === 'link_open') {
+      const inner = collectGfm(tokens, i, 'link_open', 'link_close')
+      const href = t.attrs?.find((a) => a[0] === 'href')?.[1] ?? ''
+      const safe = getGfmRenderer().validateLink(href)
+      const children = gfmInlineTokens(inner.nodes, ctx)
+      out.push(safe ? <MessageLink key={i} href={href}>{children}</MessageLink> : children)
+      i = inner.next
+    } else if (t.type === 'strong_open') {
+      const inner = collectGfm(tokens, i, 'strong_open', 'strong_close')
+      out.push(<strong key={i}>{gfmInlineTokens(inner.nodes, ctx)}</strong>)
+      i = inner.next
+    } else if (t.type === 'em_open') {
+      const inner = collectGfm(tokens, i, 'em_open', 'em_close')
+      out.push(<em key={i}>{gfmInlineTokens(inner.nodes, ctx)}</em>)
+      i = inner.next
+    } else if (t.type === 's_open') {
+      const inner = collectGfm(tokens, i, 's_open', 's_close')
+      out.push(<del key={i}>{gfmInlineTokens(inner.nodes, ctx)}</del>)
+      i = inner.next
+    } else {
+      if (t.content) out.push(t.content)
+      i++
+    }
+  }
+  return out
+}
+
+/** Parse a block-inline leaf token's ALREADY-decomposed children to React. */
+function gfmInlineLeaf(leaf: GfmTok, ctx: GfmCtx): React.ReactNode[] {
+  const children = (leaf.children as GfmTok[] | undefined) ?? []
+  return gfmInlineTokens(children, ctx)
+}
+
+function gfmHeading(level: number, children: React.ReactNode[], key: number): React.ReactNode {
+  // Bare semantic heading; sizing comes from the [data-msg-text] stylesheet.
+  return React.createElement(`h${Math.max(1, Math.min(6, level))}`, { key }, children)
+}
+
+/** Extracts a `- [ ]` / `- [x]` task marker from a list item's raw text. */
+interface TaskMarker {
+  checked: boolean
+  body: string
+}
+function gfmTaskMarker(raw: string): TaskMarker | null {
+  const m = raw.trimStart().match(/^\[([ xX])\]\s?(.*)$/s)
+  return m ? { checked: m[1] !== ' ', body: m[2] } : null
+}
+
+/** Render a list item's inner tokens, unwrapping a leading single paragraph so
+ *  the text becomes a direct child of the <li>. The bullet/number marker box
+ *  then shares the text's line box; a nested <p> block (as markdown-it emits)
+ *  shifts the text off-line from the marker. */
+function gfmItemBody(tokens: GfmTok[], ctx: GfmCtx): React.ReactNode[] {
+  const out: React.ReactNode[] = []
+  let i = 0
+  if (tokens.length >= 3 && tokens[0].type === 'paragraph_open') {
+    out.push(...gfmInlineLeaf(tokens[1], ctx))
+    let close = 2
+    while (close < tokens.length && tokens[close].type !== 'paragraph_close') close++
+    i = Math.min(close + 1, tokens.length)
+  }
+  if (i < tokens.length) out.push(...gfmRenderBlocks(tokens.slice(i), ctx))
+  return out
+}
+
+/** Render list_item_open..close runs to <li>, handling task checkboxes + nesting. */
+function gfmListItems(tokens: GfmTok[], ctx: GfmCtx): React.ReactNode[] {
+  const items: React.ReactNode[] = []
+  let i = 0
+  while (i < tokens.length) {
+    if (tokens[i].type !== 'list_item_open') {
+      i++
+      continue
+    }
+    const inner = collectGfm(tokens, i, 'list_item_open', 'list_item_close')
+    // Find the first paragraph text in this item for the task checkmark.
+    const firstP = inner.nodes.find((n) => n.type === 'paragraph_open')
+    const pIdx = inner.nodes.indexOf(firstP ?? { type: '' })
+    const leaf = firstP && pIdx >= 0 ? inner.nodes[pIdx + 1] : undefined
+    const task = leaf ? gfmTaskMarker(leaf.content ?? '') : null
+
+    let children: React.ReactNode
+    if (task) {
+      const restTokens = [...inner.nodes]
+      if (firstP && pIdx >= 0) {
+        // The renderer reads an inline token's .children (not .content), so strip
+        // the `[x]`/`[ ]` marker from the leading text child — otherwise the
+        // checkbox renders AND the literal marker leaks into the text.
+        const lf = inner.nodes[pIdx + 1] as GfmTok
+        const kids = (lf.children as GfmTok[] | undefined) ?? []
+        restTokens[pIdx + 1] =
+          kids[0]
+            ? { ...lf, content: task.body, children: [{ ...kids[0], content: task.body }] }
+            : { ...lf, content: task.body }
+      }
+      const content = pIdx >= 0 ? gfmItemBody(restTokens, ctx) : gfmItemBody(inner.nodes, ctx)
+      children = (
+        <>
+          <input type="checkbox" checked={task.checked} readOnly tabIndex={-1} aria-label={task.checked ? 'done' : 'todo'} />
+          {content}
+        </>
+      )
+    } else {
+      children = gfmItemBody(inner.nodes, ctx)
+    }
+    items.push(<li key={i} data-task={task ? 'true' : undefined}>{children}</li>)
+    i = inner.next
+  }
+  return items
+}
+
+/** Wrap the cells from a `table` vs `table_open`-child token stream into thead/tbody rows. */
+function gfmRenderTable(block: GfmTok[], ctx: GfmCtx, key: number): React.ReactNode {
+  const headRows: React.ReactNode[] = []
+  const bodyRows: React.ReactNode[] = []
+  let inHead = false
+  let i = 0
+  while (i < block.length) {
+    const t = block[i]
+    if (t.type === 'thead_open') {
+      inHead = true
+      i++
+    } else if (t.type === 'tbody_open') {
+      inHead = false
+      i++
+    } else if (t.type === 'tr_open') {
+      let j = i + 1
+      const cells: React.ReactNode[] = []
+      while (j < block.length && block[j].type !== 'tr_close') {
+        const ct = block[j]
+        if (ct.type === 'th_open' || ct.type === 'td_open') {
+          const align = ct.attrs?.find((a) => a[0] === 'align')?.[1]
+          const el = ct.type === 'th_open' ? 'th' : 'td'
+          const cellInlineTok = block[j + 1]
+          const attrs = align ? { 'data-align': align } : undefined
+          cells.push(React.createElement(el, { key: j, ...attrs }, cellInlineTok ? gfmInlineLeaf(cellInlineTok, ctx) : []))
+          j += 3
+        } else j++
+      }
+      cells.push(null)
+      const row = React.createElement('tr', { key: i, className: undefined }, cells.filter((c) => c !== null))
+      ;(inHead ? headRows : bodyRows).push(row)
+      i = j + 1
+    } else i++
+  }
+  const thead = headRows.length > 0 ? <thead>{headRows}</thead> : null
+  return (
+    <div className="overflow-x-auto" key={key}>
+      <table>
+        {thead}
+        {bodyRows.length > 0 ? <tbody>{bodyRows}</tbody> : null}
+      </table>
+    </div>
+  )
+}
+
+/** Render a parsed markdown block token stream into React nodes. */
+function gfmRenderBlocks(tokens: GfmTok[], ctx: GfmCtx, keyBase = 0): React.ReactNode[] {
+  const out: React.ReactNode[] = []
+  let i = 0
+  while (i < tokens.length) {
+    const t = tokens[i]
+    const key = keyBase + i
+    switch (t.type) {
+      case 'paragraph_open': {
+        const leaf = tokens[i + 1]
+        out.push(<p key={key}>{gfmInlineLeaf(leaf, ctx)}</p>)
+        i += 3
+        break
+      }
+      case 'heading_open': {
+        // markdown-it sets the level on the token's tag (h1..h6), not an attr.
+        const levelMatch = (t.tag ?? '').match(/^h([1-6])$/)
+        const level = levelMatch ? Number(levelMatch[1]) : 1
+        const leaf = tokens[i + 1]
+        out.push(gfmHeading(level, gfmInlineLeaf(leaf, ctx), key))
+        i += 3
+        break
+      }
+      case 'blockquote_open': {
+        const inner = collectGfm(tokens, i, 'blockquote_open', 'blockquote_close')
+        out.push(<blockquote key={key}>{gfmRenderBlocks(inner.nodes, ctx, key + 1000)}</blockquote>)
+        i = inner.next
+        break
+      }
+      case 'bullet_list_open': {
+        const inner = collectGfm(tokens, i, 'bullet_list_open', 'bullet_list_close')
+        out.push(<ul key={key}>{gfmListItems(inner.nodes, ctx)}</ul>)
+        i = inner.next
+        break
+      }
+      case 'ordered_list_open': {
+        const inner = collectGfm(tokens, i, 'ordered_list_open', 'ordered_list_close')
+        const start = t.attrs?.find((a) => a[0] === 'start')?.[1]
+        out.push(
+          <ol key={key} start={start ? Number(start) : undefined}>
+            {gfmListItems(inner.nodes, ctx)}
+          </ol>,
+        )
+        i = inner.next
+        break
+      }
+      case 'fence': {
+        out.push(<CodeBlock key={key} code={t.content ?? ''} language={t.info?.trim() || undefined} keyProp={`gf${key}`} wrapIdentity={ctx.wrapIdentity} blockIndex={ctx.nextBlockIndex()} />)
+        i++
+        break
+      }
+      case 'code_block': {
+        out.push(<CodeBlock key={key} code={t.content ?? ''} language={undefined} keyProp={`gfb${key}`} wrapIdentity={ctx.wrapIdentity} blockIndex={ctx.nextBlockIndex()} />)
+        i++
+        break
+      }
+      case 'table_open': {
+        const inner = collectGfm(tokens, i, 'table_open', 'table_close')
+        out.push(gfmRenderTable(inner.nodes, ctx, key))
+        i = inner.next
+        break
+      }
+      case 'hr': {
+        out.push(<hr key={key} className="border-fluux-border" />)
+        i++
+        break
+      }
+      default:
+        i++
+    }
+  }
+  return out
+}
+
+/** Parse one markdown body and render it as GFM React nodes. */
+function renderGfm(normalizedText: string, ctx: GfmCtx): React.ReactNode {
+  const md = getGfmRenderer()
+  const tokens = md.parse(normalizedText, md, {}) as GfmTok[]
+  const nodes = gfmRenderBlocks(tokens, ctx)
+  return nodes.length === 0 ? '' : nodes.length === 1 ? nodes[0] : nodes
+}
+
+export function renderStyledMessage(text: string, mentions?: MentionReference[], nickname?: string, knownNicks?: ReadonlySet<string>, isDarkMode?: boolean, resolveMentionColor?: (identifier: string) => string | undefined, wrapIdentity?: WrapIdentity, markdown: boolean = false): React.ReactNode {
   // Normalize line endings: CRLF -> LF, CR -> LF
   const normalizedText = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
 
@@ -777,8 +1406,27 @@ export function renderStyledMessage(text: string, mentions?: MentionReference[],
   // fallback that colorizes any @word — only colorize actual user mentions
   const disableMentionFallback = (!mentions || mentions.length === 0) && !nickname && (!knownNicks || knownNicks.size === 0)
 
-  // Check for code blocks first (```lang\n ... ```)
-  const codeBlockRegex = /```(\w*)\n?([\s\S]*?)```/g
+  // GFM mode (markdown on): render the whole body through markdown-it
+  // (CommonMark + GFM) instead of the hand-rolled XEP-0393 layering. Mention
+  // colouring + link safety apply inside the token walk so the library's string
+  // output never bypasses the fork's controls. The off branch below is the
+  // unchanged XEP-0393 renderer.
+  if (markdown) {
+    const gfmMentions = (mentionRanges ?? []).map((range) => {
+      const text = normalizedText.slice(range.begin, range.end)
+      return { text, identifier: extractMentionIdentifier(range.uri, text), used: false }
+    })
+    let index = 0
+    return renderGfm(normalizedText, { isDarkMode, disableMentionFallback, resolveMentionColor, mentions: gfmMentions, wrapIdentity, nextBlockIndex: () => index++ })
+  }
+
+  // Check for code blocks first (```lang newline ... newline ```)
+  // Fences must sit at the start of a line (<=3 spaces indent) and the opener
+  // must be its own line. Without the line anchor, any stray ``` token in
+  // prose pairs with the next ``` anywhere in the message and swallows a swath
+  // of text as one bogus "code block" — so inline backticks (e.g. in a
+  // collapsed /dump pretty row) are treated as literal text, per CommonMark.
+  const codeBlockRegex = /(?<=\n|^)[ \t]{0,3}```(\w*)[^\n]*\r?\n([\s\S]*?)\r?\n[ \t]{0,3}```[ \t]*(?=\r?\n|$)/g
   const parts: React.ReactNode[] = []
   let lastIndex = 0
   let match
@@ -789,7 +1437,7 @@ export function renderStyledMessage(text: string, mentions?: MentionReference[],
     // Render text before code block
     if (match.index > lastIndex) {
       const before = normalizedText.slice(lastIndex, match.index)
-      parts.push(...renderTextBlock(before, partIndex, mentionRanges, lastIndex, isDarkMode, disableMentionFallback, resolveMentionColor))
+      parts.push(...renderTextBlock(before, partIndex, mentionRanges, lastIndex, isDarkMode, disableMentionFallback, resolveMentionColor, markdown))
       partIndex += 100 // Leave room for sub-indices
     }
 
@@ -805,19 +1453,122 @@ export function renderStyledMessage(text: string, mentions?: MentionReference[],
 
   // Render remaining text
   if (lastIndex < normalizedText.length) {
-    parts.push(...renderTextBlock(normalizedText.slice(lastIndex), partIndex, mentionRanges, lastIndex, isDarkMode, disableMentionFallback, resolveMentionColor))
+    parts.push(...renderTextBlock(normalizedText.slice(lastIndex), partIndex, mentionRanges, lastIndex, isDarkMode, disableMentionFallback, resolveMentionColor, markdown))
   }
 
   // If no code blocks, render the whole thing
   if (parts.length === 0) {
-    return renderTextBlock(normalizedText, 0, mentionRanges, 0, isDarkMode, disableMentionFallback, resolveMentionColor)
+    return renderTextBlock(normalizedText, 0, mentionRanges, 0, isDarkMode, disableMentionFallback, resolveMentionColor, markdown)
   }
 
   return parts
 }
 
 /**
- * Render a text block (handles blockquotes, lists, and inline styles)
+ * Render a buffered run of list items as nested <ul>/<ol>.
+ *
+ * Items arrive flat with a `depth` each; a run of deeper items immediately
+ * following an item becomes that item's sublist. Nesting is within a single list
+ * type — an indented "-" under a "1." continues the ordered list rather than
+ * switching to a bullet, which keeps the buffering in renderTextBlock simple and
+ * matches how most senders actually write.
+ */
+function renderList(
+  items: ListItem[],
+  ordered: boolean,
+  keyPrefix: string,
+  renderItem: (content: string, offset: number, key: number) => React.ReactNode
+): React.ReactElement {
+  const baseDepth = Math.min(...items.map((item) => item.depth))
+  const children: React.ReactNode[] = []
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+
+    // Collect the deeper run that follows this item — its sublist.
+    let end = i + 1
+    while (end < items.length && items[end].depth > item.depth) end++
+    const nested = items.slice(i + 1, end)
+
+    const task = parseTaskItem(item.content)
+    // A task item replaces the bullet/number with its checkbox, so drop the
+    // marker for that row only — a list mixing tasks and prose keeps both.
+    children.push(
+      <li key={`${keyPrefix}-li-${i}`} className={task.isTask ? 'text-fluux-text list-none' : 'text-fluux-text'}>
+        {task.isTask && (
+          <input
+            type="checkbox"
+            checked={task.checked}
+            readOnly
+            aria-label={task.content}
+            className="me-1.5 align-middle accent-fluux-brand pointer-events-none"
+          />
+        )}
+        {renderItem(task.content, item.offset + (item.content.length - task.content.length), i)}
+        {nested.length > 0 && renderList(nested, ordered, `${keyPrefix}-${i}`, renderItem)}
+      </li>
+    )
+
+    i = end - 1
+  }
+
+  const className = ordered
+    ? 'list-decimal list-inside my-1 space-y-0.5 [&_ol]:ml-4 [&_ol]:my-0'
+    : 'list-disc list-inside my-1 space-y-0.5 [&_ul]:ml-4 [&_ul]:my-0'
+
+  if (ordered) {
+    const startNum = items.find((item) => item.depth === baseDepth)?.number ?? 1
+    return <ol key={keyPrefix} start={startNum} className={className}>{children}</ol>
+  }
+  return <ul key={keyPrefix} className={className}>{children}</ul>
+}
+
+/** Render a GFM-style pipe table. */
+function renderTable(
+  header: string[],
+  aligns: ColumnAlign[],
+  rows: string[][],
+  keyPrefix: string,
+  renderCell: (content: string, key: number) => React.ReactNode
+): React.ReactElement {
+  const alignClass = (col: number) =>
+    aligns[col] === 'center' ? 'text-center' : aligns[col] === 'right' ? 'text-right' : 'text-left'
+
+  return (
+    // Tables are the one construct that can genuinely exceed the bubble width, so
+    // it scrolls inside its own box rather than widening the message column.
+    <div key={keyPrefix} className="my-1 overflow-x-auto">
+      <table className="border-collapse text-sm">
+        <thead>
+          <tr>
+            {header.map((cell, i) => (
+              <th
+                key={i}
+                className={`border border-fluux-border px-2 py-1 font-semibold ${alignClass(i)}`}
+              >
+                {renderCell(cell, i)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, r) => (
+            <tr key={r}>
+              {header.map((_, c) => (
+                <td key={c} className={`border border-fluux-border px-2 py-1 ${alignClass(c)}`}>
+                  {renderCell(row[c] ?? '', (r + 1) * 100 + c)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/**
+ * Render a text block (handles blockquotes, lists, tables, and inline styles)
  */
 function renderTextBlock(
   text: string,
@@ -826,13 +1577,14 @@ function renderTextBlock(
   textOffset: number = 0,
   isDarkMode?: boolean,
   disableMentionFallback: boolean = false,
-  resolveMentionColor?: (identifier: string) => string | undefined
+  resolveMentionColor?: (identifier: string) => string | undefined,
+  markdown: boolean = true
 ): React.ReactNode[] {
   const lines = text.split('\n')
   const result: React.ReactNode[] = []
   let quoteBuffer: { depth: number; content: string; offset: number }[] | null = null
-  let ulBuffer: { lines: string[]; lineOffsets: number[] } | null = null
-  let olBuffer: { items: { number: number; content: string; offset: number }[] } | null = null
+  let ulBuffer: ListItem[] | null = null
+  let olBuffer: ListItem[] | null = null
   let index = startIndex
   let currentOffset = textOffset
 
@@ -843,7 +1595,7 @@ function renderTextBlock(
           quoteBuffer,
           1,
           index,
-          (content, idx, offset) => renderInline(content, idx, mentionRanges, offset, isDarkMode, disableMentionFallback, resolveMentionColor),
+          (content, idx, offset) => renderInline(content, idx, mentionRanges, offset, isDarkMode, disableMentionFallback, resolveMentionColor, markdown),
           true
         )
       )
@@ -852,43 +1604,21 @@ function renderTextBlock(
     }
   }
 
+  const renderListItem = (content: string, offset: number, key: number) =>
+    renderInline(content, index + key, mentionRanges, offset, isDarkMode, disableMentionFallback, resolveMentionColor, markdown)
+
   const flushUnorderedList = () => {
-    if (ulBuffer && ulBuffer.lines.length > 0) {
-      result.push(
-        <ul
-          key={`ul-${index++}`}
-          className="list-disc list-inside my-1 space-y-0.5"
-        >
-          {ulBuffer.lines.map((line, i) => (
-            <li key={i} className="text-fluux-text">
-              {renderInline(line, index + i, mentionRanges, ulBuffer!.lineOffsets[i], isDarkMode, disableMentionFallback, resolveMentionColor)}
-            </li>
-          ))}
-        </ul>
-      )
-      index += ulBuffer.lines.length
+    if (ulBuffer && ulBuffer.length > 0) {
+      result.push(renderList(ulBuffer, false, `ul-${index++}`, renderListItem))
+      index += ulBuffer.length
       ulBuffer = null
     }
   }
 
   const flushOrderedList = () => {
-    if (olBuffer && olBuffer.items.length > 0) {
-      // Use the first item's number as the start attribute
-      const startNum = olBuffer.items[0].number
-      result.push(
-        <ol
-          key={`ol-${index++}`}
-          start={startNum}
-          className="list-decimal list-inside my-1 space-y-0.5"
-        >
-          {olBuffer.items.map((item, i) => (
-            <li key={i} className="text-fluux-text">
-              {renderInline(item.content, index + i, mentionRanges, item.offset, isDarkMode, disableMentionFallback, resolveMentionColor)}
-            </li>
-          ))}
-        </ol>
-      )
-      index += olBuffer.items.length
+    if (olBuffer && olBuffer.length > 0) {
+      result.push(renderList(olBuffer, true, `ol-${index++}`, renderListItem))
+      index += olBuffer.length
       olBuffer = null
     }
   }
@@ -919,35 +1649,64 @@ function renderTextBlock(
       continue
     }
 
+    // Check for a table: header row + delimiter row, then rows until a
+    // non-table line. Tables are Markdown-only (XEP-0393 has no table syntax).
+    if (markdown) {
+      const aligns = tableStartsAt(lines, i)
+      if (aligns) {
+        flushAllBuffers()
+
+        const header = splitTableRow(line)
+        const rows: string[][] = []
+        currentOffset += line.length + 1 + lines[i + 1].length + 1
+
+        let r = i + 2
+        while (r < lines.length && lines[r].includes('|') && lines[r].trim() !== '') {
+          rows.push(splitTableRow(lines[r]))
+          currentOffset += lines[r].length + 1
+          r++
+        }
+
+        result.push(
+          renderTable(header, aligns, rows, `table-${index++}`, (content, key) =>
+            renderInline(content, index + key, null, 0, isDarkMode, true, resolveMentionColor, markdown)
+          )
+        )
+
+        i = r - 1
+        continue
+      }
+    }
+
     // Check for unordered list item
     const ulCheck = isUnorderedListItem(line)
-    if (ulCheck.isList) {
+    if (markdown && ulCheck.isList) {
       // Flush other buffers before starting/continuing unordered list
       flushQuote()
       flushOrderedList()
 
       if (!ulBuffer) {
-        ulBuffer = { lines: [], lineOffsets: [] }
+        ulBuffer = []
       }
       const prefixLength = line.length - ulCheck.content.length
-      ulBuffer.lines.push(ulCheck.content)
-      ulBuffer.lineOffsets.push(lineOffset + prefixLength)
+      ulBuffer.push({ depth: ulCheck.depth, content: ulCheck.content, offset: lineOffset + prefixLength })
       currentOffset += line.length + 1
       continue
     }
 
     // Check for ordered list item
     const olCheck = isOrderedListItem(line)
-    if (olCheck.isList) {
+    if (markdown && olCheck.isList) {
       // Flush other buffers before starting/continuing ordered list
       flushQuote()
       flushUnorderedList()
 
       if (!olBuffer) {
-        olBuffer = { items: [] }
+        olBuffer = []
       }
       const prefixLength = line.length - olCheck.content.length
-      olBuffer.items.push({
+      olBuffer.push({
+        depth: olCheck.depth,
         number: olCheck.number,
         content: olCheck.content,
         offset: lineOffset + prefixLength
@@ -958,7 +1717,7 @@ function renderTextBlock(
 
     // Check for heading (# Title, ## Subtitle, etc.)
     const headingCheck = isHeading(line)
-    if (headingCheck.isHeading) {
+    if (markdown && headingCheck.isHeading) {
       flushAllBuffers()
 
       const level = headingCheck.level
@@ -984,7 +1743,7 @@ function renderTextBlock(
     if (line || i < lines.length - 1) {
       result.push(
         <React.Fragment key={`line-${index++}`}>
-          {renderInline(line, index, mentionRanges, lineOffset, isDarkMode, disableMentionFallback, resolveMentionColor)}
+          {renderInline(line, index, mentionRanges, lineOffset, isDarkMode, disableMentionFallback, resolveMentionColor, markdown)}
           {i < lines.length - 1 && <br />}
         </React.Fragment>
       )
@@ -1008,10 +1767,11 @@ function renderInline(
   textOffset: number = 0,
   isDarkMode?: boolean,
   disableMentionFallback: boolean = false,
-  resolveMentionColor?: (identifier: string) => string | undefined
+  resolveMentionColor?: (identifier: string) => string | undefined,
+  markdown: boolean = true
 ): React.ReactNode {
   if (!text) return null
-  const segments = parseInlineStyles(text, mentionRanges, textOffset, disableMentionFallback)
+  const segments = parseInlineStyles(text, mentionRanges, textOffset, disableMentionFallback, markdown)
   if (segments.length === 1 && segments[0].type === 'text') {
     return segments[0].content
   }
