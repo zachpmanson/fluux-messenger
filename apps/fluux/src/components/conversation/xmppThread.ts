@@ -1,5 +1,6 @@
 import { directThreadHeadId, getResource, getRoomModerationId, type Message, type RoomMessage } from '@fluux/sdk'
 import { isSpamModerated } from '@/utils/spamModeration'
+import { messageRowKey } from './messageRowIdentity'
 
 export type ThreadMessage = Message | RoomMessage
 export type ThreadProtection = 'cleartext' | 'encrypted'
@@ -29,9 +30,23 @@ export function directThreadKey(selection: Extract<ThreadSelection, { type: 'cha
   return JSON.stringify([selection.protection, selection.threadId])
 }
 
+// Count the same distinct rows as the panel, including its inferred head when present.
+function threadRowCounter() {
+  const rows = new Map<string, Set<string | symbol>>()
+  return {
+    add(thread: string, row: ThreadMessage) {
+      let keys = rows.get(thread)
+      if (!keys) rows.set(thread, keys = new Set())
+      keys.add(row.id ? messageRowKey(row) ?? row.id : Symbol())
+    },
+    count(thread: string) { return rows.get(thread)?.size ?? 0 },
+  }
+}
+
 export function indexDirectThreads(messages: readonly ThreadMessage[], jid: string) {
   const heads = new Map<string, Message | null>()
   const tokens = new Set<string>()
+  const rows = threadRowCounter()
   for (const message of messages) {
     if (message.type !== 'chat' || message.conversationId !== jid) continue
     const head = directThreadHead(message, jid)
@@ -40,9 +55,14 @@ export function indexDirectThreads(messages: readonly ThreadMessage[], jid: stri
       heads.set(key, heads.has(key) ? null : message)
     }
     const explicit = explicitThreadSelection(message)
-    if (explicit?.type === 'chat') tokens.add(directThreadKey(explicit))
+    if (explicit?.type === 'chat') {
+      const key = directThreadKey(explicit)
+      tokens.add(key)
+      rows.add(key, message)
+    }
   }
-  return { jid, heads, tokens }
+  for (const [key, head] of heads) if (head && tokens.has(key)) rows.add(key, head)
+  return { jid, heads, tokens, count: rows.count }
 }
 
 function isGroupchatThreadRow(message: RoomMessage) {
@@ -92,14 +112,19 @@ export function resolveRoomThreadReply(messages: readonly RoomMessage[], selecti
 export function indexRoomThreads(messages: readonly ThreadMessage[], roomJid: string, suppressDelayedHeads: boolean) {
   const heads = new Map<string, RoomMessage | null>()
   const tokens = new Set<string>()
+  const rows = threadRowCounter()
   for (const message of messages) {
     if (message.type !== 'groupchat' || message.roomJid !== roomJid) continue
     const headId = roomThreadHeadId(message, roomJid, suppressDelayedHeads)
     if (headId) heads.set(headId, heads.has(headId) ? null : message)
     const explicit = explicitThreadSelection(message)
-    if (explicit) tokens.add(explicit.threadId)
+    if (explicit) {
+      tokens.add(explicit.threadId)
+      rows.add(explicit.threadId, message)
+    }
   }
-  return { heads, tokens, suppressDelayedHeads }
+  for (const [key, head] of heads) if (head && tokens.has(key)) rows.add(key, head)
+  return { heads, tokens, count: rows.count, suppressDelayedHeads }
 }
 
 export function loadedThreadMessages(messages: readonly ThreadMessage[], selection: ThreadSelection, head?: ThreadMessage | null) {

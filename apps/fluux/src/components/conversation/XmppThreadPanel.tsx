@@ -7,7 +7,7 @@ import { MessagesSquare, X } from 'lucide-react'
 import { MessageComposer, type ComposerInputElement, type MessageComposerHandle } from '../MessageComposer'
 import { RoomComposer } from '../composer/RoomComposer'
 import { ConversationBody } from './ConversationColumn'
-import type { indexDirectThreads, indexRoomThreads, RoomThreadReplyTarget, ThreadMessage, ThreadProtection, ThreadSelection } from './xmppThread'
+import { directThreadKey, type indexDirectThreads, type indexRoomThreads, type RoomThreadReplyTarget, type ThreadMessage, type ThreadProtection, type ThreadSelection } from './xmppThread'
 
 export const OpenXmppThreadContext = createContext<{
   open: (thread: ThreadSelection, opener: HTMLElement | null, rowId: string | undefined) => void
@@ -17,7 +17,7 @@ export const OpenXmppThreadContext = createContext<{
 
 export function XmppThreadIndicator({ selection, keyboardSelected, rowId }: { selection: ThreadSelection; keyboardSelected: boolean; rowId: string | undefined }) {
   const context = useContext(OpenXmppThreadContext)
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   if (!context) return null
 
   const open = (event: MouseEvent<HTMLButtonElement>) => {
@@ -29,18 +29,25 @@ export function XmppThreadIndicator({ selection, keyboardSelected, rowId }: { se
     if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
   }
   const label = t('chat.xmppThread.open')
+  const count = selection.type === 'groupchat'
+    ? context.room?.count(selection.threadId)
+    : context.direct?.count(directThreadKey(selection))
+  const formattedCount = count ? count.toLocaleString(i18n?.language) : undefined
+  const description = formattedCount ? `${formattedCount} · ${t('chat.xmppThread.loadedOnly')}` : undefined
   return (
     <button
       type="button"
       data-xmpp-thread-trigger
       tabIndex={keyboardSelected ? 0 : -1}
       aria-label={label}
-      title={label}
+      aria-description={description}
+      title={description ? `${label} · ${description}` : label}
       onClick={open}
       onKeyDown={stopActivationKey}
-      className="inline-flex h-6 min-w-7 items-center justify-center rounded border border-fluux-border text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text cursor-pointer"
+      className="inline-flex h-6 min-w-7 items-center justify-center gap-1 rounded border border-fluux-border px-1.5 text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text cursor-pointer"
     >
       <MessagesSquare size={14} aria-hidden="true" />
+      {formattedCount && <span className="text-xs tabular-nums" aria-hidden="true">{formattedCount}</span>}
     </button>
   )
 }
