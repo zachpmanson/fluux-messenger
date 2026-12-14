@@ -17,6 +17,7 @@ import subscriptionCapture from './fixtures/roomReadSubscription.json'
 import { createMockStores, createMockRoom } from '../test-utils'
 import { parseMessageContent } from './messagingUtils'
 import { getResource } from '../jid'
+import { makeReadPointer } from '../../stores/shared/readPointer'
 import type { RoomMessage } from '../types'
 
 // Intent: shared account consent replaces local grants without erasing sent
@@ -58,6 +59,83 @@ function store(key: string, value: string | null) {
 }
 
 describe('shared marker integration', () => {
+  // Intent: a presence change in the room never drops a view during the account consent
+  // read that confirms permission just before sending.
+  it('sends the viewed position after a presence during the consent read', async () => {
+    // The shared module reads window focus itself; this suite has no window to focus.
+    vi.stubGlobal('document', { visibilityState: 'visible', hasFocus: () => true })
+    const server = isolatedStorageFixture()
+    const packet = parse(replay.message)
+    const row: RoomMessage = { type: 'groupchat', roomJid: room, id: packet.attrs.id, from: `${room}/${getResource(packet.attrs.from)}`, originId: undefined,
+      stanzaId: packet.getChild('stanza-id', 'urn:xmpp:sid:0')!.attrs.id, occupantId: packet.getChild('occupant-id', 'urn:xmpp:occupant-id:0')!.attrs.id,
+      nick: getResource(packet.attrs.from)!, body: packet.getChildText('body')!, timestamp: new Date(1000), isOutgoing: false }
+    const joined = createMockRoom(room, { nickname: 'Alice', joined: true, isJoining: false, readPointer: makeReadPointer(row, 'room'),
+      occupants: new Map([['Alice', { nick: 'Alice', occupantId: 'alice-id', role: 'participant', affiliation: 'member' }],
+        [row.nick, { nick: row.nick, occupantId: row.occupantId, role: 'participant', affiliation: 'member' }]]) })
+    joined.readPointer = makeReadPointer(row, 'room')
+    const stores = createMockStores()
+    stores.room.getRoom = vi.fn(() => joined)
+    stores.room.getAllRoomMessages = vi.fn(() => [{ jid: room, messages: [row] }])
+    const disco = parse(replay.disco)
+    disco.attrs.from = room
+    disco.getChild('query', 'http://jabber.org/protocol/disco#info')!.getChild('x', 'jabber:x:data')!.getChildren('field')
+      .find((entry: Element) => entry.attrs.var === 'muc#roominfo_occupants')!.getChild('value')!.children = ['2']
+    let duringConsentRead: (() => void) | undefined
+    const { markers, deps } = setup('first', iq => {
+      if (iq.getChild('query', 'http://jabber.org/protocol/disco#info')) return disco
+      const change = duringConsentRead
+      duringConsentRead = undefined
+      change?.()
+      return server.respond(iq)
+    }, 'alice@localhost', stores)
+    const send = vi.fn<ModuleDependencies['sendStanza']>(async (_stanza, beforeWrite) => { beforeWrite?.() })
+    deps.sendStanza = send
+    expect(await markers.setRoomEnabled(room, true)).toBe(true)
+    const presence = vi.fn(() => { markers.observe(xml('presence', { from: row.from })) })
+    duringConsentRead = presence
+    await markers.viewed(room, row)
+    expect(presence).toHaveBeenCalledOnce()
+    expect(send.mock.calls.map(([stanza]) => stanza.getChild('displayed', 'urn:xmpp:chat-markers:0')!.attrs.id)).toEqual([row.stanzaId])
+  })
+
+  // Intent: a read marker received while the window is away is kept and shown when the
+  // window's return interrupts its room check; a reconnect still discards it.
+  it.each([['return to the window', 1], ['reconnect', 0]] as const)('after a %s during its room check, shows %i received reader', async (boundary, shown) => {
+    const server = isolatedStorageFixture()
+    const packet = parse(replay.message)
+    const row: RoomMessage = { type: 'groupchat', roomJid: room, id: packet.attrs.id, from: `${room}/${getResource(packet.attrs.from)}`, originId: undefined,
+      stanzaId: packet.getChild('stanza-id', 'urn:xmpp:sid:0')!.attrs.id, occupantId: packet.getChild('occupant-id', 'urn:xmpp:occupant-id:0')!.attrs.id,
+      nick: getResource(packet.attrs.from)!, body: packet.getChildText('body')!, timestamp: new Date(1000), isOutgoing: false }
+    const joined = createMockRoom(room, { nickname: 'Alice', joined: true, isJoining: false,
+      occupants: new Map([['Alice', { nick: 'Alice', occupantId: 'alice-id', role: 'participant', affiliation: 'member' }],
+        [row.nick, { nick: row.nick, occupantId: row.occupantId, role: 'participant', affiliation: 'member' }]]) })
+    const stores = createMockStores()
+    stores.room.getRoom = vi.fn(() => joined)
+    stores.room.getAllRoomMessages = vi.fn(() => [{ jid: room, messages: [row] }])
+    const disco = parse(replay.disco)
+    disco.attrs.from = room
+    disco.getChild('query', 'http://jabber.org/protocol/disco#info')!.getChild('x', 'jabber:x:data')!.getChildren('field')
+      .find((entry: Element) => entry.attrs.var === 'muc#roominfo_occupants')!.getChild('value')!.children = ['2']
+    // Only the first room check is held; any later one is answered at once.
+    let interrupted: (() => void) | undefined, started!: () => void, checks = 0
+    const asked = new Promise<void>(resolve => { started = resolve })
+    const { markers } = setup('first', iq => {
+      if (!iq.getChild('query', 'http://jabber.org/protocol/disco#info')) return server.respond(iq)
+      if (checks++) return disco
+      started()
+      return new Promise<Element>(resolve => { interrupted = () => resolve(disco) })
+    }, 'alice@localhost', stores)
+    const received = markers.receive(room, xml('message', { from: row.from, type: 'groupchat' },
+      xml('displayed', { xmlns: 'urn:xmpp:chat-markers:0', id: row.stanzaId! }),
+      xml('occupant-id', { xmlns: 'urn:xmpp:occupant-id:0', id: row.occupantId! })))
+    await asked
+    await (boundary === 'reconnect' ? markers.invalidateSession() : markers.refreshForegroundConsent())
+    interrupted!()
+    await received
+    expect(checks).toBe(1 + shown)
+    expect(markers.readers(room, row)).toHaveLength(shown)
+  })
+
   // Intent: the local-erasure rule expires pre-clear work even before first upgrade retirement establishes an identity.
   it.each(['native', 'v1', 'v2', 'cold'].flatMap(profile => ['refresh', 'on', 'off'].map(mode => [mode, profile] as const)))('binds first queued %s retirement to its original profile (%s)', async (mode, profile) => {
     const server = isolatedStorageFixture()
@@ -314,6 +392,37 @@ describe('shared marker integration', () => {
     expect(newer()).toBe(false)
     expect(older()).toBe(true)
     expect(other()).toBe(false)
+  })
+
+  // Intent: reserve reader-line space across focus only for rooms that could
+  // already show readers, and release it if the transport is invalidated.
+  it('reserves foreground presentation only for opted-in rooms on the same transport', async () => {
+    const server = isolatedStorageFixture()
+    let hold = false, reached!: () => void, release!: () => void
+    const started = new Promise<void>(resolve => { reached = resolve })
+    const held = new Promise<void>(resolve => { release = resolve })
+    const { markers } = setup('first', async iq => {
+      const response = server.respond(iq)
+      if (hold && iq.getChild('pubsub', PUBSUB)?.getChild('items', PUBSUB)) {
+        reached(); await held
+      }
+      return response
+    })
+    expect(await markers.setRoomEnabled(room, true)).toBe(true)
+    await markers.setRoomEnabled(replay.room, false)
+    expect(markers.sharingState(replay.room)).toMatchObject({ enabled: false, server: 'off' })
+    hold = true
+    await markers.suspendViewing()
+    const returning = markers.refreshForegroundConsent()
+    try {
+      await started
+      expect(markers.sharingState(room)).toMatchObject({ enabled: false, foregroundPending: true })
+      expect(markers.sharingState(replay.room)).toMatchObject({ enabled: false, server: 'unknown' })
+      expect(markers.sharingState(replay.room)).not.toHaveProperty('foregroundPending')
+      await markers.invalidateSession()
+      expect(markers.sharingState(room)).toMatchObject({ enabled: false, server: 'unknown' })
+      expect(markers.sharingState(room)).not.toHaveProperty('foregroundPending')
+    } finally { release(); await returning }
   })
 
   // Intent: the fresh-return rule cannot borrow a background read begun after blur.

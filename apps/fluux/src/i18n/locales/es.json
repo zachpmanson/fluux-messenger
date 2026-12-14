@@ -23,6 +23,29 @@
         "dismiss": "Descartar"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Introduce la huella SHA-256 que te dio el administrador del servidor, no la que se muestra aquí.",
+            "administratorFingerprint": "Huella del administrador del servidor",
+            "review": "Revisar certificado",
+            "intro": "Fluux no pudo comprobar quién emitió este certificado. Si el administrador del servidor te dio su huella SHA-256, puedes comprobarla a continuación. Tu contraseña se envía solo después de que confíes en el certificado y se compruebe la conexión.",
+            "account": "Cuenta",
+            "domain": "Servidor",
+            "address": "Dirección",
+            "validity": "Válido del {{from}} al {{to}}",
+            "fingerprint": "Huella SHA-256",
+            "paste": "Huella del administrador del servidor (opcional)",
+            "risk": "Si lo dejas vacío, confías en el certificado mostrado sin comprobarlo. Cualquiera que pueda interceptar esta conexión podría presentar un certificado distinto.",
+            "mismatch": "La huella no coincide.",
+            "trust": "Confiar y reintentar",
+            "cancel": "Cancelar",
+            "changedTitle": "El certificado ha cambiado",
+            "trusted": "Certificado en el que confiaste",
+            "sent": "Certificado que envió el servidor",
+            "forget": "Olvidar certificado",
+            "forgotten": "Certificado olvidado. El próximo inicio de sesión usará las comprobaciones de certificado habituales.",
+            "notReviewable": "Este certificado ha caducado o se emitió para otro nombre, por lo que no se puede confiar en él.",
+            "failed": "No se pudo completar este paso: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Conectar a tu servidor XMPP",
         "jidLabel": "JID (Jabber ID)",
@@ -59,7 +82,8 @@
                 "expired": "El certificado del servidor ha caducado. Contacta con el administrador del servidor. Si la dirección es incorrecta, edita el campo del servidor a continuación.",
                 "nameMismatch": "El certificado del servidor fue emitido para un nombre de host diferente. Comprueba la dirección del servidor a continuación o contacta con el administrador del servidor.",
                 "untrusted": "El certificado del servidor está autofirmado o emitido por una autoridad desconocida, por lo que no se puede confiar en él. Comprueba la dirección del servidor o contacta con el administrador del servidor.",
-                "generic": "No se pudo verificar el certificado de seguridad del servidor. Comprueba la dirección del servidor a continuación o contacta con el administrador del servidor."
+                "generic": "No se pudo verificar el certificado de seguridad del servidor. Comprueba la dirección del servidor a continuación o contacta con el administrador del servidor.",
+                "changed": "El servidor envió un certificado distinto del que habías aceptado para esta cuenta, así que se detuvo el inicio de sesión. Consulta con el administrador del servidor antes de confiar en el nuevo."
             }
         },
         "advancedMode": "Modo avanzado"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Que estas haciendo?",
         "active": "Activo",
         "activeNow": "Activo ahora",
-        "idle": "Inactivo",
+        "idleMinutes": "Inactivo {{count}}m",
+        "idleHours": "Inactivo {{count}}h",
+        "idleDays": "Inactivo {{count}}d",
         "lastSeen": "Visto {{time}}",
         "justNow": "ahora mismo",
         "minutesAgo": "hace {{count}}m",
@@ -135,6 +161,7 @@
         "deleteConfirmMessage": "El historial de mensajes será eliminado permanentemente.",
         "draft": "Borrador",
         "messageRequestPreview": "Solicitud de mensaje",
+        "messageRequestCapNotice": "Se muestran los {{limit}} mensajes más recientes. El resto pasa al chat cuando aceptas.",
         "messageRequestsHeading": "Solicitudes de mensaje"
     },
     "contacts": {
@@ -687,10 +714,12 @@
         "scrollToBottom": "Ir al final",
         "edited": "(editado)",
         "originalMessage": "Original: {{body}}",
+        "originalMessageNotFound": "No se encontró el mensaje original",
         "messageWasEdited": "El mensaje fue editado",
         "audioFile": "Archivo de audio",
         "audio": "Audio",
         "file": "Archivo",
+        "fileTypeText": "Archivo de texto",
         "loadingPreview": "Cargando vista previa...",
         "previewUnavailable": "Vista previa no disponible",
         "truncated": "truncado",
@@ -869,6 +898,9 @@
     "oxNotificationPreviewNeedsPassword": "Introduce tu contraseña para que la extensión de notificaciones pueda obtener los mensajes cifrados.",
     "oxNotificationPreviewKeyUnavailable": "Tu clave OpenPGP no se puede usar para las vistas previas. Comprueba que OpenPGP está desbloqueado y que tu clave tiene una subclave de cifrado sin caducar.",
     "oxNotificationPreviewServerUnreachable": "No se pudo contactar con tu servidor para configurar las vistas previas. Comprueba tu conexión e inténtalo de nuevo.",
+    "oxNotificationPreviewPolicyRefused": "Tu servidor no pudo cumplir el nivel mínimo de conexión que elegiste, así que no se configuraron las vistas previas. Las notificaciones seguirán siendo genéricas.",
+    "oxNotificationPreviewPolicyUnsupported": "Este dispositivo no puede ofrecer su nivel mínimo de conexión, por lo que no se configuraron las vistas previas. Las notificaciones siguen siendo genéricas.",
+    "oxNotificationPreviewCertificateUntrusted": "Se rechazó el certificado del servidor, por lo que no se configuraron las vistas previas. Las notificaciones siguen siendo genéricas.",
     "oxNotificationPreviewPasswordRefused": "El servidor ha rechazado esta contraseña.",
     "oxNotificationPreviewPasswordSubmit": "Activar vistas previas",
         "title": "Ajustes",
@@ -1073,7 +1105,11 @@
             "indexRebuilt": "{{count}} mensajes indexados",
             "logs": "Registros",
             "logsDescription": "Abre la carpeta que contiene los registros de diagnóstico de Fluux.",
-            "openLogs": "Abrir carpeta de registros"
+            "openLogs": "Abrir carpeta de registros",
+            "saveDiagnostics": "Guardar diagnóstico…",
+            "saveDiagnosticsDescription": "Guarda un archivo de texto con los datos de tu sistema y los últimos 7 días del registro. Las direcciones de chat se sustituyen y no se sube nada. Pueden quedar nombres de salas y apodos. Revísalo antes de compartirlo.",
+            "diagnosticsSaved": "Diagnóstico guardado",
+            "diagnosticsSaveFailed": "No se pudo guardar el diagnóstico"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1367,6 +1403,7 @@
             "toolLocations": "Dónde encontrar estas herramientas",
             "consoleLocation": "Una vez activado este modo, abre la consola desde la paleta de comandos.",
             "serverLocation": "El campo del servidor personalizado aparece en la pantalla de inicio de sesión.",
+            "minimumLocation": "El nivel mínimo de conexión aparece en la pantalla de inicio de sesión y, una vez iniciada la sesión, en Conexión dentro de Perfil › Cuenta.",
             "title": "Avanzado",
             "warning": "Estas opciones son para usuarios avanzados. Cambiarlas puede afectar la conexión o debilitar la seguridad.",
             "empty": "Las opciones avanzadas aparecerán aquí.",
@@ -1407,6 +1444,7 @@
         "whatsNew": "Novedades",
         "keyboardShortcuts": "Atajos de teclado",
         "about": "Acerca de",
+        "helpAndInfo": "Ayuda e información",
         "reportIssue": "Reportar un problema",
         "logOut": "Cerrar sesión",
         "logoutConfirm": "Estas seguro de que quieres desconectarte?",
@@ -1433,6 +1471,8 @@
         "copyVersionInfo": "Copiar info de versión"
     },
     "profile": {
+        "trustedCertificate": "Certificado de confianza",
+        "trustedCertificateDescription": "Confiaste en este certificado del servidor para {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Autenticación",
         "deviceDetails": "Detalles de los dispositivos",
         "sessionId": "Identificador de sesión",
@@ -1462,6 +1502,38 @@
         "priority": "Prioridad",
         "offlineNotice": "La edición del perfil no está disponible sin conexión",
         "connection": "Conexión",
+        "tls": {
+            "level0": "Nivel 0 · Cifrado con un algoritmo obsoleto",
+            "level1": "Nivel 1 · TLS 1.2 clásico",
+            "level2": "Nivel 2 · TLS 1.3 clásico",
+            "level3": "Nivel 3 · TLS 1.3 híbrido poscuántico",
+            "unknown": "Cifrado · nivel desconocido",
+            "outside-defined-levels": "Cifrado · fuera de los niveles definidos",
+            "plaintext": "Sin cifrar",
+            "encrypted": "Cifrado",
+            "identity-unverified": "Identidad del servidor no verificada",
+            "checking": "Comprobando la conexión",
+            "disconnected": "Sin conexión",
+            "details": "Seguridad de la conexión",
+            "unavailable": "No disponible",
+            "route": "Transporte",
+            "route_websocket": "WebSocket gestionado por el navegador",
+            "route_direct-tls": "TCP nativo · TLS directo",
+            "route_starttls": "TCP nativo · STARTTLS",
+            "version": "Versión de TLS",
+            "suite": "Suite de cifrado",
+            "group": "Grupo de intercambio de claves",
+            "identity": "Identidad del servidor",
+            "identity_pinned": "Certificado en el que confiaste",
+            "identity_verified": "Verificada",
+            "identity_bypassed": "Omitida",
+            "identity_unknown": "No disponible",
+            "identity_browser": "Gestionada por el navegador",
+            "retired-draft": "Borrador de intercambio de claves retirado; no necesariamente vulnerado",
+            "prohibited-rc4": "Suite RC4 prohibida por la RFC 7465",
+            "hybridNote": "El nivel 3 cubre el intercambio de claves, no la autenticación poscuántica del servidor.",
+            "reportingOnly": "El nivel de la conexión activa es independiente del mínimo elegido."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Notificaciones push",
@@ -1550,6 +1622,18 @@
         "chooseDifferentSource": "Elegir otra fuente",
         "takePhoto": "Tomar Foto"
     },
+    "pins": {
+        "group": "Conversaciones fijadas",
+        "pinChat": "Fijar chat",
+        "unpinChat": "Desfijar chat",
+        "pinRoom": "Fijar sala",
+        "unpinRoom": "Desfijar sala",
+        "pinned": "Fijado",
+        "unpin": "Dejar de fijar",
+        "moveLeft": "Mover a la izquierda",
+        "moveRight": "Mover a la derecha",
+        "more": "Más conversaciones fijadas"
+    },
     "shortcuts": {
         "title": "Atajos de Teclado",
         "navigation": "Navegacion",
@@ -1561,12 +1645,15 @@
         "toggleLightDarkMode": "Alternar modo claro/oscuro",
         "javascriptConsole": "Consola JavaScript (si está habilitada)",
         "nextUnread": "Siguiente conversación no leída",
+        "openPinned": "Abrir conversación fijada",
+        "togglePin": "Fijar o desfijar la conversación",
         "messagesView": "Mensajes",
         "roomsView": "Salas",
         "connectionsView": "Contactos",
         "archiveView": "Archivo",
         "eventsView": "Eventos",
         "adminView": "Administración",
+        "closeConversation": "Cerrar conversación",
         "findInConversation": "Buscar en la conversación",
         "nextMatch": "Siguiente coincidencia",
         "previousMatch": "Coincidencia anterior",
@@ -1587,6 +1674,9 @@
         "notSupported": "La subida de archivos no es compatible con este servidor",
         "fileTooLarge": "El archivo es muy grande (máximo {{max}}MB)",
         "failed": "Error en la subida",
+        "uploadingFile": "Subiendo {{name}}",
+        "cancelUpload": "Cancelar subida",
+        "timedOut": "Se agotó el tiempo de la subida",
         "dropToUpload": "Suelta el archivo para subir"
     },
     "admin": {
@@ -1968,6 +2058,7 @@
         "previewBanner": "Estás viendo una vista previa de un resultado de búsqueda",
         "goToMessage": "Ir al mensaje",
         "loadingContext": "Cargando mensajes…",
+        "previewCapNotice": "La vista previa se limita a {{limit}} mensajes. Los mensajes anteriores están en la conversación.",
         "errors": {
             "serverNeedsWords": "El archivo del servidor necesita palabras para buscar, salvo en una conversación individual",
             "failed": "La búsqueda falló",
@@ -2032,10 +2123,11 @@
         "reload": "Recargar"
     },
     "readMarkers": {
-        "shareInRoom": "Compartir mi posición de lectura en esta sala",
+        "sharingRequirements": "Requisitos para compartir",
+        "shareInRoom": "Compartir mi posición de lectura",
         "roomDescription": "Enviar solo en salas verificadas, no listadas, no anónimas y solo para miembros, con menos de 20 ocupantes con identidades estables en la sala. Se excluyen los mensajes cifrados.",
-        "offHidesReaders": "Desactivar el uso compartido también oculta las posiciones de lectura de los demás en esta sala.",
-        "metadata": "La sala y sus ocupantes pueden ver tu actividad de lectura. El archivo puede conservar estos metadatos. Desactivarlo detiene las actualizaciones futuras, pero no elimina los marcadores guardados.",
+        "offHidesReaders": "Desactivar el uso compartido oculta las posiciones de los demás y detiene los nuevos envíos, pero no borra las posiciones archivadas.",
+        "metadata": "La sala recibe tu posición de lectura y puede archivarla. Las personas presentes pueden verla.",
         "readThroughHere": "Leído hasta aquí:",
         "others_one": "+{{count}} más",
         "others_other": "+{{count}} más",
@@ -2045,7 +2137,89 @@
         "readThrough": "Leído hasta este mensaje",
         "readers": "Leído hasta este mensaje: {{names}}",
         "saveFailed": "No se pudo guardar esta elección en este dispositivo. Aquí no se comparte, pero podría volver a compartirse al abrir la aplicación de nuevo. Comprueba el acceso al almacenamiento.",
-        "sharedChoice": "Esta elección se sincroniza con las demás aplicaciones actualizadas de esta cuenta. Las aplicaciones antiguas pueden seguir usando su ajuste local.",
+        "sharedChoice": "El ajuste se sincroniza entre las aplicaciones actualizadas de esta cuenta. Las antiguas pueden usar su propio ajuste local.",
         "syncFailed": "Aquí no se comparte. No se pudo confirmar la elección de tu cuenta o el último cambio. Otros dispositivos podrían seguir compartiendo."
+    },
+    "connectionMinimum": {
+        "label": "Nivel mínimo de conexión",
+        "none": "Sin mínimo",
+        "atLeast": "Nivel {{level}} o superior",
+        "only": "Solo nivel 3",
+        "saveReconnect": "Guardar y reconectar",
+        "description": "Se aplica a esta cuenta en este dispositivo.",
+        "checkingLevels": "Comprobando los niveles de TLS disponibles…",
+        "levelCheckFailed": "Fluux no pudo comprobar los niveles de TLS. Si eliges «Sin mínimo», la opción se guarda para esta cuenta.",
+        "webSocketChoice": "Para iniciar sesión por WebSocket, elige «Sin mínimo». Con wss:// se comprueba el certificado; ws:// no está cifrado.",
+        "storageUnavailable": "Fluux no pudo leer el almacenamiento local. Reinicia la aplicación antes de volver a intentarlo.",
+        "invalid": "El mínimo guardado no es válido o no es compatible",
+        "notSaved": "El nivel que elegiste no se guardó, así que sigue aplicándose el anterior. Inténtalo de nuevo.",
+        "accountAddress": "No se puede guardar un nivel para esta dirección de cuenta. Escríbela como name@example.com, sin puerto ni ruta.",
+        "refusal": {
+            "server": {
+                "title": "El servidor no cumple tu nivel mínimo",
+                "body": "No se enviaron datos de inicio de sesión. Para mantener tu mínimo, vuelve a conectar o edita la dirección del servidor. Para usar este servidor de todos modos, elige un nivel inferior."
+            },
+            "unavailable": {
+                "title": "Nivel mínimo no disponible en este dispositivo",
+                "body": "Este dispositivo no puede ofrecer el nivel mínimo guardado para esta cuenta, así que no se enviaron datos de inicio de sesión. Elige otro nivel y luego conecta."
+            },
+            "endpoint": {
+                "title": "El nivel mínimo requiere una conexión directa",
+                "body": "Un nivel mínimo solo funciona con una conexión TLS o STARTTLS directa, no con una dirección WebSocket, así que no se enviaron datos de inicio de sesión. Deja vacía la dirección del servidor, introduce una dirección tls:// o tcp://, o elige «Sin mínimo»."
+            },
+            "changed": {
+                "title": "El nivel mínimo cambió durante el inicio de sesión",
+                "body": "Este inicio de sesión se detuvo antes de enviar datos de inicio de sesión. Vuelve a conectar para usar el nivel elegido ahora."
+            },
+            "notSaved": {
+                "title": "Nivel mínimo no guardado",
+                "body": "Tu último cambio del nivel mínimo no se pudo guardar, así que sigue aplicándose el nivel anterior. No se enviaron datos de inicio de sesión. Elige el nivel de nuevo o conecta para iniciar sesión con el nivel anterior."
+            },
+            "invalid": {
+                "title": "No se pudo leer tu nivel mínimo",
+                "body": "No se pudo leer el nivel mínimo guardado para esta cuenta, así que no se enviaron datos de inicio de sesión. Elige un nivel y luego conecta."
+            },
+            "setup": {
+                "title": "No se pudo preparar la conexión",
+                "body": "La aplicación no pudo preparar una conexión con tu nivel mínimo, así que no se enviaron datos de inicio de sesión. Vuelve a conectar. Si sigue fallando, reinicia la aplicación."
+            },
+            "account": {
+                "title": "Revisa la dirección de tu cuenta",
+                "body": "Esta dirección de cuenta no se puede usar para iniciar sesión, así que no se enviaron datos de inicio de sesión. Escríbela como name@example.com, sin puerto ni ruta, y luego conecta."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "Acerca de los niveles TLS",
+        "minimumTitle": "Acerca de los niveles mínimos",
+        "rule": "Si estableces un mínimo, Fluux bloquea el inicio de sesión si la conexión no lo cumple.",
+        "scope": "Estos niveles describen TLS entre Fluux y tu servidor, no el cifrado de extremo a extremo de los mensajes ni las conexiones entre servidores.",
+        "requirements": "Los niveles 1–3 requieren una identidad de servidor verificada, un conjunto de cifrado aprobado y un método de intercambio de claves aprobado. En la aplicación de escritorio, también vale un certificado en el que confiaste para la cuenta, aunque no hayas comparado su huella.",
+        "requirementsMobile": "Los niveles 1–3 requieren una identidad de servidor verificada, un conjunto de cifrado aprobado y un método de intercambio de claves aprobado. Un certificado en el que confías para esta cuenta tras comprobar que su huella coincide con la que te dio el administrador del servidor cuenta como identidad verificada. La conexión aún debe cumplir los requisitos de cifrado del nivel.",
+        "level": "Nivel {{level}}",
+        "level1": "TLS 1.2 con intercambio de claves clásico.",
+        "level2": "TLS 1.3 con intercambio de claves clásico.",
+        "level3": "TLS 1.3 con intercambio de claves híbrido poscuántico (clásico y ML-KEM).",
+        "level0": "El nivel 0 advierte de un algoritmo obsoleto; no se puede elegir como mínimo.",
+        "none": "Mantiene la negociación normal sin añadir un requisito de nivel TLS.",
+        "accept1": "Acepta los niveles 1, 2 y 3.",
+        "accept2": "Acepta los niveles 2 y 3.",
+        "accept3": "Acepta solo el nivel 3.",
+        "availability": "Las nuevas opciones dependen de lo que esta versión de la aplicación pueda exigir, no del nivel de la conexión actual."
+    },
+    "preview": {
+        "pollClosed": "Encuesta cerrada: {{title}}",
+        "photo": "Foto",
+        "video": "Vídeo",
+        "audio": "Audio",
+        "code": "Código",
+        "text": "Texto",
+        "pdf": "PDF",
+        "book": "Libro",
+        "spreadsheet": "Hoja de cálculo",
+        "presentation": "Presentación",
+        "document": "Documento",
+        "archive": "Archivo empaquetado",
+        "file": "Archivo"
     }
 }

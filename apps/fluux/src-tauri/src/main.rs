@@ -222,15 +222,24 @@ use tauri_plugin_deep_link::DeepLinkExt;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use tauri_plugin_opener::OpenerExt;
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
+mod diagnostics;
 mod download;
 mod identity_migration;
 mod invoke_headers;
 mod link_preview;
+mod logging;
+use logging::{
+    default_log_directory, default_log_identity, earlier_log_directory, log_destination,
+    open_log_writer, LOG_DAILY_DIR,
+};
 mod mcp;
 mod notifications;
 mod openpgp;
 mod openpgp_backup;
 mod openpgp_storage;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod resources;
 mod tls;
 mod upload;
 mod xmpp_proxy;
@@ -424,10 +433,6 @@ fn get_idle_time() -> Result<u64, String> {
 // by service name.
 #[cfg(not(target_os = "macos"))]
 const KEYRING_SERVICE: &str = "com.processone.fluux";
-
-// Ordinary builds share diagnostics for continuity across release and Dev;
-// disposable GUI builds must use their isolated identity.
-const LOG_DIR_NAME: &str = "net.processone.fluux";
 
 fn log_identity_migration(report: &identity_migration::DirsReport) {
     if report.already_done {
@@ -1154,6 +1159,8 @@ fn keepalive_display_active() -> bool {
 /// Only produces output when a tracing subscriber is active (--verbose or RUST_LOG).
 #[tauri::command]
 fn log_to_terminal(level: String, message: String) {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    resources::note_webview_line(&message);
     match level.as_str() {
         "error" => tracing::error!(target: "webview", "{}", message),
         "warn" => tracing::warn!(target: "webview", "{}", message),
@@ -1172,30 +1179,57 @@ fn open_notification_settings() -> Result<(), String> {
     notifications::settings_pane::open()
 }
 
-fn default_log_identity(identifier: &str) -> &str {
-    if cfg!(feature = "windows-gui-test") {
-        identifier
-    } else {
-        LOG_DIR_NAME
-    }
-}
-
-fn default_log_directory(identifier: &str) -> std::path::PathBuf {
-    let identity = default_log_identity(identifier);
-    let base = dirs::data_local_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
-    let dir = base.join(identity).join("logs");
-    #[cfg(target_os = "macos")]
-    let dir = dirs::home_dir()
-        .map(|home| home.join("Library").join("Logs").join(identity))
-        .unwrap_or(dir);
-    dir
-}
-
 #[tauri::command]
 fn get_default_log_directory(app: tauri::AppHandle) -> String {
     default_log_directory(&app.config().identifier)
         .to_string_lossy()
         .into_owned()
+}
+
+/// Save the environment line and the last seven days of Fluux's logs, as
+/// `diagnostics::log_files_in_window` chooses them, chat addresses replaced, to
+/// a file the person picks. Nothing is uploaded.
+/// Returns false when the person cancels the save dialog.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[tauri::command]
+async fn save_diagnostics(
+    app: tauri::AppHandle,
+    log_directory: tauri::State<'_, LogDirectory>,
+    export_note: Option<String>,
+) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let chosen = diagnostics::choose_then_stamp(time::OffsetDateTime::now_utc, |name| async {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.dialog()
+            .file()
+            .set_file_name(name)
+            .add_filter("Text", &["txt"])
+            .save_file(move |path| {
+                let _ = tx.send(path);
+            });
+        let Some(path) = rx.await.map_err(|error| error.to_string())? else {
+            return Ok(None);
+        };
+        path.into_path()
+            .map(Some)
+            .map_err(|error| error.to_string())
+    })
+    .await?;
+    let Some((path, now)) = chosen else {
+        return Ok(false);
+    };
+    let dir = log_directory.0.clone();
+    let earlier = earlier_log_directory(&dir, default_log_directory(&app.config().identifier));
+    let environment = diagnostics::logged_environment_line();
+    let note = export_note.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        diagnostics::save_export(&path, &environment, &dir, earlier.as_deref(), now, &note)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
+    Ok(true)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -1279,6 +1313,19 @@ fn begin_graceful_shutdown(
     });
 }
 
+/// The display server GTK actually opened the window on, read on the main
+/// thread; DISPLAY may refer only to XWayland in a Wayland app.
+#[cfg(target_os = "linux")]
+fn gtk_backend(window: &tauri::WebviewWindow) -> &'static str {
+    use webkit2gtk::glib::{prelude::ObjectExt, Object};
+
+    let screen = window
+        .gtk_window()
+        .ok()
+        .and_then(|window| window.property::<Option<Object>>("screen"));
+    diagnostics::gtk_backend_name(screen.as_ref().map(|screen| screen.type_().name()))
+}
+
 /// Print startup diagnostics to stderr for debugging.
 fn print_startup_diagnostics() {
     eprintln!(
@@ -1348,10 +1395,6 @@ fn with_communication<R: tauri::Runtime>(
 mod windows_gui_test;
 
 fn main() {
-    // The silent cleanup helper must exit before directory migration, tracing,
-    // single-instance handling, plugins or a webview can open personal state.
-    #[cfg(target_os = "macos")]
-    macos_secrets::run_cleanup_worker();
     tls::init_crypto_provider();
 
     // Keep the loopback hop to the local XMPP bridge off any system-wide proxy.
@@ -1422,10 +1465,10 @@ fn main() {
         eprintln!("                        Disable TLS certificate verification (INSECURE!)");
         eprintln!("  -h, --help            Show this help message");
         eprintln!();
-        eprintln!("Logs are always written to a daily-rotating file in:");
-        eprintln!("  macOS:   ~/Library/Logs/{log_identity}/");
-        eprintln!("  Linux:   ~/.local/share/{log_identity}/logs/");
-        eprintln!("  Windows: %LOCALAPPDATA%\\{log_identity}\\logs\\");
+        eprintln!("By default, daily log files are written in:");
+        eprintln!("  macOS:   ~/Library/Logs/{log_identity}/{LOG_DAILY_DIR}/");
+        eprintln!("  Linux:   ~/.local/share/{log_identity}/logs/{LOG_DAILY_DIR}/");
+        eprintln!("  Windows: %LOCALAPPDATA%\\{log_identity}\\logs\\{LOG_DAILY_DIR}\\");
         eprintln!();
         eprintln!("Environment variables:");
         eprintln!("  RUST_LOG              Override log filter (e.g. RUST_LOG=debug)");
@@ -1436,17 +1479,11 @@ fn main() {
     }
 
     // Determine the log directory: --log-file=<path> overrides the default platform path
-    let log_dir = if let Some(ref path) = log_file_path {
-        std::path::PathBuf::from(path)
-            .parent()
-            .map(|p| p.to_path_buf())
-            .unwrap_or_else(|| std::path::PathBuf::from("."))
-    } else {
-        default_log_directory(&identifier)
-    };
+    let (log_dir, retention) =
+        log_destination(log_file_path.as_deref(), default_log_directory(&identifier));
 
     // Initialize tracing subscriber:
-    // - Always write to a log file in the platform log directory (for bug reports)
+    // - Write to a log file in the platform log directory (for bug reports) where one can be opened
     // - Optionally add stderr output when --verbose is passed
     {
         use tracing_subscriber::prelude::*;
@@ -1473,18 +1510,19 @@ fn main() {
         // end: with a trailing date the OS sees ".2026-07-22" as the extension,
         // so Windows shows the file as unknown and refuses to open it on
         // double-click. `rolling::daily()` produces that trailing form, hence
-        // the explicit builder.
-        let file_appender = tracing_appender::rolling::Builder::new()
-            .rotation(tracing_appender::rolling::Rotation::DAILY)
-            .filename_prefix("fluux")
-            .filename_suffix("log")
-            .build(&log_dir)
-            .expect("Initializing rolling file appender failed");
-        let (non_blocking, _guard) = tracing_appender::non_blocking(file_appender);
-        let file_layer = tracing_subscriber::fmt::layer()
-            .with_writer(non_blocking)
-            .with_ansi(false)
-            .with_filter(file_filter);
+        // the explicit builder for a folder of the user's own, and the same
+        // shape in the names Fluux gives its default daily logs.
+        let (file_layer, _guard) = open_log_writer(&log_dir, retention)
+            .map(|writer| {
+                let (non_blocking, guard) = tracing_appender::non_blocking(writer);
+                let layer = tracing_subscriber::fmt::layer()
+                    .with_writer(non_blocking)
+                    .with_ansi(false)
+                    .with_filter(file_filter);
+                (layer, guard)
+            })
+            .unzip();
+        let logs_to_file = file_layer.is_some();
 
         // Stderr layer: only when --verbose or --log-file is passed
         let stderr_layer =
@@ -1522,8 +1560,13 @@ fn main() {
         // We use forget() since we want it to live until process exit.
         std::mem::forget(_guard);
 
-        eprintln!("Log file: {}", log_dir.display());
+        if logs_to_file {
+            eprintln!("Log file: {}", log_dir.display());
+        }
     }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    resources::start_logging();
 
     if let Some(report) = &identity_migration {
         log_identity_migration(report);
@@ -1593,6 +1636,7 @@ fn main() {
     };
     let app = app
         .manage(window_behavior::WindowBehavior::default())
+        .manage(window_behavior::NormalPosition::default())
         .manage(LogDirectory(log_dir.clone()))
         // On macOS, decorum's on_window_ready hook repositions the traffic
         // lights at a fixed inset (dot centre ~20px from top) and keeps them
@@ -1608,8 +1652,16 @@ fn main() {
             exit_app,
             link_preview::fetch_url_metadata,
             upload::upload_file,
+            upload::cancel_upload,
             download::download_file,
             xmpp_proxy::commands::start_xmpp_proxy,
+            xmpp_proxy::commands::get_xmpp_tls_status,
+            xmpp_proxy::commands::get_xmpp_minimum_levels,
+            xmpp_proxy::commands::get_trusted_certificate,
+            xmpp_proxy::commands::get_certificate_review,
+            xmpp_proxy::commands::trust_certificate,
+            xmpp_proxy::commands::withdraw_certificate_review,
+            xmpp_proxy::commands::forget_trusted_certificate,
             xmpp_proxy::commands::stop_xmpp_proxy,
             mcp_start_server,
             mcp_stop_server,
@@ -1620,6 +1672,8 @@ fn main() {
             get_default_log_directory,
             #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
             open_logs_folder,
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+            save_diagnostics,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             get_tray_status,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -1750,6 +1804,21 @@ fn main() {
             }
         })
         .setup(move |app| {
+            // Written at start, before anything can quit the app.
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+            {
+                #[cfg(target_os = "linux")]
+                let backend = app
+                    .get_webview_window("main")
+                    .map(|window| gtk_backend(&window));
+                #[cfg(not(target_os = "linux"))]
+                let backend: Option<&str> = None;
+                diagnostics::log_environment(&diagnostics::collect_native_facts(
+                    tauri::webview_version().ok(),
+                    app.available_monitors().ok().map(|monitors| monitors.len()),
+                    backend,
+                ));
+            }
             // Install the native cover before notification/credential setup.
             #[cfg(target_os = "macos")]
             startup_recovery::macos::install(app.handle())?;
@@ -1907,12 +1976,13 @@ fn main() {
                     .item(&PredefinedMenuItem::fullscreen(app, Some("Toggle Full Screen"))?)
                     .build()?;
 
-                // Window menu
+                // The predefined Close item binds Cmd+W before the webview sees it.
+                let close_window_item = MenuItem::with_id(app, "close_window", "Close", true, None::<&str>)?;
                 let window_menu = SubmenuBuilder::new(app, "Window")
                     .item(&PredefinedMenuItem::minimize(app, None)?)
                     .item(&PredefinedMenuItem::maximize(app, Some("Zoom"))?)
                     .separator()
-                    .item(&PredefinedMenuItem::close_window(app, None)?)
+                    .item(&close_window_item)
                     .build()?;
 
                 // Help menu with GitHub link and log access
@@ -1938,6 +2008,17 @@ fn main() {
                 let log_dir_for_menu = log_dir.clone();
                 app.on_menu_event(move |app_handle, event| {
                     match event.id().as_ref() {
+                        "close_window" => {
+                            let _ = app_handle.run_on_main_thread(|| {
+                                use objc2::{sel, MainThreadMarker};
+                                use objc2_app_kit::NSApplication;
+
+                                let mtm = MainThreadMarker::new().expect("AppKit menu action runs on the main thread");
+                                // Keep the predefined item's responder action, including CloseRequested for the main window.
+                                let app = NSApplication::sharedApplication(mtm);
+                                unsafe { app.sendAction_to_from(sel!(performClose:), None, None) };
+                            });
+                        }
                         "github" => {
                             let _ = app_handle.opener().open_url("https://github.com/processone/fluux-messenger", None::<&str>);
                         }
@@ -1993,15 +2074,25 @@ fn main() {
                 // 40px, see components/AppBar.tsx) is chosen so that fixed dot
                 // centre lands in the middle of the bar.
 
+                // A window restored maximized is still at its normal place
+                // here: the zoom the window-state plugin asked for is queued on
+                // the main thread and runs after setup returns.
+                app.state::<window_behavior::NormalPosition>().note(&main_window);
+
                 let window = main_window.clone();
                 let app_handle = app.handle().clone();
-                main_window.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
+                main_window.on_window_event(move |event| match event {
+                    WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
                         // Save window state before hiding (since we're preventing actual close)
                         let _ = app_handle.save_window_state(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED | StateFlags::FULLSCREEN);
+                        window_behavior::keep_normal_position(&app_handle);
                         let _ = window.hide();
                     }
+                    WindowEvent::Moved(_) => {
+                        app_handle.state::<window_behavior::NormalPosition>().note(&window);
+                    }
+                    _ => {}
                 });
                 macos::setup_activation_observer(main_window.clone(), app.handle().clone());
                 macos::setup_sleep_observer(app.handle().clone());
@@ -2027,16 +2118,8 @@ fn main() {
             // close handler below quits gracefully instead. See linux_tray.rs.
             #[cfg(target_os = "linux")]
             {
-                use webkit2gtk::glib::{prelude::ObjectExt, Object};
-
                 let main_window = app.get_webview_window("main").unwrap();
-                // GtkWindow:screen identifies the actual backend on the main
-                // thread; DISPLAY may refer only to XWayland in a Wayland app.
-                let x11 = main_window
-                    .gtk_window()
-                    .ok()
-                    .and_then(|window| window.property::<Option<Object>>("screen"))
-                    .is_some_and(|screen| screen.type_().name() == "GdkX11Screen");
+                let x11 = gtk_backend(&main_window) == "x11";
                 app.manage(linux_tray::TrayHostProbe::new(x11));
 
                 let show_item = MenuItem::with_id(app, "show", "Show Fluux", true, None::<&str>)?;
@@ -2435,6 +2518,11 @@ fn main() {
                 let _ = window.set_focus();
             }
         }
+        // The window-state plugin saves again on exit, before this callback.
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Exit = &_event {
+            window_behavior::keep_normal_position(_app_handle);
+        }
         // Handle app termination: request graceful shutdown (all platforms)
         if let RunEvent::ExitRequested { api, .. } = &_event {
             // First exit request: trigger graceful shutdown and delay exit.
@@ -2454,6 +2542,8 @@ fn main() {
                         | StateFlags::MAXIMIZED
                         | StateFlags::FULLSCREEN,
                 );
+                #[cfg(target_os = "macos")]
+                window_behavior::keep_normal_position(_app_handle);
             }
             // Emit event to frontend for graceful disconnect
             let _ = _app_handle.emit("graceful-shutdown", ());

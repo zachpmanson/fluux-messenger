@@ -1,8 +1,10 @@
 name: Branch check
 
-# The light check for a task branch: build, typecheck, lint and unit tests,
-# plus Rust when native inputs changed. The browser suites run later, on the
-# batch pull request (ci.yml and platform-native.yml).
+# The light check for a task branch always runs TLS trust policy and scope
+# detection, plus build, typecheck, lint and unit tests for JavaScript inputs
+# and Rust for native inputs. The full browser suites run on the
+# batch pull request (ci.yml and platform-native.yml); selected advisory
+# browser coverage is defined separately in branch-pilot.yml.
 #
 # Only inf/** branches match. Batch branches (infinitary-batch/**) must not:
 # their pull request already runs the full suite.
@@ -19,6 +21,20 @@ permissions:
   contents: read
 
 jobs:
+  tls-policy:
+    name: TLS trust policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Test policy suite selection
+        run: node --test scripts/test-tls-policy-selection.test.mjs
+      - name: Test classification and minimum rules
+        run: cargo test --locked --manifest-path apps/fluux/src-tauri/tls-trust-policy/Cargo.toml
+
   changes:
     name: Detect changed scopes
     runs-on: ubuntu-latest
@@ -93,7 +109,7 @@ jobs:
         run: npm run test:run --workspace=@xmpp/fluux
 
       - name: Windows GUI harness provenance contracts
-        run: node --test scripts/native-tests/windows-gui/common.test.mjs scripts/native-tests/windows-gui/paths.test.mjs scripts/native-tests/windows-gui/workspace.test.mjs scripts/native-tests/windows-gui/launcher.test.mjs scripts/native-tests/linux-gui/webdriver.test.mjs scripts/test-local-windows.test.mjs
+        run: node --test scripts/native-tests/windows-gui/common.test.mjs scripts/native-tests/windows-gui/paths.test.mjs scripts/native-tests/windows-gui/workspace.test.mjs scripts/native-tests/windows-gui/launcher.test.mjs scripts/native-tests/windows-gui/daily-logs.test.mjs scripts/native-tests/linux-gui/webdriver.test.mjs scripts/test-local-windows.test.mjs
 
   # Informational: lists rewritten test expectations, removed protection and
   # growth of files over 2,000 lines in the job summary. It is its own job and

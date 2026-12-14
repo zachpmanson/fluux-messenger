@@ -29,6 +29,26 @@ for navigation and the command palette.
   message-request previews, and panes without a named conversation use the bare
   app name. Leaving the authenticated layout resets the OS title to that name.
 
+- **Pinned conversation chips** right after back/forward: avatar, name and the
+  sidebar's unread signals, with the open conversation highlighted. Contact pins
+  also show the sidebar's live presence pill, including in the `+N` menu. Room
+  pins do not show presence. A click opens the conversation as the command
+  palette does. The bar uses the same synced account pins as Messages and Rooms.
+  Right-click or
+  Shift+F10 on a chip offers Unpin, Move left and Move right; pointer-event drag
+  also reorders (HTML drag and drop is blocked by
+  the Tauri window on Windows). Chips that do not fit fold into a `+N` menu so
+  at least 160 px of bar stay free to drag the window, except in the narrowest
+  macOS window (360 px), where the `+N` button alone leaves 102 px
+  (`utils/pinnedBar.ts` estimates chip widths; the chip row then measures
+  itself and folds one more chip while it overflows). On Windows the title takes
+  the room the pins leave. Alt+P (Option+P on macOS) pins or unpins the conversation on
+  screen wherever the bar shows; it matches the physical key and works while typing.
+  Ctrl/Cmd+1 to 9 open pins 1 to 9 in the desktop app only. A chip's tooltip shows its
+  current shortcut when it has one. The Pinned conversations section of Keyboard
+  Shortcuts lists the available pin commands. The bar is absent on touch and
+  narrow web windows, but sidebar pinning still works.
+
 Settings is intentionally **not** in the bar, it already lives in the sidebar
 rail, so duplicating it would be redundant. The account/identity panel likewise
 stays at the **bottom of the sidebar** (`Sidebar.tsx`) on all platforms; moving
@@ -67,6 +87,28 @@ below the 768px breakpoint and use the single-pane layout. The app bar still
 remains present at every width in the native desktop shell: macOS needs it as
 the surface behind the overlaid traffic lights, Windows needs it as the title
 bar, and Linux retains its desktop navigation and drag region.
+
+## Conversation pins on any screen
+
+Right-click or press and hold a chat or room in its list, or open the current
+conversation's header menu. Choose **Pin chat** or **Pin room**. The same menu
+can unpin it. Pins are stored once per account in a [private synced list](XEP-PINNED_CONVERSATIONS.md),
+with a local copy for offline use and servers without support.
+
+Messages and Rooms mark their pinned rows and put them first, below any request
+or invitation banner. Pins scroll with the other rows. Reordering the app-bar
+chips also changes their order in each list. Archived chats keep their place in
+Archive, and an unjoined room without a bookmark does not get a row until it is
+eligible again.
+
+## Close the active conversation
+
+In the desktop app, press ⌘W on macOS or Ctrl+W on Linux and Windows to
+return to the Messages or Rooms list without closing the window. In a split
+window, the list stays visible beside the empty pane. Reopen the chat or room
+to continue your draft. The shortcut leaves menus, dialogs, edits, private
+replies and staged files alone. On macOS, use the Window menu’s Close item or
+the red button to hide the window. Browser tabs keep their own close shortcut.
 
 ## Windows: the bar is the title bar
 

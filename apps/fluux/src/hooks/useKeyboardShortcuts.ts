@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react'
-import { useModalStore } from '@/stores/modalStore'
-import { chatStore, roomStore } from '@fluux/sdk'
+import { MODAL_ESCAPE_PRIORITY, useModalStore } from '@/stores/modalStore'
+import { platform as hostPlatform } from '@/platform'
+import { hasOpenKeyboardOverlay } from './useCloseOnEscape'
+import { chatStore, pinnedStore, roomStore } from '@fluux/sdk'
 import { useSettingsStore } from '../stores/settingsStore'
 import { isAdvancedMode } from '@/stores/advancedModeStore'
+import { messageSidebarOrder, roomSidebarOrder } from '@/utils/sidebarPinOrder'
 
 export interface ShortcutDefinition {
   key: string
@@ -12,7 +15,18 @@ export interface ShortcutDefinition {
   action: () => void
   /** If true, shortcut is shown in help but not intercepted (handled by system) */
   displayOnly?: boolean
+  /** Handled like any other shortcut but left out of the help list: one entry there stands for a group. */
+  hidden?: boolean
+  /** Key label override for help, including when one entry stands for a range. */
+  displayKey?: string
+  helpSection?: 'pins'
+  exactModifiers?: boolean
 }
+
+const PIN_SHORTCUTS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((key) => ({
+  key,
+  modifiers: ['meta'],
+} satisfies Pick<ShortcutDefinition, 'key' | 'modifiers'>))
 
 type SidebarView = 'messages' | 'rooms' | 'contacts' | 'admin' | 'settings' | 'search' | 'saved'
 
@@ -24,6 +38,11 @@ interface UseKeyboardShortcutsOptions {
   onCreateQuickChat: () => void
   onOpenCommandPalette: () => void
   onOpenPresenceMenu: () => void
+  /** Open the pinned conversation at a zero-based position. Given only where the app owns Ctrl/Cmd+digit (the desktop app). */
+  onOpenPinned?: (index: number) => void
+  /** Pin or unpin the open chat or room. Given only where the app bar, and so pinning, is available. */
+  onTogglePin?: () => void
+  onCloseConversation?: () => void
   sidebarView: SidebarView
   onSidebarViewChange: (view: SidebarView) => void
   navigateToMessages: (jid?: string) => void
@@ -73,7 +92,9 @@ function matchesShortcut(e: KeyboardEvent, shortcut: ShortcutDefinition): boolea
 
   // For cross-platform: ctrl on Windows/Linux, meta (Cmd) on Mac
   const isMod = needsCtrl || needsMeta
-  const hasCorrectMod = isMod ? (e.ctrlKey || e.metaKey) : (!e.ctrlKey && !e.metaKey)
+  const hasCorrectMod = shortcut.exactModifiers
+    ? e.ctrlKey === needsCtrl && e.metaKey === needsMeta
+    : isMod ? (e.ctrlKey || e.metaKey) : (!e.ctrlKey && !e.metaKey)
 
   if (!hasCorrectMod) return false
   if (needsAlt !== e.altKey) return false
@@ -92,6 +113,11 @@ function matchesShortcut(e: KeyboardEvent, shortcut: ShortcutDefinition): boolea
   // e.code gives physical key position: "KeyA", "KeyB", etc.
   if (needsAlt && /^[a-zA-Z]$/.test(shortcutKey)) {
     return e.code === `Key${shortcutKey.toUpperCase()}`
+  }
+
+  // Pin digits match by physical key too: AZERTY types '&' for 1, and Ctrl keeps that.
+  if (shortcut.description === 'shortcuts.openPinned') {
+    return e.code === `Digit${shortcutKey}` || e.code === `Numpad${shortcutKey}` || e.key === shortcutKey
   }
 
   // For shifted keys (like ?), allow shift even if not explicitly required
@@ -124,6 +150,9 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): Shor
     onCreateQuickChat,
     onOpenCommandPalette,
     onOpenPresenceMenu,
+    onOpenPinned,
+    onTogglePin,
+    onCloseConversation,
     sidebarView,
     onSidebarViewChange,
     navigateToMessages,
@@ -135,6 +164,11 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): Shor
   } = options
 
   const platform = getPlatform()
+  const host = hostPlatform()
+  const closeConversationModifier = host.shell !== 'desktop' ? null
+    : host.os === 'macos' ? 'meta'
+    : host.os === 'windows' || host.os === 'linux' ? 'ctrl'
+    : null
   const supportsQuitShortcut = platform === 'windows' || platform === 'linux'
   const quitShortcut: ShortcutDefinition | null = supportsQuitShortcut && onQuitApp
     ? {
@@ -204,85 +238,26 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): Shor
     }
   }
 
-  // Navigate to previous item in current sidebar view (stops at top, no wrap)
-  // NOTE: Uses getState() to read current data without creating subscriptions
-  const goToPreviousItem = () => {
-    if (sidebarView === 'messages') {
-      // Read current state without subscribing
-      const conversations = Array.from(chatStore.getState().conversations.values())
-        .filter(c => !chatStore.getState().archivedConversations.has(c.id))
-        .sort((a, b) => {
-          const aTime = a.lastMessage?.timestamp instanceof Date ? a.lastMessage.timestamp.getTime() : 0
-          const bTime = b.lastMessage?.timestamp instanceof Date ? b.lastMessage.timestamp.getTime() : 0
-          return bTime - aTime
-        })
-      const activeConversationId = chatStore.getState().activeConversationId
-
-      // Navigate through conversations - stop at top
-      if (conversations.length === 0) return
-      const currentIndex = conversations.findIndex(c => c.id === activeConversationId)
-      if (currentIndex <= 0) return // Already at top or not found
+  // Read the same order the sidebar renders, but Alt+Arrow still skips rooms that aren't joined.
+  const goToAdjacentItem = (step: -1 | 1) => {
+    if (sidebarView !== 'messages' && sidebarView !== 'rooms') return
+    const pins = pinnedStore.getState().pins
+    const chats = chatStore.getState()
+    const rooms = roomStore.getState()
+    const isMessages = sidebarView === 'messages'
+    const ids = isMessages
+      ? messageSidebarOrder(chats.conversationSidebarIds(), pins)
+      : roomSidebarOrder(rooms.roomSidebarJids(), pins).ids.filter((jid) => rooms.getRoom(jid)?.joined)
+    const activeId = isMessages ? chats.activeConversationId : rooms.activeRoomJid
+    const index = activeId === null ? -1 : ids.indexOf(activeId)
+    const id = ids[index + step]
+    if (!id) return
+    if (isMessages) {
       void setActiveRoom(null)
-      void setActiveConversation(conversations[currentIndex - 1].id)
-    } else if (sidebarView === 'rooms') {
-      // Read current state without subscribing
-      // Use allRooms() (sorted by lastInteractedAt) filtered to joined — matches sidebar visual order
-      const joinedRooms = roomStore.getState().allRooms().filter(r => r.joined)
-      const activeRoomJid = roomStore.getState().activeRoomJid
-
-      // Navigate through joined rooms - stop at top
-      if (joinedRooms.length === 0) return
-      const currentIndex = joinedRooms.findIndex(r => r.jid === activeRoomJid)
-      if (currentIndex <= 0) return // Already at top or not found
+      void setActiveConversation(id)
+    } else {
       void setActiveConversation(null)
-      void setActiveRoom(joinedRooms[currentIndex - 1].jid)
-    }
-  }
-
-  // Navigate to next item in current sidebar view (stops at bottom, no wrap)
-  // NOTE: Uses getState() to read current data without creating subscriptions
-  const goToNextItem = () => {
-    if (sidebarView === 'messages') {
-      // Read current state without subscribing
-      const conversations = Array.from(chatStore.getState().conversations.values())
-        .filter(c => !chatStore.getState().archivedConversations.has(c.id))
-        .sort((a, b) => {
-          const aTime = a.lastMessage?.timestamp instanceof Date ? a.lastMessage.timestamp.getTime() : 0
-          const bTime = b.lastMessage?.timestamp instanceof Date ? b.lastMessage.timestamp.getTime() : 0
-          return bTime - aTime
-        })
-      const activeConversationId = chatStore.getState().activeConversationId
-
-      // Navigate through conversations - stop at bottom
-      if (conversations.length === 0) return
-      const currentIndex = conversations.findIndex(c => c.id === activeConversationId)
-      // If not found (-1), select first; if at end, stay there
-      if (currentIndex < 0) {
-        void setActiveRoom(null)
-        void setActiveConversation(conversations[0].id)
-      } else if (currentIndex < conversations.length - 1) {
-        void setActiveRoom(null)
-        void setActiveConversation(conversations[currentIndex + 1].id)
-      }
-      // At bottom: do nothing
-    } else if (sidebarView === 'rooms') {
-      // Read current state without subscribing
-      // Use allRooms() (sorted by lastInteractedAt) filtered to joined — matches sidebar visual order
-      const joinedRooms = roomStore.getState().allRooms().filter(r => r.joined)
-      const activeRoomJid = roomStore.getState().activeRoomJid
-
-      // Navigate through joined rooms - stop at bottom
-      if (joinedRooms.length === 0) return
-      const currentIndex = joinedRooms.findIndex(r => r.jid === activeRoomJid)
-      // If not found (-1), select first; if at end, stay there
-      if (currentIndex < 0) {
-        void setActiveConversation(null)
-        void setActiveRoom(joinedRooms[0].jid)
-      } else if (currentIndex < joinedRooms.length - 1) {
-        void setActiveConversation(null)
-        void setActiveRoom(joinedRooms[currentIndex + 1].jid)
-      }
-      // At bottom: do nothing
+      void setActiveRoom(id)
     }
   }
 
@@ -452,14 +427,14 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): Shor
       modifiers: ['meta', 'alt'],
       description: 'shortcuts.previousItem',
       category: 'navigation',
-      action: goToPreviousItem,
+      action: () => goToAdjacentItem(-1),
     },
     {
       key: 'ArrowDown',
       modifiers: ['meta', 'alt'],
       description: 'shortcuts.nextItem',
       category: 'navigation',
-      action: goToNextItem,
+      action: () => goToAdjacentItem(1),
     },
     {
       key: ',',
@@ -499,6 +474,30 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): Shor
       action: onOpenCommandPalette,
     },
     ...(quitShortcut ? [quitShortcut] : []),
+    ...(onCloseConversation && closeConversationModifier ? [{
+      key: 'w',
+      displayKey: 'W',
+      modifiers: [closeConversationModifier],
+      exactModifiers: true,
+      description: 'shortcuts.closeConversation',
+      category: 'actions',
+      action: onCloseConversation,
+    } satisfies ShortcutDefinition] : []),
+    // Ctrl/Cmd+1-9 open pins 1-9. The help lists the first as 1–9; the rest are matched but not listed.
+    ...(onOpenPinned
+      ? PIN_SHORTCUTS.map((shortcut, i): ShortcutDefinition => ({
+          ...shortcut,
+          description: 'shortcuts.openPinned',
+          category: 'navigation',
+          helpSection: 'pins',
+          action: () => onOpenPinned(i),
+          ...(i === 0 ? { displayKey: `${shortcut.key}–${PIN_SHORTCUTS[PIN_SHORTCUTS.length - 1].key}` } : { hidden: true }),
+        }))
+      : []),
+    // Alt+P matches the physical key (see matchesShortcut), as macOS types π for Alt+P.
+    ...(onTogglePin
+      ? [{ key: 'p', modifiers: ['alt'], displayKey: 'P', description: 'shortcuts.togglePin', category: 'actions', helpSection: 'pins', action: onTogglePin } satisfies ShortcutDefinition]
+      : []),
     {
       key: 'Escape',
       modifiers: [],
@@ -534,6 +533,15 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): Shor
         if (shortcut.displayOnly) continue
 
         if (matchesShortcut(e, shortcut)) {
+          if (shortcut.description === 'shortcuts.closeConversation') {
+            // WebKit can report the final IME keydown with isComposing already false.
+            if (e.repeat || e.isComposing || e.keyCode === 229) return
+            if (MODAL_ESCAPE_PRIORITY.some(name => useModalStore.getState()[name]) || hasOpenKeyboardOverlay()) return
+            e.preventDefault()
+            shortcut.action()
+            return
+          }
+
           // Skip navigation category shortcuts when command palette is open
           if (isCommandPaletteOpen && shortcut.category === 'navigation') {
             continue
@@ -556,7 +564,9 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions): Shor
           const isCmdQ = shortcut.key.toLowerCase() === 'q' &&
                          (shortcut.modifiers?.includes('meta') || shortcut.modifiers?.includes('ctrl'))
           const isAltNumber = /^[0-9]$/.test(shortcut.key) && shortcut.modifiers?.includes('alt')
-          const allowInInput = shortcut.key === '?' || shortcut.key === 'F12' || shortcut.key === 'Escape' || isAltArrow || isAltNumber || isCmdK || isCmdU || isCmdF || isCmdG || isCmdShiftL || isCmdQ
+          const isPinNumber = /^[1-9]$/.test(shortcut.key) && !shortcut.modifiers?.includes('alt') && shortcut.description === 'shortcuts.openPinned'
+          const isTogglePin = shortcut.description === 'shortcuts.togglePin'
+          const allowInInput = isTogglePin || shortcut.key === '?' || shortcut.key === 'F12' || shortcut.key === 'Escape' || isAltArrow || isAltNumber || isPinNumber || isCmdK || isCmdU || isCmdF || isCmdG || isCmdShiftL || isCmdQ
 
           if (!isInputField || allowInInput) {
             e.preventDefault()
@@ -589,12 +599,10 @@ function getPlatform(): 'mac' | 'windows' | 'linux' {
  * Mac: ⌘ ⇧ ? (with spaces between symbols)
  * Windows/Linux: Ctrl+Shift+?
  */
-export function formatShortcutKey(shortcut: Pick<ShortcutDefinition, 'key' | 'modifiers'>): string {
-  const platform = getPlatform()
-  const isMac = platform === 'mac'
-  const parts: string[] = []
-
+export function formatShortcutKey(shortcut: Pick<ShortcutDefinition, 'key' | 'modifiers' | 'displayKey' | 'exactModifiers'>): string {
   const modifiers = shortcut.modifiers || []
+  const isMac = shortcut.exactModifiers ? modifiers.includes('meta') : getPlatform() === 'mac'
+  const parts: string[] = []
 
   // On Mac, use symbols; on Windows/Linux, use text
   if (modifiers.includes('ctrl') || modifiers.includes('meta')) {
@@ -608,7 +616,7 @@ export function formatShortcutKey(shortcut: Pick<ShortcutDefinition, 'key' | 'mo
   }
 
   // Format special keys
-  let keyDisplay = shortcut.key
+  let keyDisplay = shortcut.displayKey ?? shortcut.key
   const keyLower = shortcut.key.toLowerCase()
 
   switch (keyLower) {
@@ -634,4 +642,16 @@ export function formatShortcutKey(shortcut: Pick<ShortcutDefinition, 'key' | 'mo
   // Mac: space between symbols for readability
   // Windows/Linux: + between parts
   return parts.join(isMac ? ' ' : '+')
+}
+
+export function getPinnedConversationShortcut(index: number): { label: string; ariaKeyShortcuts: string } | undefined {
+  const shortcut = PIN_SHORTCUTS[index]
+  if (!shortcut) return undefined
+  return {
+    label: formatShortcutKey(shortcut),
+    // Windows reserves Win+digit for its taskbar even though the app matcher accepts either modifier.
+    ariaKeyShortcuts: getPlatform() === 'windows'
+      ? `Control+${shortcut.key}`
+      : `Meta+${shortcut.key} Control+${shortcut.key}`,
+  }
 }

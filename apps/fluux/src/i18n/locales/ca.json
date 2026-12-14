@@ -23,6 +23,29 @@
         "dismiss": "Descarta"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Introduïu l’empremta SHA-256 que us ha donat l’administrador del servidor, no la que es mostra aquí.",
+            "administratorFingerprint": "Empremta de l’administrador del servidor",
+            "review": "Revisa el certificat",
+            "intro": "Fluux no ha pogut comprovar qui ha emès aquest certificat. Si l'administrador del servidor us ha donat la seva empremta SHA-256, podeu comprovar-la a continuació. La contrasenya només s'envia després que confieu en el certificat i es comprovi la connexió.",
+            "account": "Compte",
+            "domain": "Servidor",
+            "address": "Adreça",
+            "validity": "Vàlid del {{from}} al {{to}}",
+            "fingerprint": "Empremta SHA-256",
+            "paste": "Empremta de l'administrador del servidor (opcional)",
+            "risk": "Si deixeu això buit, confieu en el certificat mostrat sense comprovar-lo. Qualsevol persona capaç d'interceptar aquesta connexió podria presentar un certificat diferent.",
+            "mismatch": "L'empremta no coincideix.",
+            "trust": "Confia-hi i torna-ho a provar",
+            "cancel": "Cancel·la",
+            "changedTitle": "El certificat ha canviat",
+            "trusted": "Certificat en què vau confiar",
+            "sent": "Certificat que ha enviat el servidor",
+            "forget": "Oblida el certificat",
+            "forgotten": "S'ha oblidat el certificat. El proper inici de sessió farà les comprovacions de certificat habituals.",
+            "notReviewable": "Aquest certificat ha caducat o s'ha emès per a un altre nom, de manera que no s'hi pot confiar.",
+            "failed": "No s'ha pogut completar aquest pas: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Connecta't al teu servidor XMPP",
         "jidLabel": "JID (Jabber ID)",
@@ -59,7 +82,8 @@
                 "expired": "El certificat del servidor ha caducat. Contacteu amb l'administrador del servidor. Si l'adreça és incorrecta, editeu el camp del servidor a continuació.",
                 "nameMismatch": "El certificat del servidor s'ha emès per a un nom d'amfitrió diferent. Comproveu l'adreça del servidor a continuació o contacteu amb l'administrador.",
                 "untrusted": "El certificat del servidor és autofirmat o emès per una autoritat desconeguda, de manera que no es pot confiar. Comproveu l'adreça del servidor o contacteu amb l'administrador.",
-                "generic": "No s'ha pogut verificar el certificat de seguretat del servidor. Comproveu l'adreça del servidor a continuació o contacteu amb l'administrador."
+                "generic": "No s'ha pogut verificar el certificat de seguretat del servidor. Comproveu l'adreça del servidor a continuació o contacteu amb l'administrador.",
+                "changed": "El servidor ha enviat un certificat diferent del que vau confiar per a aquest compte, de manera que s'ha aturat l'inici de sessió. Consulteu l'administrador del servidor abans de confiar en el nou."
             }
         },
         "advancedMode": "Mode avançat"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Què fas ara?",
         "active": "Actiu",
         "activeNow": "Actiu ara",
-        "idle": "Inactiu",
+        "idleMinutes": "Inactiu {{count}}m",
+        "idleHours": "Inactiu {{count}}h",
+        "idleDays": "Inactiu {{count}}d",
         "lastSeen": "Vist per última vegada {{time}}",
         "justNow": "ara mateix",
         "minutesAgo": "fa {{count}}m",
@@ -135,6 +161,7 @@
         "deleteConfirmMessage": "L'historial de missatges s'eliminarà permanentment.",
         "draft": "Esborrany",
         "messageRequestPreview": "Sol·licitud de missatge",
+        "messageRequestCapNotice": "Es mostren els {{limit}} missatges més recents. La resta passa al xat quan acceptes.",
         "messageRequestsHeading": "Sol·licituds de missatge"
     },
     "contacts": {
@@ -687,10 +714,12 @@
         "scrollToBottom": "Desplaça't a baix",
         "edited": "(editat)",
         "originalMessage": "Original: {{body}}",
+        "originalMessageNotFound": "No s’ha trobat el missatge original",
         "messageWasEdited": "El missatge ha estat editat",
         "audioFile": "Fitxer d'àudio",
         "audio": "Àudio",
         "file": "Fitxer",
+        "fileTypeText": "Fitxer de text",
         "loadingPreview": "Carregant previsualització...",
         "previewUnavailable": "Previsualització no disponible",
         "truncated": "truncat",
@@ -869,6 +898,9 @@
     "oxNotificationPreviewNeedsPassword": "Introdueix la contrasenya perquè l'extensió de notificacions pugui obtenir els missatges xifrats.",
     "oxNotificationPreviewKeyUnavailable": "La teva clau OpenPGP no es pot fer servir per a les previsualitzacions. Comprova que OpenPGP està desbloquejat i que la clau té una subclau de xifratge no caducada.",
     "oxNotificationPreviewServerUnreachable": "No s'ha pogut contactar amb el servidor per configurar les previsualitzacions. Comprova la connexió i torna-ho a provar.",
+    "oxNotificationPreviewPolicyRefused": "El teu servidor no ha pogut complir el nivell mínim de connexió, de manera que no s'han configurat les previsualitzacions. Les notificacions continuen sent genèriques.",
+    "oxNotificationPreviewPolicyUnsupported": "Aquest dispositiu no pot oferir el nivell mínim de connexió que heu definit, així que les previsualitzacions no s'han configurat. Les notificacions es mantenen genèriques.",
+    "oxNotificationPreviewCertificateUntrusted": "S'ha rebutjat el certificat del servidor, així que les previsualitzacions no s'han configurat. Les notificacions es mantenen genèriques.",
     "oxNotificationPreviewPasswordRefused": "El servidor ha rebutjat aquesta contrasenya.",
     "oxNotificationPreviewPasswordSubmit": "Activa les previsualitzacions",
         "title": "Configuració",
@@ -1073,7 +1105,11 @@
             "indexRebuilt": "{{count}} missatges indexats",
             "logs": "Registres",
             "logsDescription": "Obre la carpeta que conté els registres de diagnòstic de Fluux.",
-            "openLogs": "Obre la carpeta de registres"
+            "openLogs": "Obre la carpeta de registres",
+            "saveDiagnostics": "Desa el diagnòstic…",
+            "saveDiagnosticsDescription": "Desa un fitxer de text amb les dades del sistema i els darrers 7 dies del registre. Les adreces de xat se substitueixen i no es puja res. Hi poden quedar noms de sales i sobrenoms. Revisa'l abans de compartir-lo.",
+            "diagnosticsSaved": "Diagnòstic desat",
+            "diagnosticsSaveFailed": "No s'ha pogut desar el diagnòstic"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1367,6 +1403,7 @@
             "toolLocations": "On trobar aquestes eines",
             "consoleLocation": "Un cop activat aquest mode, obre la consola des de la paleta d’ordres.",
             "serverLocation": "El camp del servidor personalitzat apareix a la pantalla d’inici de sessió.",
+            "minimumLocation": "El nivell mínim de connexió apareix a la pantalla d’inici de sessió i, un cop iniciada, a Connexió dins de Perfil › Compte.",
             "title": "Avançat",
             "warning": "Aquestes opcions són per a usuaris avançats. Canviar-les pot interrompre la connexió o afeblir la seguretat.",
             "empty": "Les opcions avançades apareixeran aquí.",
@@ -1407,6 +1444,7 @@
         "whatsNew": "Novetats",
         "keyboardShortcuts": "Dreceres de teclat",
         "about": "Quant a",
+        "helpAndInfo": "Ajuda i informació",
         "reportIssue": "Informa d'un problema",
         "logOut": "Tanca sessió",
         "logoutConfirm": "Segur que vols desconnectar-te?",
@@ -1433,6 +1471,8 @@
         "copyVersionInfo": "Copia informació de versió"
     },
     "profile": {
+        "trustedCertificate": "Certificat de confiança",
+        "trustedCertificateDescription": "Vau confiar en aquest certificat del servidor per a {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Autenticació",
         "deviceDetails": "Detalls dels dispositius",
         "sessionId": "Identificador de sessió",
@@ -1462,6 +1502,38 @@
         "priority": "Prioritat",
         "offlineNotice": "L'edició del perfil no està disponible mentre estàs fora de línia",
         "connection": "Connexió",
+        "tls": {
+            "level0": "Nivell 0 · Xifrat amb un algorisme obsolet",
+            "level1": "Nivell 1 · TLS 1.2 clàssic",
+            "level2": "Nivell 2 · TLS 1.3 clàssic",
+            "level3": "Nivell 3 · TLS 1.3 híbrid postquàntic",
+            "unknown": "Xifrat · nivell desconegut",
+            "outside-defined-levels": "Xifrat · fora dels nivells definits",
+            "plaintext": "Sense xifrar",
+            "encrypted": "Xifrat",
+            "identity-unverified": "Identitat del servidor no verificada",
+            "checking": "S’està comprovant la connexió",
+            "disconnected": "Sense connexió",
+            "details": "Seguretat de la connexió",
+            "unavailable": "No disponible",
+            "route": "Transport",
+            "route_websocket": "WebSocket gestionat pel navegador",
+            "route_direct-tls": "TCP natiu · TLS directe",
+            "route_starttls": "TCP natiu · STARTTLS",
+            "version": "Versió de TLS",
+            "suite": "Conjunt de xifratge",
+            "group": "Grup d’intercanvi de claus",
+            "identity": "Identitat del servidor",
+            "identity_pinned": "Certificat en què vau confiar",
+            "identity_verified": "Verificada",
+            "identity_bypassed": "Omessa",
+            "identity_unknown": "No disponible",
+            "identity_browser": "Gestionada pel navegador",
+            "retired-draft": "Esborrany d’intercanvi de claus retirat; no necessàriament compromès",
+            "prohibited-rc4": "Conjunt RC4 prohibit per la RFC 7465",
+            "hybridNote": "El nivell 3 cobreix l’intercanvi de claus, no l’autenticació postquàntica del servidor.",
+            "reportingOnly": "El nivell de la connexió activa és independent del mínim triat."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Notificacions push",
@@ -1550,6 +1622,18 @@
         "chooseDifferentSource": "Tria una altra font",
         "takePhoto": "Fes una foto"
     },
+    "pins": {
+        "group": "Converses fixades",
+        "pinChat": "Fixa el xat",
+        "unpinChat": "Desfixa el xat",
+        "pinRoom": "Fixa la sala",
+        "unpinRoom": "Desfixa la sala",
+        "pinned": "Fixat",
+        "unpin": "Deixa de fixar",
+        "moveLeft": "Mou a l'esquerra",
+        "moveRight": "Mou a la dreta",
+        "more": "Més converses fixades"
+    },
     "shortcuts": {
         "title": "Dreceres de teclat",
         "navigation": "Navegació",
@@ -1561,12 +1645,15 @@
         "toggleLightDarkMode": "Commuta mode clar/fosc",
         "javascriptConsole": "Consola JavaScript (si disponible)",
         "nextUnread": "Conversa no llegida següent",
+        "openPinned": "Obre la conversa fixada",
+        "togglePin": "Fixa o desfixa la conversa",
         "messagesView": "Missatges",
         "roomsView": "Sales",
         "connectionsView": "Contactes",
         "archiveView": "Arxiu",
         "eventsView": "Esdeveniments",
         "adminView": "Administració",
+        "closeConversation": "Tanca la conversa",
         "findInConversation": "Cerca a la conversa",
         "nextMatch": "Coincidència següent",
         "previousMatch": "Coincidència anterior",
@@ -1587,6 +1674,9 @@
         "notSupported": "Aquest servidor no permet la pujada de fitxers",
         "fileTooLarge": "El fitxer és massa gran (màx {{max}}MB)",
         "failed": "La pujada ha fallat",
+        "uploadingFile": "S'està pujant {{name}}",
+        "cancelUpload": "Cancel·la la pujada",
+        "timedOut": "S'ha esgotat el temps de la pujada",
         "dropToUpload": "Deixa anar el fitxer per pujar"
     },
     "admin": {
@@ -1968,6 +2058,7 @@
         "previewBanner": "Esteu veient una previsualització d'un resultat de cerca",
         "goToMessage": "Vés al missatge",
         "loadingContext": "Carregant missatges…",
+        "previewCapNotice": "La vista prèvia està limitada a {{limit}} missatges. Els missatges anteriors són a la conversa.",
         "errors": {
             "serverNeedsWords": "L'arxiu del servidor necessita paraules per cercar, excepte dins d'una conversa individual",
             "failed": "La cerca ha fallat",
@@ -2032,10 +2123,11 @@
         "reload": "Torna a carregar"
     },
     "readMarkers": {
-        "shareInRoom": "Comparteix la meva posició de lectura en aquesta sala",
+        "sharingRequirements": "Condicions per compartir",
+        "shareInRoom": "Comparteix la meva posició de lectura",
         "roomDescription": "Envia només en sales verificades, no llistades, no anònimes i només per a membres, amb menys de 20 ocupants amb identitats estables dins la sala. S'exclouen els missatges xifrats.",
-        "offHidesReaders": "Desactivar la compartició també amaga les posicions de lectura dels altres en aquesta sala.",
-        "metadata": "La sala i els seus ocupants poden veure la teva activitat de lectura. L'arxiu pot conservar aquestes metadades. Desactivar-ho atura les actualitzacions futures, però no elimina els marcadors desats.",
+        "offHidesReaders": "Si desactives la compartició, s’amaguen les posicions dels altres i s’aturen les actualitzacions, però no s’esborren les posicions arxivades.",
+        "metadata": "La sala rep la teva posició de lectura i la pot arxivar. Les persones presents la poden veure.",
         "readThroughHere": "Llegit fins aquí:",
         "others_one": "+{{count}} altra persona",
         "others_other": "+{{count}} altres persones",
@@ -2045,7 +2137,89 @@
         "readThrough": "Llegit fins a aquest missatge",
         "readers": "Llegit fins a aquest missatge: {{names}}",
         "saveFailed": "No s’ha pogut desar aquesta elecció en aquest dispositiu. Aquí no es comparteix, però es podria reprendre en tornar a obrir l’aplicació. Comprova l’accés a l’emmagatzematge.",
-        "sharedChoice": "Aquesta elecció se sincronitza amb les altres aplicacions actualitzades d’aquest compte. Les aplicacions antigues poden continuar fent servir el seu ajust local.",
+        "sharedChoice": "L’ajust se sincronitza entre les aplicacions actualitzades d’aquest compte. Les més antigues poden fer servir el seu ajust local.",
         "syncFailed": "Aquí no es comparteix. No s’ha pogut confirmar l’elecció del compte o l’últim canvi. Altres dispositius podrien continuar compartint."
+    },
+    "connectionMinimum": {
+        "label": "Nivell mínim de connexió",
+        "none": "Sense mínim",
+        "atLeast": "Nivell {{level}} o superior",
+        "only": "Només nivell 3",
+        "saveReconnect": "Desa i torna a connectar",
+        "description": "S’aplica a aquest compte en aquest dispositiu.",
+        "checkingLevels": "S’estan comprovant els nivells TLS disponibles…",
+        "levelCheckFailed": "Fluux no ha pogut comprovar els nivells de TLS. Si trieu «Sense mínim», es desarà l’opció per a aquest compte.",
+        "webSocketChoice": "Per iniciar sessió per WebSocket, trieu «Sense mínim». El certificat es comprova amb wss://; ws:// no està xifrat.",
+        "storageUnavailable": "Fluux no ha pogut llegir l’emmagatzematge local. Reinicieu l’aplicació abans de tornar-ho a provar.",
+        "invalid": "El mínim desat no és vàlid o no és compatible",
+        "notSaved": "El nivell que has triat no s’ha desat, així que continua aplicant-se l’anterior. Torna-ho a provar.",
+        "accountAddress": "No es pot desar un nivell per a aquesta adreça de compte. Escriu-la com a name@example.com, sense port ni camí.",
+        "refusal": {
+            "server": {
+                "title": "El servidor no compleix el teu nivell mínim",
+                "body": "No s’han enviat dades d’inici de sessió. Per mantenir el teu mínim, torna a connectar o edita l’adreça del servidor. Per fer servir aquest servidor igualment, tria un nivell inferior."
+            },
+            "unavailable": {
+                "title": "Nivell mínim no disponible en aquest dispositiu",
+                "body": "Aquest dispositiu no pot oferir el nivell mínim desat per a aquest compte, així que no s’han enviat dades d’inici de sessió. Tria un altre nivell i després connecta."
+            },
+            "endpoint": {
+                "title": "El nivell mínim requereix una connexió directa",
+                "body": "Un nivell mínim només funciona amb una connexió TLS o STARTTLS directa, no amb una adreça WebSocket, així que no s’han enviat dades d’inici de sessió. Deixa buida l’adreça del servidor, introdueix una adreça tls:// o tcp://, o tria «Sense mínim»."
+            },
+            "changed": {
+                "title": "El nivell mínim ha canviat durant l’inici de sessió",
+                "body": "Aquest inici de sessió s’ha aturat abans d’enviar dades d’inici de sessió. Torna a connectar per fer servir el nivell triat ara."
+            },
+            "notSaved": {
+                "title": "Nivell mínim no desat",
+                "body": "El teu últim canvi del nivell mínim no s’ha pogut desar, així que continua aplicant-se el nivell anterior. No s’han enviat dades d’inici de sessió. Tria el nivell de nou o connecta per iniciar sessió amb el nivell anterior."
+            },
+            "invalid": {
+                "title": "No s’ha pogut llegir el teu nivell mínim",
+                "body": "No s’ha pogut llegir el nivell mínim desat per a aquest compte, així que no s’han enviat dades d’inici de sessió. Tria un nivell i després connecta."
+            },
+            "setup": {
+                "title": "No s’ha pogut preparar la connexió",
+                "body": "L’aplicació no ha pogut preparar una connexió amb el teu nivell mínim, així que no s’han enviat dades d’inici de sessió. Torna a connectar. Si continua fallant, reinicia l’aplicació."
+            },
+            "account": {
+                "title": "Comprova l’adreça del teu compte",
+                "body": "Aquesta adreça de compte no es pot fer servir per iniciar sessió, així que no s’han enviat dades d’inici de sessió. Escriu-la com a name@example.com, sense port ni camí, i després connecta."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "Sobre els nivells TLS",
+        "minimumTitle": "Sobre els nivells mínims",
+        "rule": "Si establiu un mínim, el Fluux bloqueja l’inici de sessió quan la connexió no el compleix.",
+        "scope": "Aquests nivells descriuen el TLS entre el Fluux i el vostre servidor, no el xifratge d’extrem a extrem dels missatges ni les connexions entre servidors.",
+        "requirements": "Els nivells 1–3 requereixen una identitat del servidor verificada, un conjunt de xifratge aprovat i un mètode d’intercanvi de claus aprovat. A l’aplicació d’escriptori, també compta un certificat en què vau confiar per al compte, encara que no n’hàgiu comparat l’empremta.",
+        "requirementsMobile": "Els nivells 1–3 requereixen una identitat del servidor verificada, un conjunt de xifratge aprovat i un mètode d’intercanvi de claus aprovat. Un certificat en què confieu per a aquest compte després de comprovar que coincideix amb l’empremta facilitada per l’administrador del servidor compta com a identitat verificada. La connexió encara ha de complir els requisits de xifratge del nivell.",
+        "level": "Nivell {{level}}",
+        "level1": "TLS 1.2 amb intercanvi de claus clàssic.",
+        "level2": "TLS 1.3 amb intercanvi de claus clàssic.",
+        "level3": "TLS 1.3 amb intercanvi de claus híbrid postquàntic (clàssic i ML-KEM).",
+        "level0": "El nivell 0 avisa d’un algorisme obsolet; no es pot triar com a mínim.",
+        "none": "Manté la negociació habitual sense afegir un requisit de nivell TLS.",
+        "accept1": "Accepta els nivells 1, 2 i 3.",
+        "accept2": "Accepta els nivells 2 i 3.",
+        "accept3": "Accepta només el nivell 3.",
+        "availability": "Les noves opcions depenen del que aquesta versió de l’aplicació pot exigir, no del nivell de la connexió actual."
+    },
+    "preview": {
+        "pollClosed": "Enquesta tancada: {{title}}",
+        "photo": "Foto",
+        "video": "Vídeo",
+        "audio": "Àudio",
+        "code": "Codi",
+        "text": "Text",
+        "pdf": "PDF",
+        "book": "Llibre",
+        "spreadsheet": "Full de càlcul",
+        "presentation": "Presentació",
+        "document": "Document",
+        "archive": "Arxiu",
+        "file": "Fitxer"
     }
 }

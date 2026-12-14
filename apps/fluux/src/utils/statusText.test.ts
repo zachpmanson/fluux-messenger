@@ -33,14 +33,17 @@ describe('getTranslatedStatusText', () => {
       expect(getTranslatedStatusText(contact, t)).toBe('presence.online')
     })
 
-    it('returns idle duration for online contact with old lastInteraction', () => {
+    // The unit belongs to the translated string: idle text follows the reader's language.
+    it.each([
+      [10 * MINUTE, 'presence.idleMinutes:10'],
+      [3 * HOUR, 'presence.idleHours:3'],
+      [2 * DAY, 'presence.idleDays:2'],
+    ])('words an idle time of %i ms with its unit', (idle, wording) => {
       const contact = makeContact({
         presence: 'online',
-        lastInteraction: new Date(Date.now() - 10 * MINUTE),
+        lastInteraction: new Date(Date.now() - idle),
       })
-      const result = getTranslatedStatusText(contact, t)
-      expect(result).toContain('presence.online')
-      expect(result).toContain('presence.idle')
+      expect(getTranslatedStatusText(contact, t)).toBe(`presence.online · ${wording}`)
     })
   })
 
@@ -165,7 +168,7 @@ describe('getTranslatedStatusText — custom status message (issue #4)', () => {
       statusMessage: 'In a meeting',
       lastInteraction: new Date(Date.now() - 5 * MINUTE_MS),
     })
-    expect(getTranslatedStatusText(contact, t)).toBe('In a meeting · presence.idle 5m')
+    expect(getTranslatedStatusText(contact, t)).toBe('In a meeting · presence.idleMinutes:5')
   })
 
   it('shows the message alongside last-seen when the contact is offline', () => {
