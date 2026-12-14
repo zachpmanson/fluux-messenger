@@ -23,6 +23,29 @@
         "dismiss": "Hylkää"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Syötä palvelimen ylläpitäjältä saamasi SHA-256-sormenjälki, älä tässä näkyvää.",
+            "administratorFingerprint": "Palvelimen ylläpitäjältä saatu sormenjälki",
+            "review": "Tarkista sertifikaatti",
+            "intro": "Fluux ei voinut tarkistaa, kuka tämän sertifikaatin on myöntänyt. Jos palvelimen ylläpitäjä antoi sinulle sen SHA-256-sormenjäljen, voit tarkistaa sen alla. Salasana lähetetään vasta, kun olet luottanut sertifikaattiin ja yhteys on tarkistettu.",
+            "account": "Tili",
+            "domain": "Palvelin",
+            "address": "Osoite",
+            "validity": "Voimassa {{from}} – {{to}}",
+            "fingerprint": "SHA-256-sormenjälki",
+            "paste": "Sormenjälki palvelimen ylläpitäjältä (valinnainen)",
+            "risk": "Jos jätät kentän tyhjäksi, luotat näytettyyn sertifikaattiin tarkistamatta sitä. Kuka tahansa, joka pystyy siepaamaan tämän yhteyden, voisi esittää toisen sertifikaatin.",
+            "mismatch": "Sormenjälki ei täsmää.",
+            "trust": "Luota ja yritä uudelleen",
+            "cancel": "Peruuta",
+            "changedTitle": "Sertifikaatti muuttui",
+            "trusted": "Sertifikaatti, johon luotit",
+            "sent": "Sertifikaatti, jonka palvelin lähetti",
+            "forget": "Unohda sertifikaatti",
+            "forgotten": "Sertifikaatti unohdettu. Seuraavassa kirjautumisessa käytetään tavallisia sertifikaattitarkistuksia.",
+            "notReviewable": "Tämä sertifikaatti on vanhentunut tai myönnetty toiselle nimelle, joten siihen ei voi luottaa.",
+            "failed": "Tätä vaihetta ei voitu suorittaa: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Yhdistä XMPP-palvelimeen",
         "jidLabel": "JID (Jabber-tunnus)",
@@ -59,7 +82,8 @@
                 "expired": "Palvelimen sertifikaatti on vanhentunut. Ota yhteyttä palvelimen ylläpitäjään. Jos osoite on väärä, muokkaa alla olevaa palvelinkenttää.",
                 "nameMismatch": "Palvelimen sertifikaatti on myönnetty eri isäntänimelle. Tarkista alla oleva palvelimen osoite tai ota yhteyttä palvelimen ylläpitäjään.",
                 "untrusted": "Palvelimen sertifikaatti on itse allekirjoitettu tai tuntemattoman viranomaisen myöntämä, joten siihen ei voi luottaa. Tarkista palvelimen osoite tai ota yhteyttä palvelimen ylläpitäjään.",
-                "generic": "Palvelimen turvasertifikaattia ei voitu varmentaa. Tarkista alla oleva palvelimen osoite tai ota yhteyttä palvelimen ylläpitäjään."
+                "generic": "Palvelimen turvasertifikaattia ei voitu varmentaa. Tarkista alla oleva palvelimen osoite tai ota yhteyttä palvelimen ylläpitäjään.",
+                "changed": "Palvelin lähetti eri sertifikaatin kuin se, johon luotit tälle tilille, joten kirjautuminen keskeytettiin. Tarkista palvelimen ylläpitäjältä, ennen kuin luotat uuteen."
             }
         },
         "advancedMode": "Edistynyt tila"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Mitä kuuluu?",
         "active": "Aktiivinen",
         "activeNow": "Aktiivinen nyt",
-        "idle": "Toimeton",
+        "idleMinutes": "Toimeton {{count}} min",
+        "idleHours": "Toimeton {{count}}t",
+        "idleDays": "Toimeton {{count}} pv",
         "lastSeen": "Nähty viimeksi {{time}}",
         "justNow": "juuri nyt",
         "minutesAgo": "{{count}} min sitten",
@@ -133,6 +159,7 @@
         "deleteConfirmMessage": "Viestihistoria poistetaan pysyvästi.",
         "draft": "Luonnos",
         "messageRequestPreview": "Viestipyyntö",
+        "messageRequestCapNotice": "Näytetään {{limit}} uusinta viestiä. Loput siirtyvät keskusteluun, kun hyväksyt.",
         "messageRequestsHeading": "Viestipyynnöt"
     },
     "contacts": {
@@ -683,10 +710,12 @@
         "scrollToBottom": "Vieritä alas",
         "edited": "(muokattu)",
         "originalMessage": "Alkuperäinen: {{body}}",
+        "originalMessageNotFound": "Alkuperäistä viestiä ei löytynyt",
         "messageWasEdited": "Viestiä muokattiin",
         "audioFile": "Äänitiedosto",
         "audio": "Ääni",
         "file": "Tiedosto",
+        "fileTypeText": "Tekstitiedosto",
         "loadingPreview": "Ladataan esikatselua...",
         "previewUnavailable": "Esikatselu ei saatavilla",
         "truncated": "lyhennetty",
@@ -865,6 +894,9 @@
     "oxNotificationPreviewNeedsPassword": "Anna salasanasi, jotta ilmoituslaajennus voi hakea salatut viestit.",
     "oxNotificationPreviewKeyUnavailable": "OpenPGP-avaintasi ei voi käyttää esikatseluihin. Varmista, että OpenPGP on avattu ja avaimellasi on voimassa oleva salauksen aliavain.",
     "oxNotificationPreviewServerUnreachable": "Palvelimeesi ei saatu yhteyttä esikatselujen määrittämiseksi. Tarkista yhteys ja yritä uudelleen.",
+    "oxNotificationPreviewPolicyRefused": "Palvelimesi ei pystynyt täyttämään valitsemaasi yhteyden vähimmäistasoa, joten esikatseluja ei otettu käyttöön. Ilmoitukset pysyvät yleisinä.",
+    "oxNotificationPreviewPolicyUnsupported": "Tämä laite ei voi tarjota asettamaasi vähimmäisyhteystasoa, joten esikatseluja ei otettu käyttöön. Ilmoitukset pysyvät yleisinä.",
+    "oxNotificationPreviewCertificateUntrusted": "Palvelimen varmenne hylättiin, joten esikatseluja ei otettu käyttöön. Ilmoitukset pysyvät yleisinä.",
     "oxNotificationPreviewPasswordRefused": "Palvelin hylkäsi tämän salasanan.",
     "oxNotificationPreviewPasswordSubmit": "Ota esikatselut käyttöön",
         "title": "Asetukset",
@@ -1065,7 +1097,11 @@
             "indexRebuilt": "{{count}} viestiä indeksoitu",
             "logs": "Lokit",
             "logsDescription": "Avaa Fluuxin diagnostiikkalokit sisältävä kansio.",
-            "openLogs": "Avaa lokikansio"
+            "openLogs": "Avaa lokikansio",
+            "saveDiagnostics": "Tallenna diagnostiikka…",
+            "saveDiagnosticsDescription": "Tallentaa yhden tekstitiedoston, jossa on järjestelmäsi tiedot ja lokin viimeiset 7 päivää. Keskusteluosoitteet korvataan, eikä mitään lähetetä. Huoneiden nimet ja nimimerkit voivat jäädä näkyviin. Tarkista tiedosto ennen jakamista.",
+            "diagnosticsSaved": "Diagnostiikka tallennettu",
+            "diagnosticsSaveFailed": "Diagnostiikan tallennus epäonnistui"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1359,6 +1395,7 @@
             "toolLocations": "Mistä nämä työkalut löytyvät?",
             "consoleLocation": "Kun tämä tila on käytössä, avaa konsoli komentopaletista.",
             "serverLocation": "Mukautetun palvelimen kenttä näkyy kirjautumisnäkymässä.",
+            "minimumLocation": "Pienin yhteystaso näkyy kirjautumisnäytössä ja kirjautumisen jälkeen kohdassa Yhteys kohdassa Profiili › Tili.",
             "title": "Lisäasetukset",
             "warning": "Nämä asetukset on tarkoitettu kokeneille käyttäjille. Niiden muuttaminen voi katkaista yhteyden tai heikentää tietoturvaa.",
             "empty": "Lisäasetukset näkyvät tässä.",
@@ -1399,6 +1436,7 @@
         "whatsNew": "Uutta",
         "keyboardShortcuts": "Pikanäppäimet",
         "about": "Tietoja",
+        "helpAndInfo": "Ohje ja tiedot",
         "reportIssue": "Ilmoita ongelmasta",
         "logOut": "Kirjaudu ulos",
         "logoutConfirm": "Haluatko varmasti katkaista yhteyden?",
@@ -1425,6 +1463,8 @@
         "copyVersionInfo": "Kopioi versiotiedot"
     },
     "profile": {
+        "trustedCertificate": "Luotettu sertifikaatti",
+        "trustedCertificateDescription": "Luotit tähän palvelimen sertifikaattiin verkkotunnukselle {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Todennus",
         "deviceDetails": "Laitteiden tiedot",
         "sessionId": "Istunnon tunniste",
@@ -1454,6 +1494,38 @@
         "priority": "Prioriteetti",
         "offlineNotice": "Profiilin muokkaus ei ole käytettävissä offline-tilassa",
         "connection": "Yhteys",
+        "tls": {
+            "level0": "Taso 0 · Salattu vanhentuneella algoritmilla",
+            "level1": "Taso 1 · Klassinen TLS 1.2",
+            "level2": "Taso 2 · Klassinen TLS 1.3",
+            "level3": "Taso 3 · Hybridi kvanttiturvallinen TLS 1.3",
+            "unknown": "Salattu · taso tuntematon",
+            "outside-defined-levels": "Salattu · määriteltyjen tasojen ulkopuolella",
+            "plaintext": "Ei salattu",
+            "encrypted": "Salattu",
+            "identity-unverified": "Palvelimen henkilöllisyyttä ei ole varmennettu",
+            "checking": "Tarkistetaan yhteyttä",
+            "disconnected": "Ei yhteyttä",
+            "details": "Yhteyden suojaus",
+            "unavailable": "Ei saatavilla",
+            "route": "Siirtotapa",
+            "route_websocket": "Selaimen hallinnoima WebSocket",
+            "route_direct-tls": "Natiivi TCP · suora TLS",
+            "route_starttls": "Natiivi TCP · STARTTLS",
+            "version": "TLS-versio",
+            "suite": "Salausmenetelmäyhdistelmä",
+            "group": "Avaintenvaihtoryhmä",
+            "identity": "Palvelimen henkilöllisyys",
+            "identity_pinned": "Sertifikaatti, johon luotit",
+            "identity_verified": "Varmennettu",
+            "identity_bypassed": "Ohitettu",
+            "identity_unknown": "Ei saatavilla",
+            "identity_browser": "Selaimen hallinnoima",
+            "retired-draft": "Käytöstä poistettu avaintenvaihdon luonnos; ei välttämättä murrettu",
+            "prohibited-rc4": "RFC 7465:n kieltämä RC4-yhdistelmä",
+            "hybridNote": "Taso 3 koskee avaintenvaihtoa, ei palvelimen kvanttiturvallista todennusta.",
+            "reportingOnly": "Aktiivisen yhteyden taso on erillinen valitusta vähimmäistasosta."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Web-ilmoitukset",
@@ -1542,6 +1614,18 @@
         "chooseDifferentSource": "Valitse eri lähde",
         "takePhoto": "Ota kuva"
     },
+    "pins": {
+        "group": "Kiinnitetyt keskustelut",
+        "pinChat": "Kiinnitä keskustelu",
+        "unpinChat": "Poista keskustelun kiinnitys",
+        "pinRoom": "Kiinnitä huone",
+        "unpinRoom": "Poista huoneen kiinnitys",
+        "pinned": "Kiinnitetty",
+        "unpin": "Poista kiinnitys",
+        "moveLeft": "Siirrä vasemmalle",
+        "moveRight": "Siirrä oikealle",
+        "more": "Lisää kiinnitettyjä keskusteluja"
+    },
     "shortcuts": {
         "title": "Pikanäppäimet",
         "navigation": "Navigointi",
@@ -1553,12 +1637,15 @@
         "toggleLightDarkMode": "Vaihda vaalea/tumma tila",
         "javascriptConsole": "JavaScript-konsoli (jos käytössä)",
         "nextUnread": "Seuraava lukematon keskustelu",
+        "openPinned": "Avaa kiinnitetty keskustelu",
+        "togglePin": "Kiinnitä keskustelu tai poista kiinnitys",
         "messagesView": "Viestit",
         "roomsView": "Huoneet",
         "connectionsView": "Yhteystiedot",
         "archiveView": "Arkisto",
         "eventsView": "Tapahtumat",
         "adminView": "Hallinta",
+        "closeConversation": "Sulje keskustelu",
         "findInConversation": "Etsi keskustelusta",
         "nextMatch": "Seuraava osuma",
         "previousMatch": "Edellinen osuma",
@@ -1579,6 +1666,9 @@
         "notSupported": "Tämä palvelin ei tue tiedostojen latausta",
         "fileTooLarge": "Tiedosto on liian suuri (enintään {{max}}MB)",
         "failed": "Lataus epäonnistui",
+        "uploadingFile": "Ladataan: {{name}}",
+        "cancelUpload": "Peruuta lataus",
+        "timedOut": "Lataus aikakatkaistiin",
         "dropToUpload": "Pudota tiedosto ladataksesi"
     },
     "admin": {
@@ -1960,6 +2050,7 @@
         "previewBanner": "Katselet hakutuloksen esikatselua",
         "goToMessage": "Siirry viestiin",
         "loadingContext": "Ladataan viestejä…",
+        "previewCapNotice": "Esikatselu on rajattu {{limit}} viestiin. Aiemmat viestit ovat keskustelussa.",
         "errors": {
             "serverNeedsWords": "Palvelimen arkisto tarvitsee hakusanoja, paitsi kahdenkeskisessä keskustelussa",
             "failed": "Haku epäonnistui",
@@ -2024,10 +2115,11 @@
         "reload": "Lataa uudelleen"
     },
     "readMarkers": {
-        "shareInRoom": "Jaa lukukohtani tässä huoneessa",
+        "sharingRequirements": "Jakamisen ehdot",
+        "shareInRoom": "Jaa lukukohtani",
         "roomDescription": "Lähetä vain vahvistetuissa, listaamattomissa, ei-anonyymeissä, vain jäsenille tarkoitetuissa huoneissa, joissa on alle 20 läsnäolijaa ja pysyvät huonekohtaiset tunnisteet. Salatut viestit jätetään pois.",
-        "offHidesReaders": "Jakamisen poistaminen käytöstä piilottaa myös muiden lukukohdat tässä huoneessa.",
-        "metadata": "Huone ja sen läsnäolijat näkevät lukutoimintasi. Arkisto voi säilyttää nämä metatiedot. Poiskytkentä pysäyttää tulevat päivitykset, mutta ei poista tallennettuja merkkejä.",
+        "offHidesReaders": "Jakamisen poistaminen käytöstä piilottaa muiden lukukohdat ja lopettaa päivitykset, mutta ei poista arkistoituja lukukohtia.",
+        "metadata": "Huone saa lukukohtasi ja voi arkistoida sen. Huoneessa olevat voivat nähdä sen.",
         "readThroughHere": "Luettu tähän asti:",
         "others_one": "+{{count}} muu",
         "others_other": "+{{count}} muuta",
@@ -2037,7 +2129,89 @@
         "readThrough": "Luettu tähän viestiin asti",
         "readers": "Luettu tähän viestiin asti: {{names}}",
         "saveFailed": "Valintaa ei voitu tallentaa tälle laitteelle. Jakaminen on tässä pois käytöstä, mutta voi jatkua sovelluksen uudelleenavaamisen jälkeen. Tarkista tallennustilan käyttöoikeus.",
-        "sharedChoice": "Tämä valinta synkronoidaan tilin muiden päivitettyjen sovellusten kanssa. Vanhemmat sovellukset voivat yhä käyttää paikallista asetustaan.",
+        "sharedChoice": "Asetus synkronoituu tilin päivitettyjen sovellusten välillä. Vanhemmat sovellukset voivat käyttää paikallista asetustaan.",
         "syncFailed": "Jakaminen on tällä laitteella pois käytöstä. Tilin valintaa tai viimeisintä muutosta ei voitu vahvistaa. Muut laitteet saattavat yhä jakaa."
+    },
+    "connectionMinimum": {
+        "label": "Yhteyden vähimmäistaso",
+        "none": "Ei vähimmäistasoa",
+        "atLeast": "Taso {{level}} tai korkeampi",
+        "only": "Vain taso 3",
+        "saveReconnect": "Tallenna ja yhdistä uudelleen",
+        "description": "Koskee tätä tiliä tällä laitteella.",
+        "checkingLevels": "Tarkistetaan käytettävissä olevia TLS-tasoja…",
+        "levelCheckFailed": "Fluux ei voinut tarkistaa TLS-tasoja. Valinta ”Ei vähimmäistasoa” tallennetaan tälle tilille.",
+        "webSocketChoice": "Kirjaudu WebSocketin kautta valitsemalla ”Ei vähimmäistasoa”. Varmenne tarkistetaan wss://-yhteydessä; ws://-yhteys ei ole salattu.",
+        "storageUnavailable": "Fluux ei voinut lukea paikallista tallennustilaa. Käynnistä sovellus uudelleen ennen uutta yritystä.",
+        "invalid": "Tallennettu vähimmäistaso on virheellinen tai sitä ei tueta",
+        "notSaved": "Valitsemaasi tasoa ei tallennettu, joten aiempi taso on yhä voimassa. Yritä uudelleen.",
+        "accountAddress": "Tälle tilin osoitteelle ei voi tallentaa tasoa. Kirjoita se muodossa name@example.com ilman porttia tai polkua.",
+        "refusal": {
+            "server": {
+                "title": "Palvelin ei täytä vähimmäistasoasi",
+                "body": "Kirjautumistietoja ei lähetetty. Säilytä vähimmäistaso yhdistämällä uudelleen tai muokkaamalla palvelimen osoitetta. Jos haluat silti käyttää tätä palvelinta, valitse matalampi taso."
+            },
+            "unavailable": {
+                "title": "Vähimmäistaso ei ole käytettävissä tällä laitteella",
+                "body": "Tämä laite ei pysty tarjoamaan tälle tilille tallennettua vähimmäistasoa, joten kirjautumistietoja ei lähetetty. Valitse toinen taso ja yhdistä sitten."
+            },
+            "endpoint": {
+                "title": "Vähimmäistaso vaatii suoran yhteyden",
+                "body": "Vähimmäistaso toimii vain suoralla TLS- tai STARTTLS-yhteydellä, ei WebSocket-osoitteella, joten kirjautumistietoja ei lähetetty. Jätä palvelimen osoite tyhjäksi, anna tls://- tai tcp://-osoite tai valitse ”Ei vähimmäistasoa”."
+            },
+            "changed": {
+                "title": "Vähimmäistaso muuttui kirjautumisen aikana",
+                "body": "Tämä kirjautuminen keskeytyi ennen kuin kirjautumistietoja lähetettiin. Yhdistä uudelleen käyttääksesi nyt valittua tasoa."
+            },
+            "notSaved": {
+                "title": "Vähimmäistasoa ei tallennettu",
+                "body": "Viimeisintä vähimmäistason muutostasi ei voitu tallentaa, joten aiempi taso on yhä voimassa. Kirjautumistietoja ei lähetetty. Valitse taso uudelleen tai yhdistä kirjautuaksesi aiemmalla tasolla."
+            },
+            "invalid": {
+                "title": "Vähimmäistasoa ei voitu lukea",
+                "body": "Tälle tilille tallennettua vähimmäistasoa ei voitu lukea, joten kirjautumistietoja ei lähetetty. Valitse taso ja yhdistä sitten."
+            },
+            "setup": {
+                "title": "Yhteyttä ei voitu valmistella",
+                "body": "Sovellus ei voinut valmistella yhteyttä vähimmäistasollasi, joten kirjautumistietoja ei lähetetty. Yhdistä uudelleen. Jos ongelma jatkuu, käynnistä sovellus uudelleen."
+            },
+            "account": {
+                "title": "Tarkista tilisi osoite",
+                "body": "Tällä tilin osoitteella ei voi kirjautua, joten kirjautumistietoja ei lähetetty. Kirjoita se muodossa name@example.com ilman porttia tai polkua ja yhdistä sitten."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "Tietoja TLS-tasoista",
+        "minimumTitle": "Tietoja vähimmäistasoista",
+        "rule": "Jos asetat vähimmäistason, Fluux estää kirjautumisen, kun yhteys ei täytä sitä.",
+        "scope": "Nämä tasot kuvaavat TLS-yhteyttä Fluuxin ja palvelimesi välillä, eivät viestien päästä päähän -salausta tai palvelinten välisiä yhteyksiä.",
+        "requirements": "Tasot 1–3 edellyttävät varmennettua palvelimen identiteettiä, hyväksyttyä salausmenetelmäyhdistelmää ja hyväksyttyä avaintenvaihtomenetelmää. Työpöytäsovelluksessa myös sertifikaatti, johon luotit tällä tilillä, kelpaa, vaikka et olisi verrannut sen sormenjälkeä.",
+        "requirementsMobile": "Tasot 1–3 edellyttävät varmennettua palvelimen identiteettiä, hyväksyttyä salausmenetelmäyhdistelmää ja hyväksyttyä avaintenvaihtomenetelmää. Tälle tilille luotetuksi merkitty sertifikaatti varmentaa palvelimen identiteetin, kun sen sormenjälki on täsmännyt palvelimen ylläpitäjältä saatuun sormenjälkeen. Yhteyden on silti täytettävä tason salausvaatimukset.",
+        "level": "Taso {{level}}",
+        "level1": "TLS 1.2 klassisella avaintenvaihdolla.",
+        "level2": "TLS 1.3 klassisella avaintenvaihdolla.",
+        "level3": "TLS 1.3 hybridillä kvanttiturvallisella avaintenvaihdolla (klassinen ja ML-KEM).",
+        "level0": "Taso 0 varoittaa vanhentuneesta algoritmista; sitä ei voi valita vähimmäistasoksi.",
+        "none": "Säilyttää normaalin neuvottelun lisäämättä TLS-tasovaatimusta.",
+        "accept1": "Hyväksyy tasot 1, 2 ja 3.",
+        "accept2": "Hyväksyy tasot 2 ja 3.",
+        "accept3": "Hyväksyy vain tason 3.",
+        "availability": "Uudet valinnat riippuvat siitä, mitä tämä sovellusversio voi vaatia, eivät nykyisen yhteyden tasosta."
+    },
+    "preview": {
+        "pollClosed": "Äänestys suljettu: {{title}}",
+        "photo": "Kuva",
+        "video": "Video",
+        "audio": "Ääni",
+        "code": "Koodi",
+        "text": "Teksti",
+        "pdf": "PDF",
+        "book": "Kirja",
+        "spreadsheet": "Laskentataulukko",
+        "presentation": "Esitys",
+        "document": "Asiakirja",
+        "archive": "Arkistotiedosto",
+        "file": "Tiedosto"
     }
 }

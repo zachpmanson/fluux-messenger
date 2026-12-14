@@ -1,3 +1,4 @@
+import type { ConnectionErrorKind } from '../modules/transportErrors'
 import type { ChatMessageTarget } from './chat'
 import type { DiscoveryFailure } from './connection'
 import type { MessageActor } from '../../utils/messageIdentity'
@@ -38,6 +39,7 @@ export interface ConnectionEvents {
   'connection:status': {
     status: 'connecting' | 'online' | 'offline' | 'error' | 'reconnecting'
     error?: string
+    errorKind?: ConnectionErrorKind
     discoveryFailure?: DiscoveryFailure | null
   }
 
@@ -125,6 +127,12 @@ export interface ChatEvents {
   'chat:message': {
     message: Message
     isLiveArrival: boolean
+    /**
+     * The delayed message arrived during a resumed stream's replay and only the
+     * account's own server stamped its delay, as servers do when they resend
+     * unacknowledged messages, so the client may already hold a copy of it.
+     */
+    resentAfterResume?: boolean
   }
 
   /** New conversation created */
@@ -220,6 +228,14 @@ export interface ChatEvents {
   'saved:synced': {
     upserts: SavedMessage[]
     removedIds: string[]
+  }
+
+  /**
+   * Fluux private PEP: another device of the same account published its
+   * pinned conversations. Carries the whole ordered list.
+   */
+  'pinned:synced': {
+    pins: Array<{ jid: string; kind: 'chat' | 'room' }>
   }
 
   /** Message delivery error received from server */
@@ -427,6 +443,13 @@ export interface RoomEvents {
     isLiveArrival: boolean
     incrementUnread?: boolean
     incrementMentions?: boolean
+    /**
+     * The message is delayed but is a live message this client missed, not the
+     * room's join-time history, so it counts unread. Set when it arrived during
+     * a resumed stream's replay and only the account's own server stamped its
+     * delay, as servers do when they resend unacknowledged messages.
+     */
+    treatDelayedAsNew?: boolean
   }
 
   /**

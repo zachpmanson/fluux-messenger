@@ -23,6 +23,29 @@
         "dismiss": "Avfärda"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Ange SHA-256-fingeravtrycket du fick av serveradministratören, inte det som visas här.",
+            "administratorFingerprint": "Fingeravtryck från serveradministratören",
+            "review": "Granska certifikatet",
+            "intro": "Fluux kunde inte kontrollera vem som har utfärdat certifikatet. Om serveradministratören gav dig dess SHA-256-fingeravtryck kan du kontrollera det nedan. Ditt lösenord skickas först när du har valt att lita på certifikatet och anslutningen har kontrollerats.",
+            "account": "Konto",
+            "domain": "Server",
+            "address": "Adress",
+            "validity": "Giltigt från {{from}} till {{to}}",
+            "fingerprint": "SHA-256-fingeravtryck",
+            "paste": "Fingeravtryck från serveradministratören (valfritt)",
+            "risk": "Om du lämnar fältet tomt litar du på det visade certifikatet utan att kontrollera det. Den som kan avlyssna den här anslutningen skulle kunna visa ett annat certifikat.",
+            "mismatch": "Fingeravtrycket stämmer inte.",
+            "trust": "Lita på det och försök igen",
+            "cancel": "Avbryt",
+            "changedTitle": "Certifikatet har ändrats",
+            "trusted": "Certifikat du litade på",
+            "sent": "Certifikat som servern skickade",
+            "forget": "Glöm certifikatet",
+            "forgotten": "Certifikatet är glömt. Nästa inloggning använder de vanliga certifikatkontrollerna.",
+            "notReviewable": "Certifikatet har gått ut eller utfärdats för ett annat namn, så det kan inte betraktas som tillförlitligt.",
+            "failed": "Det gick inte att slutföra det här steget: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Anslut till din XMPP-server",
         "jidLabel": "JID (Jabber-ID)",
@@ -59,7 +82,8 @@
                 "expired": "Serverns certifikat har löpt ut. Kontakta serveradministratören. Om adressen är fel, redigera serverfältet nedan.",
                 "nameMismatch": "Serverns certifikat har utfärdats för ett annat värdnamn. Kontrollera serveradressen nedan eller kontakta serveradministratören.",
                 "untrusted": "Serverns certifikat är självsignerat eller utfärdat av en okänd instans, så det kan inte betraktas som tillförlitligt. Kontrollera serveradressen eller kontakta serveradministratören.",
-                "generic": "Det gick inte att verifiera serverns säkerhetscertifikat. Kontrollera serveradressen nedan eller kontakta serveradministratören."
+                "generic": "Det gick inte att verifiera serverns säkerhetscertifikat. Kontrollera serveradressen nedan eller kontakta serveradministratören.",
+                "changed": "Servern skickade ett annat certifikat än det du litade på för det här kontot, så inloggningen stoppades. Kontrollera med serveradministratören innan du litar på det nya."
             }
         },
         "advancedMode": "Avancerat läge"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Vad händer?",
         "active": "Aktiv",
         "activeNow": "Aktiv nu",
-        "idle": "Inaktiv",
+        "idleMinutes": "Inaktiv {{count}}m",
+        "idleHours": "Inaktiv {{count}}t",
+        "idleDays": "Inaktiv {{count}}d",
         "lastSeen": "Senast sedd {{time}}",
         "justNow": "just nu",
         "minutesAgo": "{{count}}m sedan",
@@ -133,6 +159,7 @@
         "deleteConfirmMessage": "Meddelandehistoriken kommer att tas bort permanent.",
         "draft": "Utkast",
         "messageRequestPreview": "Meddelandeförfrågan",
+        "messageRequestCapNotice": "Visar de {{limit}} nyaste meddelandena. Resten flyttas till chatten när du accepterar.",
         "messageRequestsHeading": "Meddelandeförfrågningar"
     },
     "contacts": {
@@ -683,10 +710,12 @@
         "scrollToBottom": "Scrolla till botten",
         "edited": "(redigerat)",
         "originalMessage": "Original: {{body}}",
+        "originalMessageNotFound": "Det ursprungliga meddelandet hittades inte",
         "messageWasEdited": "Meddelandet redigerades",
         "audioFile": "Ljudfil",
         "audio": "Ljud",
         "file": "Fil",
+        "fileTypeText": "Textfil",
         "loadingPreview": "Laddar förhandsgranskning...",
         "previewUnavailable": "Förhandsgranskning ej tillgänglig",
         "truncated": "avkortat",
@@ -865,6 +894,9 @@
     "oxNotificationPreviewNeedsPassword": "Ange ditt lösenord så att aviseringstillägget kan hämta krypterade meddelanden.",
     "oxNotificationPreviewKeyUnavailable": "Din OpenPGP-nyckel kan inte användas för förhandsvisningar. Kontrollera att OpenPGP är upplåst och att nyckeln har en krypteringsundernyckel som inte har gått ut.",
     "oxNotificationPreviewServerUnreachable": "Det gick inte att nå din server för att konfigurera förhandsvisningar. Kontrollera anslutningen och försök igen.",
+    "oxNotificationPreviewPolicyRefused": "Din server kunde inte uppfylla den lägsta anslutningsnivå du valt, så förhandsvisningar ställdes inte in. Aviseringarna förblir generella.",
+    "oxNotificationPreviewPolicyUnsupported": "Den här enheten kan inte erbjuda din lägsta anslutningsnivå, så förhandsvisningar ställdes inte in. Aviseringar förblir generiska.",
+    "oxNotificationPreviewCertificateUntrusted": "Serverns certifikat avvisades, så förhandsvisningar ställdes inte in. Aviseringar förblir generiska.",
     "oxNotificationPreviewPasswordRefused": "Servern avvisade det här lösenordet.",
     "oxNotificationPreviewPasswordSubmit": "Slå på förhandsvisningar",
         "title": "Inställningar",
@@ -1065,7 +1097,11 @@
             "indexRebuilt": "{{count}} meddelanden indexerade",
             "logs": "Loggar",
             "logsDescription": "Öppna mappen med Fluux diagnostikloggar.",
-            "openLogs": "Öppna loggmappen"
+            "openLogs": "Öppna loggmappen",
+            "saveDiagnostics": "Spara diagnostik…",
+            "saveDiagnosticsDescription": "Sparar en textfil med dina systemuppgifter och loggens senaste 7 dagar. Chattadresser ersätts och inget laddas upp. Rumsnamn och smeknamn kan finnas kvar. Granska den innan du delar den.",
+            "diagnosticsSaved": "Diagnostik sparad",
+            "diagnosticsSaveFailed": "Det gick inte att spara diagnostiken"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1359,6 +1395,7 @@
             "toolLocations": "Var finns dessa verktyg?",
             "consoleLocation": "Öppna konsolen från kommandopaletten när detta läge har aktiverats.",
             "serverLocation": "Fältet för en egen server visas på inloggningsskärmen.",
+            "minimumLocation": "Den lägsta anslutningsnivån visas på inloggningsskärmen och, efter inloggning, under Anslutning i Profil › Konto.",
             "title": "Avancerat",
             "warning": "Dessa inställningar är för avancerade användare. Att ändra dem kan bryta anslutningen eller försvaga säkerheten.",
             "empty": "Avancerade inställningar visas här.",
@@ -1399,6 +1436,7 @@
         "whatsNew": "Nyheter",
         "keyboardShortcuts": "Kortkommandon",
         "about": "Om",
+        "helpAndInfo": "Hjälp och info",
         "reportIssue": "Rapportera ett problem",
         "logOut": "Logga ut",
         "logoutConfirm": "Är du säker på att du vill koppla från?",
@@ -1425,6 +1463,8 @@
         "copyVersionInfo": "Kopiera versionsinformation"
     },
     "profile": {
+        "trustedCertificate": "Betrott certifikat",
+        "trustedCertificateDescription": "Du litade på det här servercertifikatet för {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Autentisering",
         "deviceDetails": "Enhetsinformation",
         "sessionId": "Sessions-ID",
@@ -1454,6 +1494,38 @@
         "priority": "Prioritet",
         "offlineNotice": "Profilredigering är inte tillgänglig offline",
         "connection": "Anslutning",
+        "tls": {
+            "level0": "Nivå 0 · Krypterad med föråldrad algoritm",
+            "level1": "Nivå 1 · Klassisk TLS 1.2",
+            "level2": "Nivå 2 · Klassisk TLS 1.3",
+            "level3": "Nivå 3 · Hybrid postkvant-TLS 1.3",
+            "unknown": "Krypterad · okänd nivå",
+            "outside-defined-levels": "Krypterad · utanför definierade nivåer",
+            "plaintext": "Inte krypterad",
+            "encrypted": "Krypterat",
+            "identity-unverified": "Serverns identitet har inte verifierats",
+            "checking": "Kontrollerar anslutningen",
+            "disconnected": "Inte ansluten",
+            "details": "Anslutningssäkerhet",
+            "unavailable": "Inte tillgängligt",
+            "route": "Transport",
+            "route_websocket": "Webbläsarhanterad WebSocket",
+            "route_direct-tls": "Inbyggd TCP · direkt TLS",
+            "route_starttls": "Inbyggd TCP · STARTTLS",
+            "version": "TLS-version",
+            "suite": "Krypteringssvit",
+            "group": "Nyckelutbytesgrupp",
+            "identity": "Serverns identitet",
+            "identity_pinned": "Certifikat du litade på",
+            "identity_verified": "Verifierad",
+            "identity_bypassed": "Kringgången",
+            "identity_unknown": "Inte tillgängligt",
+            "identity_browser": "Hanteras av webbläsaren",
+            "retired-draft": "Tillbakadraget utkast för nyckelutbyte; inte nödvändigtvis knäckt",
+            "prohibited-rc4": "RC4-svit förbjuden enligt RFC 7465",
+            "hybridNote": "Nivå 3 gäller nyckelutbyte, inte postkvantautentisering av servern.",
+            "reportingOnly": "Den aktiva anslutningens nivå är skild från valt minimum."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Webbnotiser",
@@ -1542,6 +1614,18 @@
         "chooseDifferentSource": "Välj annan källa",
         "takePhoto": "Ta foto"
     },
+    "pins": {
+        "group": "Fästa konversationer",
+        "pinChat": "Fäst chatt",
+        "unpinChat": "Lossa chatt",
+        "pinRoom": "Fäst rum",
+        "unpinRoom": "Lossa rum",
+        "pinned": "Fäst",
+        "unpin": "Lossa",
+        "moveLeft": "Flytta åt vänster",
+        "moveRight": "Flytta åt höger",
+        "more": "Fler fästa konversationer"
+    },
     "shortcuts": {
         "title": "Kortkommandon",
         "navigation": "Navigering",
@@ -1553,12 +1637,15 @@
         "toggleLightDarkMode": "Växla ljust/mörkt läge",
         "javascriptConsole": "JavaScript-konsol (om aktiverad)",
         "nextUnread": "Nästa olästa konversation",
+        "openPinned": "Öppna fäst konversation",
+        "togglePin": "Fäst eller lossa konversationen",
         "messagesView": "Meddelanden",
         "roomsView": "Rum",
         "connectionsView": "Kontakter",
         "archiveView": "Arkiv",
         "eventsView": "Händelser",
         "adminView": "Administration",
+        "closeConversation": "Stäng konversationen",
         "findInConversation": "Sök i konversation",
         "nextMatch": "Nästa träff",
         "previousMatch": "Föregående träff",
@@ -1579,6 +1666,9 @@
         "notSupported": "Filuppladdning stöds inte av denna server",
         "fileTooLarge": "Filen är för stor (max {{max}}MB)",
         "failed": "Uppladdning misslyckades",
+        "uploadingFile": "Laddar upp {{name}}",
+        "cancelUpload": "Avbryt uppladdning",
+        "timedOut": "Uppladdningen tog för lång tid",
         "dropToUpload": "Släpp fil för att ladda upp"
     },
     "admin": {
@@ -1960,6 +2050,7 @@
         "previewBanner": "Du ser en förhandsvisning av ett sökresultat",
         "goToMessage": "Gå till meddelandet",
         "loadingContext": "Laddar meddelanden…",
+        "previewCapNotice": "Förhandsvisningen är begränsad till {{limit}} meddelanden. Äldre meddelanden finns i konversationen.",
         "errors": {
             "serverNeedsWords": "Serverarkivet behöver ord att söka efter, utom i en konversation mellan två",
             "failed": "Sökningen misslyckades",
@@ -2024,10 +2115,11 @@
         "reload": "Läs in igen"
     },
     "readMarkers": {
-        "shareInRoom": "Dela min läsposition i det här rummet",
+        "sharingRequirements": "Villkor för delning",
+        "shareInRoom": "Dela min läsposition",
         "roomDescription": "Skicka endast i verifierade, olistade, icke-anonyma rum enbart för medlemmar, med färre än 20 närvarande med stabila rumsidentiteter. Krypterade meddelanden är undantagna.",
-        "offHidesReaders": "När delning stängs av döljs också andras läspositioner i det här rummet.",
-        "metadata": "Rummet och de närvarande kan se din läsaktivitet. Arkivet kan behålla dessa metadata. Avstängning stoppar framtida uppdateringar men tar inte bort sparade markörer.",
+        "offHidesReaders": "Att stänga av delning döljer andras läspositioner och stoppar nya uppdateringar, men raderar inte arkiverade positioner.",
+        "metadata": "Rummet tar emot din läsposition och kan arkivera den. Personer i rummet kan se den.",
         "readThroughHere": "Läst hit:",
         "others_one": "+{{count}} annan",
         "others_other": "+{{count}} andra",
@@ -2037,7 +2129,89 @@
         "readThrough": "Läst till och med detta meddelande",
         "readers": "Läst till och med detta meddelande: {{names}}",
         "saveFailed": "Valet kunde inte sparas på enheten. Delning är av här, men kan återupptas när appen öppnas igen. Kontrollera åtkomsten till lagringen.",
-        "sharedChoice": "Det här valet synkroniseras med dina andra uppdaterade appar för kontot. Äldre appar kan fortfarande använda sin lokala inställning.",
+        "sharedChoice": "Inställningen synkas mellan uppdaterade appar på det här kontot. Äldre appar kan använda sin lokala inställning.",
         "syncFailed": "Delning är av på den här enheten. Kontots val eller den senaste ändringen kunde inte bekräftas. Andra enheter kan fortfarande dela."
+    },
+    "connectionMinimum": {
+        "label": "Lägsta anslutningsnivå",
+        "none": "Inget minimum",
+        "atLeast": "Nivå {{level}} eller högre",
+        "only": "Endast nivå 3",
+        "saveReconnect": "Spara och anslut igen",
+        "description": "Gäller det här kontot på den här enheten.",
+        "checkingLevels": "Kontrollerar tillgängliga TLS-nivåer…",
+        "levelCheckFailed": "Fluux kunde inte kontrollera TLS-nivåerna. Om du väljer ”Inget minimum” sparas valet för det här kontot.",
+        "webSocketChoice": "Välj ”Inget minimum” för att logga in via WebSocket. Servercertifikatet kontrolleras med wss://; ws:// är okrypterat.",
+        "storageUnavailable": "Fluux kunde inte läsa den lokala lagringen. Starta om appen innan du försöker igen.",
+        "invalid": "Sparat minimum är ogiltigt eller stöds inte",
+        "notSaved": "Den valda nivån sparades inte, så den tidigare gäller fortfarande. Försök igen.",
+        "accountAddress": "Det går inte att spara en nivå för den här kontoadressen. Ange den som name@example.com utan port eller sökväg.",
+        "refusal": {
+            "server": {
+                "title": "Servern uppfyller inte din lägsta nivå",
+                "body": "Inga inloggningsuppgifter skickades. Anslut igen eller redigera serveradressen för att behålla ditt minimum. Välj en lägre nivå för att ändå använda den här servern."
+            },
+            "unavailable": {
+                "title": "Lägsta nivån är inte tillgänglig på den här enheten",
+                "body": "Den här enheten kan inte erbjuda den lägsta nivå som sparats för kontot, så inga inloggningsuppgifter skickades. Välj en annan nivå och anslut sedan."
+            },
+            "endpoint": {
+                "title": "Lägsta nivån kräver en direkt anslutning",
+                "body": "En lägsta nivå fungerar bara över en direkt TLS- eller STARTTLS-anslutning, inte via en WebSocket-adress, så inga inloggningsuppgifter skickades. Lämna serveradressen tom, ange en tls://- eller tcp://-adress eller välj ”Inget minimum”."
+            },
+            "changed": {
+                "title": "Lägsta nivån ändrades under inloggningen",
+                "body": "Inloggningen avbröts innan några inloggningsuppgifter skickades. Anslut igen för att använda den nivå som nu är vald."
+            },
+            "notSaved": {
+                "title": "Lägsta nivån sparades inte",
+                "body": "Din senaste ändring av lägsta nivån kunde inte sparas, så den tidigare nivån gäller fortfarande. Inga inloggningsuppgifter skickades. Välj nivån igen eller anslut för att logga in med den tidigare nivån."
+            },
+            "invalid": {
+                "title": "Det gick inte att läsa din lägsta nivå",
+                "body": "Den lägsta nivå som sparats för kontot kunde inte läsas, så inga inloggningsuppgifter skickades. Välj en nivå och anslut sedan."
+            },
+            "setup": {
+                "title": "Det gick inte att förbereda anslutningen",
+                "body": "Appen kunde inte förbereda en anslutning på din lägsta nivå, så inga inloggningsuppgifter skickades. Anslut igen. Starta om appen om det fortsätter att misslyckas."
+            },
+            "account": {
+                "title": "Kontrollera din kontoadress",
+                "body": "Den här kontoadressen kan inte användas för inloggning, så inga inloggningsuppgifter skickades. Ange den som name@example.com utan port eller sökväg och anslut sedan."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "Om TLS-nivåer",
+        "minimumTitle": "Om miniminivåer",
+        "rule": "Om du anger ett minimum blockerar Fluux inloggning när anslutningen inte uppfyller det.",
+        "scope": "Dessa nivåer beskriver TLS mellan Fluux och din server, inte totalsträckskryptering av meddelanden eller anslutningar mellan servrar.",
+        "requirements": "Nivå 1–3 kräver en verifierad serveridentitet, en godkänd chiffersvit och en godkänd metod för nyckelutbyte. I datorappen räknas även ett certifikat som du litade på för kontot, även om du inte jämförde dess fingeravtryck.",
+        "requirementsMobile": "Nivå 1–3 kräver en verifierad serveridentitet, en godkänd chiffersvit och en godkänd metod för nyckelutbyte. Ett certifikat som du litar på för det här kontot efter att dess fingeravtryck matchat det du fick från serveradministratören räknas som verifierad identitet. Anslutningen måste fortfarande uppfylla nivåns krypteringskrav.",
+        "level": "Nivå {{level}}",
+        "level1": "TLS 1.2 med klassiskt nyckelutbyte.",
+        "level2": "TLS 1.3 med klassiskt nyckelutbyte.",
+        "level3": "TLS 1.3 med hybrid postkvantnyckelutbyte (klassiskt och ML-KEM).",
+        "level0": "Nivå 0 varnar för en föråldrad algoritm; den kan inte väljas som minimum.",
+        "none": "Behåller normal förhandling utan att lägga till ett krav på TLS-nivå.",
+        "accept1": "Godtar nivå 1, 2 och 3.",
+        "accept2": "Godtar nivå 2 och 3.",
+        "accept3": "Godtar endast nivå 3.",
+        "availability": "Nya val beror på vad den här appversionen kan genomdriva, inte på den aktuella anslutningsnivån."
+    },
+    "preview": {
+        "pollClosed": "Omröstningen stängd: {{title}}",
+        "photo": "Foto",
+        "video": "Video",
+        "audio": "Ljud",
+        "code": "Kod",
+        "text": "Text",
+        "pdf": "PDF",
+        "book": "Bok",
+        "spreadsheet": "Kalkylark",
+        "presentation": "Presentation",
+        "document": "Dokument",
+        "archive": "Arkiv",
+        "file": "Fil"
     }
 }

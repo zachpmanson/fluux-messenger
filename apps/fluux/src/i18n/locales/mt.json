@@ -23,6 +23,29 @@
         "dismiss": "Warrab"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Daħħal il-marka tas-swaba’ SHA-256 li tak l-amministratur tas-server, mhux dik murija hawn.",
+            "administratorFingerprint": "Marka tas-swaba’ mill-amministratur tas-server",
+            "review": "Irrevedi ċ-ċertifikat",
+            "intro": "Fluux ma setax jiċċekkja min ħareġ dan iċ-ċertifikat. Jekk l-amministratur tas-server tak il-marka tas-swaba' SHA-256 tiegħu, tista' tiċċekkjaha hawn taħt. Il-password tintbagħat biss wara li tafda ċ-ċertifikat u l-konnessjoni tkun ġiet iċċekkjata.",
+            "account": "Kont",
+            "domain": "Server",
+            "address": "Indirizz",
+            "validity": "Validu minn {{from}} sa {{to}}",
+            "fingerprint": "Marka tas-swaba' SHA-256",
+            "paste": "Marka tas-swaba' mingħand l-amministratur tas-server (mhux obbligatorju)",
+            "risk": "Jekk titliha vojta, int tafda ċ-ċertifikat murni mingħajr ma tiċċekkjah. Kull min kapaċi jintercetta din il-konnessjoni jista' jippreżenta ċertifikat differenti.",
+            "mismatch": "Il-marka tas-swaba' ma taqbilx.",
+            "trust": "Afda u erġa' pprova",
+            "cancel": "Ikkanċella",
+            "changedTitle": "Iċ-ċertifikat inbidel",
+            "trusted": "Ċertifikat li fdajt",
+            "sent": "Ċertifikat li bagħat is-server",
+            "forget": "Insa ċ-ċertifikat",
+            "forgotten": "Iċ-ċertifikat ġie minsi. L-aċċess li jmiss se juża l-kontrolli tas-soltu taċ-ċertifikati.",
+            "notReviewable": "Dan iċ-ċertifikat skada jew inħareġ għal isem ieħor, għalhekk ma jistax jiġi fdat.",
+            "failed": "Ma kienx possibbli titlesta din il-pass: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Ikkonnettja mas-server XMPP tiegħek",
         "jidLabel": "JID (Jabber ID)",
@@ -59,7 +82,8 @@
                 "expired": "Iċ-ċertifikat tal-server skada. Ikkuntattja l-amministratur tal-server. Jekk l-indirizz huwa żbaljat, editja l-qasam tal-server hawn taħt.",
                 "nameMismatch": "Iċ-ċertifikat tal-server inħareġ għal isem host differenti. Iċċekkja l-indirizz tal-server hawn taħt jew ikkuntattja l-amministratur tal-server.",
                 "untrusted": "Iċ-ċertifikat tal-server huwa ffirmat waħdu jew maħruġ minn awtorità mhux magħrufa, għalhekk ma jistax jiġi fdat. Iċċekkja l-indirizz tal-server jew ikkuntattja l-amministratur tal-server.",
-                "generic": "Ma setax jiġi vverifikat iċ-ċertifikat tas-sigurtà tal-server. Iċċekkja l-indirizz tal-server hawn taħt jew ikkuntattja l-amministratur tal-server."
+                "generic": "Ma setax jiġi vverifikat iċ-ċertifikat tas-sigurtà tal-server. Iċċekkja l-indirizz tal-server hawn taħt jew ikkuntattja l-amministratur tal-server.",
+                "changed": "Is-server bagħat ċertifikat differenti minn dak li fdajt għal dan il-kont, għalhekk il-bidu tas-sessjoni twaqqaf. Iċċekkja mal-amministratur tas-server qabel tafda dak il-ġdid."
             }
         },
         "advancedMode": "Modalità avvanzata"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "X'qed jiġri?",
         "active": "Attiv",
         "activeNow": "Attiv issa",
-        "idle": "Mitluf",
+        "idleMinutes": "Mitluf {{count}}m",
+        "idleHours": "Mitluf {{count}}s",
+        "idleDays": "Mitluf {{count}}j",
         "lastSeen": "L-aħħar deher {{time}}",
         "justNow": "bħalissa",
         "minutesAgo": "{{count}}m ilu",
@@ -135,6 +161,7 @@
         "deleteConfirmMessage": "L-istorja tal-messaġġi se titħassar b'mod permanenti.",
         "draft": "Abbozz",
         "messageRequestPreview": "Talba għal messaġġ",
+        "messageRequestCapNotice": "Qed jintwerew l-aħħar {{limit}} messaġġ. Il-bqija jiġu trasferiti fiċ-chat meta taċċetta.",
         "messageRequestsHeading": "Talbiet ta' messaġġi"
     },
     "contacts": {
@@ -691,10 +718,12 @@
         "scrollToBottom": "Scroll sal-qiegħ",
         "edited": "(editjat)",
         "originalMessage": "Oriġinali: {{body}}",
+        "originalMessageNotFound": "Il-messaġġ oriġinali ma nstabx",
         "messageWasEdited": "Il-messaġġ ġie editjat",
         "audioFile": "Fajl awdjo",
         "audio": "Awdjo",
         "file": "Fajl",
+        "fileTypeText": "Fajl tat-test",
         "loadingPreview": "Qed jgħabba l-preview...",
         "previewUnavailable": "Preview mhux disponibbli",
         "truncated": "imqassar",
@@ -873,6 +902,9 @@
     "oxNotificationPreviewNeedsPassword": "Daħħal il-password tiegħek biex l-estensjoni tan-notifiki tkun tista' ġġib messaġġi kriptati.",
     "oxNotificationPreviewKeyUnavailable": "Iċ-ċavetta OpenPGP tiegħek ma tistax tintuża għall-previews. Kun żgur li OpenPGP mhux imsakkar u li ċ-ċavetta għandha subċavetta tal-kriptaġġ li ma skadietx.",
     "oxNotificationPreviewServerUnreachable": "Ma setax jintlaħaq is-server tiegħek biex jitwaqqfu l-previews. Iċċekkja l-konnessjoni u erġa' pprova.",
+    "oxNotificationPreviewPolicyRefused": "Is-server tiegħek ma setax jissodisfa l-livell minimu tal-konnessjoni li għażilt, għalhekk il-previewijiet ma ġewx issettjati. In-notifiki jibqgħu ġenerali.",
+    "oxNotificationPreviewPolicyUnsupported": "Dan l-apparat ma jistax joffri l-livell minimu ta' konnessjoni tiegħek, għalhekk il-previews ma twaqqfux. In-notifiki jibqgħu ġeneriċi.",
+    "oxNotificationPreviewCertificateUntrusted": "Iċ-ċertifikat tas-server ġie miċħud, għalhekk il-previews ma twaqqfux. In-notifiki jibqgħu ġeneriċi.",
     "oxNotificationPreviewPasswordRefused": "Is-server irrifjuta din il-password.",
     "oxNotificationPreviewPasswordSubmit": "Ixgħel il-previżjonijiet",
         "title": "Issettjar",
@@ -1073,7 +1105,11 @@
             "indexRebuilt": "{{count}} messaġġ indiċjati",
             "logs": "Reġistri",
             "logsDescription": "Iftaħ il-folder bir-reġistri dijanjostiċi ta’ Fluux.",
-            "openLogs": "Iftaħ il-folder tar-reġistri"
+            "openLogs": "Iftaħ il-folder tar-reġistri",
+            "saveDiagnostics": "Issejvja d-dijanjostika…",
+            "saveDiagnosticsDescription": "Isejvja fajl wieħed tat-test bid-dettalji tas-sistema tiegħek u r-reġistru tal-aħħar 7 ijiem. L-indirizzi taċ-chat jinbidlu u xejn ma jittellaʼ. L-ismijiet tal-kmamar u l-laqmijiet jistgħu jibqgħu. Irrevedih qabel taqsmu.",
+            "diagnosticsSaved": "Id-dijanjostika ġiet issejvjata",
+            "diagnosticsSaveFailed": "Ma setgħetx tiġi ssejvjata d-dijanjostika"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1367,6 +1403,7 @@
             "toolLocations": "Fejn issib dawn l-għodod",
             "consoleLocation": "Wara li tattiva din il-modalità, iftaħ il-console mill-paletta tal-kmandi.",
             "serverLocation": "Il-qasam tas-server personalizzat jidher fuq l-iskrin tad-dħul.",
+            "minimumLocation": "Il-livell minimu tal-konnessjoni jidher fuq l-iskrin tad-dħul u, wara d-dħul, taħt Konnessjoni f’Profil › Kont.",
             "title": "Avvanzat",
             "warning": "Dawn l-għażliet huma għal utenti avvanzati. Il-bidla tagħhom tista' tkisser il-konnessjoni jew iddgħajjef is-sigurtà.",
             "empty": "L-għażliet avvanzati se jidhru hawn.",
@@ -1407,6 +1444,7 @@
         "whatsNew": "X'hemm Ġdid",
         "keyboardShortcuts": "Shortcuts tat-Tastiera",
         "about": "Dwar",
+        "helpAndInfo": "Għajnuna u informazzjoni",
         "reportIssue": "Irrapporta problema",
         "logOut": "Oħroġ",
         "logoutConfirm": "Żgur li trid tidiskonnettja?",
@@ -1433,6 +1471,8 @@
         "copyVersionInfo": "Ikkopja informazzjoni tal-verżjoni"
     },
     "profile": {
+        "trustedCertificate": "Ċertifikat fdat",
+        "trustedCertificateDescription": "Fdajt dan iċ-ċertifikat tas-server għal {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Awtentikazzjoni",
         "deviceDetails": "Dettalji tal-apparati",
         "sessionId": "ID tas-sessjoni",
@@ -1462,6 +1502,38 @@
         "priority": "Prijorità",
         "offlineNotice": "L-editjar tal-profil mhux disponibbli meta tkun offline",
         "connection": "Konnessjoni",
+        "tls": {
+            "level0": "Livell 0 · Kriptaġġ b’algoritmu skadut",
+            "level1": "Livell 1 · TLS 1.2 klassiku",
+            "level2": "Livell 2 · TLS 1.3 klassiku",
+            "level3": "Livell 3 · TLS 1.3 ibridu postkwantistiku",
+            "unknown": "Kriptat · livell mhux magħruf",
+            "outside-defined-levels": "Kriptat · barra l-livelli definiti",
+            "plaintext": "Mhux kriptat",
+            "encrypted": "Kriptat",
+            "identity-unverified": "L-identità tas-server mhix ivverifikata",
+            "checking": "Qed tiġi ċċekkjata l-konnessjoni",
+            "disconnected": "Mhux konness",
+            "details": "Sigurtà tal-konnessjoni",
+            "unavailable": "Mhux disponibbli",
+            "route": "Trasport",
+            "route_websocket": "WebSocket immaniġġjat mill-brawżer",
+            "route_direct-tls": "TCP nattiv · TLS dirett",
+            "route_starttls": "TCP nattiv · STARTTLS",
+            "version": "Verżjoni TLS",
+            "suite": "Sett ta’ ċifri",
+            "group": "Grupp ta’ skambju taċ-ċwievet",
+            "identity": "Identità tas-server",
+            "identity_pinned": "Ċertifikat li fdajt",
+            "identity_verified": "Ivverifikata",
+            "identity_bypassed": "Inqabżet",
+            "identity_unknown": "Mhux disponibbli",
+            "identity_browser": "Immaniġġjata mill-brawżer",
+            "retired-draft": "Abbozz ta’ skambju taċ-ċwievet irtirat; mhux bilfors miksur",
+            "prohibited-rc4": "Sett RC4 ipprojbit minn RFC 7465",
+            "hybridNote": "Livell 3 ikopri l-iskambju taċ-ċwievet, mhux l-awtentikazzjoni postkwantistika tas-server.",
+            "reportingOnly": "Il-livell tal-konnessjoni attiva huwa separat mill-minimu magħżul."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Notifiki web",
@@ -1550,6 +1622,18 @@
         "chooseDifferentSource": "Agħżel sors differenti",
         "takePhoto": "Ħu Ritratt"
     },
+    "pins": {
+        "group": "Konverżazzjonijiet imwaħħla",
+        "pinChat": "Waħħal iċ-chat",
+        "unpinChat": "Aqla’ ċ-chat",
+        "pinRoom": "Waħħal il-kamra",
+        "unpinRoom": "Aqla’ l-kamra",
+        "pinned": "Imwaħħal",
+        "unpin": "Neħħi t-twaħħil",
+        "moveLeft": "Mexxi fix-xellug",
+        "moveRight": "Mexxi fuq il-lemin",
+        "more": "Aktar konverżazzjonijiet imwaħħla"
+    },
     "shortcuts": {
         "title": "Shortcuts tat-Tastiera",
         "navigation": "Navigazzjoni",
@@ -1561,12 +1645,15 @@
         "toggleLightDarkMode": "Ibdel il-modalità ċara/skura",
         "javascriptConsole": "Konsla JavaScript (jekk disponibbli)",
         "nextUnread": "Il-konverżazzjoni mhux moqrija li jmiss",
+        "openPinned": "Iftaħ il-konverżazzjoni mwaħħla",
+        "togglePin": "Waħħal jew aqla’ l-konverżazzjoni",
         "messagesView": "Messaġġi",
         "roomsView": "Kmamar",
         "connectionsView": "Kuntatti",
         "archiveView": "Arkivju",
         "eventsView": "Avvenimenti",
         "adminView": "Amministrazzjoni",
+        "closeConversation": "Agħlaq il-konverżazzjoni",
         "findInConversation": "Fittex fil-konverżazzjoni",
         "nextMatch": "It-taqbila li jmiss",
         "previousMatch": "It-taqbila ta' qabel",
@@ -1587,6 +1674,9 @@
         "notSupported": "Upload ta' fajls mhux appoġġjat minn dan is-server",
         "fileTooLarge": "Il-fajl kbir wisq (massimu {{max}}MB)",
         "failed": "Upload falla",
+        "uploadingFile": "Qed jittella’ {{name}}",
+        "cancelUpload": "Ikkanċella t-tlugħ",
+        "timedOut": "Skada l-ħin tat-tlugħ",
         "dropToUpload": "Itfa' fajl biex ittella'"
     },
     "admin": {
@@ -1968,6 +2058,7 @@
         "previewBanner": "Qed tara previżjoni ta' riżultat tat-tiftix",
         "goToMessage": "Mur għall-messaġġ",
         "loadingContext": "Qed jitgħabbew il-messaġġi…",
+        "previewCapNotice": "L-anteprima hija limitata għal {{limit}} messaġġ. Il-messaġġi ta' qabel jinsabu fil-konversazzjoni.",
         "errors": {
             "serverNeedsWords": "L-arkivju tas-server jeħtieġ kliem biex ifittex, ħlief f'konversazzjoni bejn tnejn",
             "failed": "It-tiftix falla",
@@ -2032,10 +2123,11 @@
         "reload": "Erġa' tella'"
     },
     "readMarkers": {
-        "shareInRoom": "Aqsam il-pożizzjoni tal-qari tiegħi f’din il-kamra",
+        "sharingRequirements": "Kundizzjonijiet għall-kondiviżjoni",
+        "shareInRoom": "Aqsam il-pożizzjoni tal-qari tiegħi",
         "roomDescription": "Ibgħat biss fi kmamar ivverifikati, mhux elenkati, mhux anonimi u għall-membri biss, b’inqas minn 20 persuna preżenti b’identitajiet stabbli fil-kamra. Il-messaġġi kriptati huma esklużi.",
-        "offHidesReaders": "Meta titfi l-kondiviżjoni, jinħbew ukoll il-pożizzjonijiet tal-qari ta’ ħaddieħor f’din il-kamra.",
-        "metadata": "Il-kamra u n-nies fiha jistgħu jaraw l-attività tal-qari tiegħek. L-arkivju jista’ jżomm din il-metadata. It-tifi jwaqqaf aġġornamenti futuri, iżda ma jneħħix il-markaturi maħżuna.",
+        "offHidesReaders": "Meta titfi l-kondiviżjoni, jinħbew il-pożizzjonijiet ta’ ħaddieħor u jieqfu l-aġġornamenti, iżda l-pożizzjonijiet arkivjati ma jitħassrux.",
+        "metadata": "Il-kamra tirċievi l-pożizzjoni tal-qari tiegħek u tista’ żżommha fl-arkivju. In-nies fil-kamra jistgħu jarawha.",
         "readThroughHere": "Moqri sa hawn:",
         "others_one": "+{{count}} persuna oħra",
         "others_other": "+{{count}} persuni oħra",
@@ -2051,7 +2143,89 @@
         "readThrough": "Inqara sa dan il-messaġġ",
         "readers": "Inqara sa dan il-messaġġ: {{names}}",
         "saveFailed": "Ma setgħetx tiġi ssejvjata din l-għażla fuq dan l-apparat. Il-qsim huwa mitfi hawn, iżda jista’ jerġa’ jibda meta terġa’ tiftaħ l-app. Iċċekkja l-aċċess għall-ħażna.",
-        "sharedChoice": "Din l-għażla tissinkronizza mal-apps l-oħra aġġornati tiegħek fuq dan il-kont. Apps eqdem jistgħu jibqgħu jużaw is-setting lokali tagħhom.",
+        "sharedChoice": "L-issettjar jissinkronizza bejn l-apps aġġornati ta’ dan il-kont. Apps eqdem jistgħu jużaw l-issettjar lokali tagħhom.",
         "syncFailed": "Il-qsim huwa mitfi fuq dan l-apparat. L-għażla tal-kont jew l-aħħar bidla ma setgħetx tiġi kkonfermata. Apparati oħra jistgħu jkunu għadhom jaqsmu."
+    },
+    "connectionMinimum": {
+        "label": "Livell minimu tal-konnessjoni",
+        "none": "Ebda minimu",
+        "atLeast": "Livell {{level}} jew ogħla",
+        "only": "Livell 3 biss",
+        "saveReconnect": "Issejvja u erġa’ qabbad",
+        "description": "Japplika għal dan il-kont fuq dan l-apparat.",
+        "checkingLevels": "Qed jiġu ċċekkjati l-livelli TLS disponibbli…",
+        "levelCheckFailed": "Fluux ma setax jiċċekkja l-livelli tat-TLS. Jekk tagħżel “Ebda minimu”, l-għażla tinżamm għal dan il-kont.",
+        "webSocketChoice": "Biex tidħol permezz ta’ WebSocket, agħżel “Ebda minimu”. Iċ-ċertifikat jiġi vverifikat b’wss://; ws:// mhuwiex kriptat.",
+        "storageUnavailable": "Fluux ma setax jaqra l-ħażna lokali. Erġa’ niedi l-app qabel terġa’ tipprova.",
+        "invalid": "Il-minimu ssejvjat huwa invalidu jew mhux appoġġjat",
+        "notSaved": "Il-livell li għażilt ma ġiex issejvjat, għalhekk il-livell ta’ qabel għadu japplika. Erġa’ pprova.",
+        "accountAddress": "Ma jistax jiġi ssejvjat livell għal dan l-indirizz tal-kont. Daħħlu bħala name@example.com, mingħajr port jew path.",
+        "refusal": {
+            "server": {
+                "title": "Is-server ma laħaqx il-livell minimu tiegħek",
+                "body": "Ma ntbagħtet ebda data tad-dħul. Biex iżżomm il-minimu tiegħek, erġa’ kkonnettja jew editja l-indirizz tas-server. Biex tuża dan is-server xorta waħda, agħżel livell aktar baxx."
+            },
+            "unavailable": {
+                "title": "Il-livell minimu mhux disponibbli fuq dan l-apparat",
+                "body": "Dan l-apparat ma jistax joffri l-livell minimu ssejvjat għal dan il-kont, għalhekk ma ntbagħtet ebda data tad-dħul. Agħżel livell ieħor, imbagħad ikkonnettja."
+            },
+            "endpoint": {
+                "title": "Il-livell minimu jeħtieġ konnessjoni diretta",
+                "body": "Livell minimu jaħdem biss fuq konnessjoni diretta TLS jew STARTTLS, mhux fuq indirizz WebSocket, għalhekk ma ntbagħtet ebda data tad-dħul. Ħalli l-indirizz tas-server vojt, daħħal indirizz tls:// jew tcp://, jew agħżel “Ebda minimu”."
+            },
+            "changed": {
+                "title": "Il-livell minimu nbidel waqt id-dħul",
+                "body": "Dan id-dħul waqaf qabel ma ntbagħtet kwalunkwe data tad-dħul. Erġa’ kkonnettja biex tuża l-livell magħżul issa."
+            },
+            "notSaved": {
+                "title": "Il-livell minimu ma ġiex issejvjat",
+                "body": "L-aħħar bidla tiegħek fil-livell minimu ma setgħetx tiġi ssejvjata, għalhekk il-livell ta’ qabel għadu japplika. Ma ntbagħtet ebda data tad-dħul. Agħżel il-livell mill-ġdid, jew ikkonnettja biex tidħol bil-livell ta’ qabel."
+            },
+            "invalid": {
+                "title": "Ma setax jinqara l-livell minimu tiegħek",
+                "body": "Il-livell minimu ssejvjat għal dan il-kont ma setax jinqara, għalhekk ma ntbagħtet ebda data tad-dħul. Agħżel livell, imbagħad ikkonnettja."
+            },
+            "setup": {
+                "title": "Il-konnessjoni ma setgħetx titħejja",
+                "body": "L-app ma setgħetx tħejji konnessjoni fil-livell minimu tiegħek, għalhekk ma ntbagħtet ebda data tad-dħul. Erġa’ kkonnettja. Jekk tibqa’ tfalli, erġa’ ibda l-app."
+            },
+            "account": {
+                "title": "Iċċekkja l-indirizz tal-kont tiegħek",
+                "body": "Dan l-indirizz tal-kont ma jistax jintuża biex tidħol, għalhekk ma ntbagħtet ebda data tad-dħul. Daħħlu bħala name@example.com, mingħajr port jew path, imbagħad ikkonnettja."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "Dwar il-livelli TLS",
+        "minimumTitle": "Dwar il-livelli minimi",
+        "rule": "Jekk tissettja minimu, Fluux jimblokka d-dħul meta l-konnessjoni ma tissodisfahx.",
+        "scope": "Dawn il-livelli jiddeskrivu TLS bejn Fluux u s-server tiegħek, mhux il-kriptaġġ minn tarf sa tarf tal-messaġġi jew il-konnessjonijiet bejn is-servers.",
+        "requirements": "Il-livelli 1–3 jeħtieġu identità tas-server ivverifikata, sett ta’ ċifri approvat u metodu ta’ skambju taċ-ċwievet approvat. Fl-app tad-desktop, jgħodd ukoll ċertifikat li fdajt għall-kont, anke jekk ma qabbiltx il-marka tas-swaba’ tiegħu.",
+        "requirementsMobile": "Il-livelli 1–3 jeħtieġu identità tas-server ivverifikata, sett ta’ ċifri approvat u metodu ta’ skambju taċ-ċwievet approvat. Ċertifikat li fdajt għal dan il-kont wara li l-marka tas-swaba’ tiegħu qablet ma’ dik mogħtija mill-amministratur tas-server jgħodd bħala identità vverifikata. Il-konnessjoni xorta trid tissodisfa r-rekwiżiti tal-kriptaġġ tal-livell.",
+        "level": "Livell {{level}}",
+        "level1": "TLS 1.2 bi skambju klassiku taċ-ċwievet.",
+        "level2": "TLS 1.3 bi skambju klassiku taċ-ċwievet.",
+        "level3": "TLS 1.3 bi skambju ibridu postkwantistiku taċ-ċwievet (klassiku u ML-KEM).",
+        "level0": "Il-livell 0 iwissi dwar algoritmu obsolet; ma jistax jintgħażel bħala minimu.",
+        "none": "Iżomm in-negozjar normali mingħajr ma jżid rekwiżit ta’ livell TLS.",
+        "accept1": "Jaċċetta l-livelli 1, 2 u 3.",
+        "accept2": "Jaċċetta l-livelli 2 u 3.",
+        "accept3": "Jaċċetta biss il-livell 3.",
+        "availability": "L-għażliet il-ġodda jiddependu fuq dak li din il-verżjoni tal-app tista’ tinforza, mhux fuq il-livell tal-konnessjoni attwali."
+    },
+    "preview": {
+        "pollClosed": "L-istħarriġ magħluq: {{title}}",
+        "photo": "Ritratt",
+        "video": "Vidjow",
+        "audio": "Awdjo",
+        "code": "Kodiċi",
+        "text": "Test",
+        "pdf": "PDF",
+        "book": "Ktieb",
+        "spreadsheet": "Spreadsheet",
+        "presentation": "Preżentazzjoni",
+        "document": "Dokument",
+        "archive": "Arkivju",
+        "file": "Fajl"
     }
 }

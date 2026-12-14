@@ -1,12 +1,18 @@
 import { useTranslation } from 'react-i18next'
 import { ShieldAlert, AlertTriangle } from 'lucide-react'
+import { CertificateReview } from './CertificateReview'
 import { extractTransportErrorClass, type ConnectionErrorKind, type DiscoveryFailure } from '@fluux/sdk'
+import { minimumRefusal } from '@/utils/minimumRefusal'
 
 interface LoginErrorPanelProps {
   kind: ConnectionErrorKind
   /** Raw SDK error string. Used for the cert sub-class and the fallback render. */
   rawError: string
   discoveryFailure?: DiscoveryFailure | null
+  /** Bare address of the refused sign-in, with a way to retry it; both enable certificate review. */
+  account?: string
+  onRetry?: (certificateApproval?: string) => void
+  onCancelApproval?: (challenge: string) => void
 }
 
 /** Map a cert sub-class (from `extractTransportErrorClass`) to its body i18n key. */
@@ -18,6 +24,8 @@ function certBodyKey(sub: string | null): string {
       return 'nameMismatch'
     case 'certificate-untrusted':
       return 'untrusted'
+    case 'certificate-changed':
+      return 'changed'
     default:
       return 'generic'
   }
@@ -26,7 +34,7 @@ function certBodyKey(sub: string | null): string {
 const plainBoxClass =
   'p-3 bg-fluux-red/20 border border-fluux-red/50 rounded-lg text-fluux-error text-sm'
 
-export function LoginErrorPanel({ kind, rawError, discoveryFailure }: LoginErrorPanelProps) {
+export function LoginErrorPanel({ kind, rawError, discoveryFailure, account, onRetry, onCancelApproval }: LoginErrorPanelProps) {
   const { t } = useTranslation()
 
   const discoveryHint = discoveryFailure ? (
@@ -44,7 +52,11 @@ export function LoginErrorPanel({ kind, rawError, discoveryFailure }: LoginError
 
   let title: string
   let body: string
-  if (kind === 'tls-certificate') {
+  if (kind === 'connection-policy') {
+    const refusal = minimumRefusal(rawError)
+    title = t(`connectionMinimum.refusal.${refusal === 'storage' ? 'invalid' : refusal}.title`)
+    body = t(refusal === 'storage' ? 'connectionMinimum.storageUnavailable' : `connectionMinimum.refusal.${refusal}.body`)
+  } else if (kind === 'tls-certificate') {
     title = t('login.errors.tlsCertTitle')
     body = t(`login.errors.cert.${certBodyKey(extractTransportErrorClass(rawError))}`)
   } else if (kind === 'timeout') {
@@ -67,7 +79,15 @@ export function LoginErrorPanel({ kind, rawError, discoveryFailure }: LoginError
       <div className="space-y-1">
         <p className="font-medium">{title}</p>
         <p className="text-fluux-error/90">{body}</p>
+        {kind === 'connection-policy' && <details className="break-words">
+          <summary>{t('errorBoundary.technicalDetails')}</summary>
+          <p>{rawError}</p>
+        </details>}
         {discoveryHint}
+        {kind === 'tls-certificate' && account && onRetry && ['certificate-untrusted', 'certificate-changed']
+          .includes(extractTransportErrorClass(rawError) ?? '') && (
+          <CertificateReview account={account} rawError={rawError} onRetry={onRetry} onCancelApproval={onCancelApproval} />
+        )}
       </div>
     </div>
   )

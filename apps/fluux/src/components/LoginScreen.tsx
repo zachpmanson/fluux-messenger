@@ -1,11 +1,16 @@
+import { withdrawCertificateReview } from '@/utils/certificateTrust'
+import { LoginMinimumConnectionLevel } from './MinimumConnectionLevel'
+import { acceptSavedMinimum, commitConnectionMinimum, holdForMinimumSaves, MINIMUM_STORAGE_ERROR, MINIMUM_STORAGE_UNAVAILABLE, subscribeConnectionMinimum } from '@/utils/connectionMinimum'
+import { availableMinimumLevels, nativeLevelDiscoveryUnconfirmed, useAvailableMinimumLevels, useNativeLevelDiscoveryUnconfirmed, useNativeLevelsPending } from '@/utils/nativeMinimumLevels'
+import { LAST_LOGIN_JID as STORAGE_KEY_JID, loginMinimum, retainPreviousLoginMinimum } from '@/utils/loginMinimum'
 import { prepareNativePushAccount } from '@/hooks/useNativePush'
 import { reportStartupShell, isStartupRecoveryDisconnect } from '@/utils/startupRecovery'
-import React, { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react'
 import { TextInput } from './ui/TextInput'
 import { useTranslation } from 'react-i18next'
 import { BrandMark } from './brand/BrandMark'
 import { detectRenderLoop } from '@/utils/renderLoopDetector'
-import { useConnectionStatus, useConnectionActions, useXMPPContext, deleteFastToken, classifyConnectionError, validateBareJid } from '@fluux/sdk'
+import { useConnectionStatus, useConnectionActions, useXMPPContext, deleteFastToken, classifyConnectionError, validateBareJid, connectionStore } from '@fluux/sdk'
 import { Loader2, KeyRound, Eye, EyeOff, Wrench } from 'lucide-react'
 import { saveSession } from '@/utils/sessionStorage'
 import { onSignInAccepted } from '@/utils/signInAccepted'
@@ -14,17 +19,18 @@ import { hasSavedCredentials, getCredentials, saveCredentials, deleteCredentials
 import { platform } from '@/platform'
 import { getConnectionServerOptions } from '@/config/wellKnownServers'
 import { useWindowDrag } from '@/hooks'
-import { getReconnectIntent } from '@/utils/reconnectIntent'
+import { clearStartupReconnectCancellation, isStartupReconnectAllowed } from '@/utils/reconnectIntent'
 import { isShuttingDown } from '@/utils/appShutdown'
 import { prewarmOpenpgpUnlock } from '@/utils/openpgpPrewarm'
 import { ensureDeepLinkRouter } from '@/utils/deepLinkRouter'
 import { LoginErrorPanel } from './LoginErrorPanel'
+import { Toggle } from '@/components/ui/Toggle'
 import { useAdvancedModeStore } from '@/stores/advancedModeStore'
 import { useLoginPrefillStore } from '@/stores/loginPrefillStore'
 import { useLoginPrefillDeepLink } from '@/hooks/useLoginPrefillDeepLink'
 import { useToastStore } from '@/stores/toastStore'
+import { normalizeWebSocketAddress } from '@/utils/webSocketAddress'
 
-const STORAGE_KEY_JID = 'xmpp-last-jid'
 const STORAGE_KEY_SERVER = 'xmpp-last-server'
 const STORAGE_KEY_REMEMBER = 'xmpp-remember-me'
 
@@ -50,10 +56,17 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
   useEffect(() => { void reportStartupShell() }, [])
   detectRenderLoop('LoginScreen')
   const { t, i18n } = useTranslation()
-  const { status, error, discoveryFailure } = useConnectionStatus()
+  const { status, error, errorKind, discoveryFailure } = useConnectionStatus()
   const { connect } = useConnectionActions()
+  const loginFormRef = useRef<HTMLFormElement>(null)
   const { client } = useXMPPContext()
   const { dragRegionProps } = useWindowDrag()
+
+  // A refused hold happens before Connect, so nothing else would show why sign-in stopped.
+  const showMinimumNotSaved = (error: Error): never => {
+    connectionStore.getState().setError(error.message)
+    throw error
+  }
 
   // Workaround: On macOS, the WRY/WKWebView can lose native event delivery
   // after large DOM changes (ChatLayout → LoginScreen). When this happens,
@@ -82,12 +95,28 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
     window.location.reload()
   }, [])
 
+  const [scrolled, setScrolled] = useState(false)
   const [jid, setJid] = useState('')
+
   // Whether the JID field has been blurred at least once — only then do we show
   // the malformed-shape hint, so the user isn't nagged mid-typing.
   const [jidTouched, setJidTouched] = useState(false)
   const [password, setPassword] = useState('')
   const [server, setServer] = useState('')
+  const [reviewAttempt, setReviewAttempt] = useState(0)
+  const approvalInFlight = useRef<{ account: string; challenge: string } | null>(null)
+  const withdrawInFlight = useCallback(async () => {
+    const active = approvalInFlight.current
+    approvalInFlight.current = null
+    if (active) await withdrawCertificateReview(active.account, active.challenge)
+  }, [])
+  const formRevision = useRef(0)
+  const retireFormAttempt = useCallback(() => {
+    formRevision.current++
+    if (platform().shell !== 'mobile') return
+    setReviewAttempt(value => value + 1)
+    void withdrawInFlight().catch(() => undefined)
+  }, [withdrawInFlight])
   const [rememberMe, setRememberMe] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [showServerField, setShowServerField] = useState(false)
@@ -96,15 +125,20 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
   const [credentialsModified, setCredentialsModified] = useState(false)
   const [usesKeychain, setUsesKeychain] = useState(false)
   const [isLoadingCredentials, setIsLoadingCredentials] = useState(true)
+  const [isSavingDefault, setIsSavingDefault] = useState(false)
+  const savingDefault = useRef(false)
 
   // Prevent double-execution in React StrictMode
   const hasLoadedCredentials = useRef(false)
   const hasAutoConnected = useRef(false)
 
-  // Advanced mode: a corner kebab menu on the login screen provides the toggle
-  // that unlocks advanced surfaces (XMPP console, Advanced settings category).
+  // Advanced mode: the login switch flips the flag that unlocks the XMPP console.
   const advancedMode = useAdvancedModeStore((s) => s.advancedMode)
   const setAdvancedMode = useAdvancedModeStore((s) => s.setAdvancedMode)
+  // Off would hide a field that holds an address sign-in still uses, with no other reason
+  // keeping it shown, so the switch stays on and disabled rather than conceal it.
+  // Same nonempty test as getConnectionServerOptions, so a whitespace override is protected too.
+  const advancedModeHidesServerContent = advancedMode && !showServerField && server !== ''
 
   // Login prefill from an xmpp: deep link (desktop) or URL params (web).
   useLoginPrefillDeepLink()
@@ -161,8 +195,7 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
       if (!hasLinkPrefill) {
         if (savedJid) setJid(savedJid.trim())
         // Native proxy hosts also restore TCP targets and bare domains.
-        const isWebSocketUrl = savedServer?.startsWith('ws://') || savedServer?.startsWith('wss://')
-        if (savedServer && (platform().nativeXmppProxy || isWebSocketUrl)) {
+        if (savedServer && (platform().nativeXmppProxy || normalizeWebSocketAddress(savedServer) !== null)) {
           setServer(savedServer)
         }
       }
@@ -207,6 +240,7 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
   useEffect(() => {
     if (!prefill) return
     linkPrefillAppliedRef.current = true
+    if (prefill.jid || prefill.server || prefill.resource) retireFormAttempt()
     if (prefill.jid) setJid(prefill.jid.trim())
     if (prefill.server) {
       setServer(prefill.server)
@@ -220,7 +254,7 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
     // saved-credentials auto-connect must not race with the prefilled JID.
     hasAutoConnected.current = true
     clearPrefill()
-  }, [prefill, clearPrefill, i18n])
+  }, [prefill, clearPrefill, i18n, retireFormAttempt])
 
   // Handle authentication errors + auto-reveal server field on non-auth errors
   useEffect(() => {
@@ -239,7 +273,7 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
 
     // Clear FAST token on auth failure (web) — prevents stale token from
     // triggering auto-connect loops on next tab open
-    if (classifyConnectionError(error) === 'auth') {
+    if ((errorKind ?? classifyConnectionError(error)) === 'auth') {
       const savedJid = localStorage.getItem(STORAGE_KEY_JID)
       if (savedJid) {
         deleteFastToken(savedJid)
@@ -248,10 +282,10 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
 
     // Reveal server field on connection errors that aren't auth failures,
     // so the user can manually specify a server address
-    if (classifyConnectionError(error) !== 'auth') {
+    if ((errorKind ?? classifyConnectionError(error)) !== 'auth') {
       setShowServerField(true)
     }
-  }, [error, loadedFromKeychain, usesKeychain])
+  }, [error, errorKind, loadedFromKeychain, usesKeychain])
 
   // Keyboard shortcut: Cmd+, (Mac) / Ctrl+, (other) toggles server field
   useEffect(() => {
@@ -283,11 +317,9 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
       hasAutoConnected.current = true
       return
     }
-    // Respect a deliberate logout: never silently re-authenticate from the
-    // keychain after the user logged out, even if credential deletion lost its
-    // race and the keychain entry survived. Mirrors the gate in
-    // useSessionPersistence — the reconnect intent is the single source of truth.
-    if (getReconnectIntent() === 'logged-out') return
+    // Cancellation keeps credentials, and logout cleanup can leave them behind.
+    // Neither permits automatic startup, but explicit submission remains eligible.
+    if (!isStartupReconnectAllowed()) return
     // Quitting is not logging out, so the intent above is still 'active' — but
     // a connection opened now is killed by the exit seconds later, leaving a
     // ghost session on the server until it times out. `hasAutoConnected` cannot
@@ -302,6 +334,7 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
       const serverOptions = getConnectionServerOptions(loginJid, server)
       const actualServer = serverOptions.server
       try {
+        const minimumSaved = holdForMinimumSaves(loginJid)
         // Check if another tab already holds this JID
         if (claimConnection && !(await claimConnection(loginJid))) return
         // Start the Argon2id unlock (~500 ms) now so it overlaps with
@@ -314,6 +347,7 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
         // accepts the sign-in: a password changed later then replaces it.
         const stopSaving = onSignInAccepted(client, loginJid, () => saveSession(loginJid, password, actualServer))
         try {
+          await minimumSaved().catch(showMinimumNotSaved)
           await connect({ jid: loginJid, password, ...serverOptions, resource, lang: i18n.language, disableSmKeepalive: platform().hasNativeConnectionKeepalive, rememberSession: true })
         } catch (error) {
           stopSaving()
@@ -329,20 +363,70 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
   }, [isLoadingCredentials, loadedFromKeychain, jid, password, server, status, connect, client, i18n.language, claimConnection])
 
   const isConnecting = status === 'connecting'
-  const isLoading = isLoadingCredentials || isConnecting
+  const isLoading = isLoadingCredentials || isConnecting || isSavingDefault
+  // A numbered attempt may be waiting for the native answer; the floor stays changeable meanwhile.
+  const nativeLevelsPending = useNativeLevelsPending()
+  const levels = useAvailableMinimumLevels()
+  const discoveringLevels = useNativeLevelDiscoveryUnconfirmed()
+  const nativeLogin = platform().nativeXmppProxy
+  const accountMinimum = useSyncExternalStore(subscribeConnectionMinimum, () => nativeLogin ? loginMinimum(jid) : 0)
+  const defaultLevel = accountMinimum === null && levels.includes(1) ? 1 : undefined
+  const waitingForDefault = accountMinimum === null && discoveringLevels
+  const webSocketBlocked = (defaultLevel ?? accountMinimum ?? 0) > 0 && normalizeWebSocketAddress(server) !== null
+  const advancedSwitchDisabled = isLoading || advancedModeHidesServerContent
 
   // Local JID shape validation (UX_REVIEW §1.4) — gates Connect and shows
   // inline help on a malformed shape, before any network round-trip.
   const jidValidation = validateBareJid(jid)
   const showJidError = jidTouched && !jidValidation.valid && jidValidation.reason === 'malformed'
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const submitLogin = async (certificateApproval?: string, revision = formRevision.current) => {
     const loginJid = jid.trim()
+    const formStillCurrent = () => {
+      const pendingLink = useLoginPrefillStore.getState().prefill
+      return formRevision.current === revision
+        && !pendingLink?.jid && !pendingLink?.server && !pendingLink?.resource
+        && (!certificateApproval || approvalInFlight.current?.challenge === certificateApproval)
+    }
+    if (!formStillCurrent() || savingDefault.current) return
+    const currentMinimum = nativeLogin ? loginMinimum(loginJid) : 0
+    if (currentMinimum === null && nativeLevelDiscoveryUnconfirmed()) return
+    const showUnreadableMinimum = (value: number | null): boolean => {
+      if ((value ?? 0) >= 0) return false
+      connectionStore.getState().setError(value === MINIMUM_STORAGE_UNAVAILABLE ? MINIMUM_STORAGE_ERROR
+        : 'Minimum connection level is invalid or unsupported', 'connection-policy')
+      return true
+    }
+    if (showUnreadableMinimum(currentMinimum)) return
+    const applyDefault = currentMinimum === null && availableMinimumLevels().includes(1)
+    if ((applyDefault || (currentMinimum ?? 0) > 0) && normalizeWebSocketAddress(server) !== null) return
+    acceptSavedMinimum(loginJid)
+    const minimumSaved = holdForMinimumSaves(loginJid)
+
+    if (applyDefault) {
+      savingDefault.current = true
+      setIsSavingDefault(true)
+      try {
+        await minimumSaved()
+        if (!formStillCurrent()) return
+        // An explicit choice that settled during submission wins over the default.
+        const minimum = loginMinimum(loginJid)
+        if (showUnreadableMinimum(minimum)) return
+        if (minimum === null) await commitConnectionMinimum(loginJid, 1)
+      } catch {
+        if (formStillCurrent()) connectionStore.getState().setError('Minimum connection level was not saved; choose it again before connecting', 'connection-policy')
+        return
+      } finally {
+        savingDefault.current = false
+        setIsSavingDefault(false)
+      }
+    }
+    if (!formStillCurrent()) return
 
     const serverOptions = getConnectionServerOptions(loginJid, server)
     const actualServer = serverOptions.server
 
+    if (nativeLogin) retainPreviousLoginMinimum(loginJid)
     // Save JID and server for next time
     // Store the resolved server (not the raw input) so FAST token auto-reconnect
     // can use it even when the server field was left empty (hidden by default).
@@ -376,11 +460,13 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
     try {
       // Check if another tab already holds this JID
       if (claimConnection && !(await claimConnection(loginJid))) return
+      if (!formStillCurrent()) return
       // Kick off the Argon2id unlock before the socket connects so the
       // KDF (~500 ms) overlaps with the TCP/TLS/XMPP handshake.
       void prewarmOpenpgpUnlock(loginJid)
       const resource = linkResourceRef.current || getResource()
       await prepareNativePushAccount(loginJid)
+      if (!formStillCurrent()) return
       const rememberPassword = async () => {
         try {
           await saveCredentials(loginJid, password, actualServer || null)
@@ -402,7 +488,12 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
         if (shouldSaveToKeychain && authentication?.method === 'password') void rememberPassword()
       })
       try {
-        await connect({ jid: loginJid, password, ...serverOptions, resource, lang: i18n.language, disableSmKeepalive: platform().hasNativeConnectionKeepalive, rememberSession: rememberMe })
+        // Re-enable fallback without letting the form start a parallel keychain attempt.
+        hasAutoConnected.current = true
+        clearStartupReconnectCancellation()
+        await minimumSaved().catch(showMinimumNotSaved)
+        if (!formStillCurrent()) { stopSaving(); return }
+        await connect({ jid: loginJid, password, ...serverOptions, resource, lang: i18n.language, disableSmKeepalive: platform().hasNativeConnectionKeepalive, rememberSession: rememberMe, ...(certificateApproval ? { certificateApproval } : {}) })
       } catch (error) {
         stopSaving()
         throw error
@@ -413,12 +504,15 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
   }
 
   return (
-    <div className="h-full bg-fluux-bg overflow-y-auto relative">
+    <div className="login-surface edge-top h-full bg-fluux-bg overflow-y-auto relative" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+      <div className="login-frost" data-scrolled={scrolled} aria-hidden="true" />
       {/* Window drag region - covers top area for title bar */}
       <div className="absolute top-0 inset-x-0 h-8" {...dragRegionProps} />
-      {/* The viewport owns the glow so it also paints behind the mobile status bar. */}
+      {/* The viewport owns the glow so it also paints behind the mobile status bar.
+          The native iPhone hides this layer: .login-surface draws the glow as its own
+          background there, because this fixed layer stops at the inset line. */}
       <div
-        className="pointer-events-none fixed inset-x-0 top-0 h-80 z-0"
+        className="login-glow-layer pointer-events-none fixed inset-x-0 top-0 h-80 z-0"
         style={{ background: 'radial-gradient(60% 100% at 50% 0%, color-mix(in srgb, var(--fluux-bg-accent), transparent 88%), transparent 70%)' }}
         aria-hidden="true"
       />
@@ -435,7 +529,13 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
         </div>
 
         {/* Login Form */}
-        <form onSubmit={handleSubmit} name="login" className="bg-fluux-sidebar rounded-xl p-7 space-y-4 border border-[color:var(--fluux-surface-divider)] shadow-[var(--fluux-shadow-overlay)]">
+        <form ref={loginFormRef} onSubmit={e => {
+          e.preventDefault()
+          if (platform().shell !== 'mobile') { void submitLogin(); return }
+          setReviewAttempt(value => value + 1)
+          const revision = formRevision.current
+          void withdrawInFlight().then(() => submitLogin(undefined, revision)).catch(() => undefined)
+        }} name="login" className="bg-fluux-sidebar rounded-xl p-7 space-y-4 border border-[color:var(--fluux-surface-divider)] shadow-[var(--fluux-shadow-overlay)]">
           {/* JID Field */}
           <div>
             <label htmlFor="jid" className="block text-sm font-medium text-fluux-text mb-1.5">
@@ -451,6 +551,7 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
               spellCheck={false}
               value={jid}
               onChange={(e) => {
+                retireFormAttempt()
                 setJid(e.target.value)
                 setCredentialsModified(true)
                 // Drop the link-supplied resource when the user edits the JID:
@@ -492,7 +593,11 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
                 autoCorrect="off"
                 spellCheck={false}
                 value={password}
-                onChange={(e) => { setPassword(e.target.value); setCredentialsModified(true) }}
+                onChange={(e) => {
+                  retireFormAttempt()
+                  setPassword(e.target.value)
+                  setCredentialsModified(true)
+                }}
                 required
                 disabled={isLoading}
                 className="w-full px-3 py-2.5 pe-10 bg-fluux-bg text-fluux-text rounded-lg
@@ -521,6 +626,48 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
             </div>
           </div>
 
+          {/* Remember Me */}
+          <div className="flex items-center gap-3">
+            <input
+              id="remember"
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              disabled={isLoading}
+              className="size-4 shrink-0 rounded border border-fluux-border bg-fluux-bg
+                         checked:bg-fluux-brand checked:border-fluux-brand"
+            />
+            <label htmlFor="remember" className="min-w-0 flex-1 text-sm text-fluux-text flex items-center gap-2">
+              <KeyRound className="size-4 shrink-0 text-fluux-muted" />
+              <span>
+                {t('login.rememberMe')}
+                <span className="block sm:inline sm:ms-1 text-xs text-fluux-muted">
+                  {t(usesKeychain ? 'login.storedInKeychain' : 'login.staySignedIn')}
+                </span>
+              </span>
+            </label>
+          </div>
+
+          {/* Advanced mode switch on its own row: the server field opens directly after it, so
+              reading and Tab order reach the field it reveals. The label spans the row so touch
+              screens get a 44 px target around the small switch; it activates the switch only
+              while the switch is enabled. The same flag gates the XMPP console. */}
+          <label
+            htmlFor="login-advanced-mode"
+            className={`flex items-center justify-between gap-3 touch:min-h-11 text-sm text-fluux-text ${advancedSwitchDisabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+          >
+            <span className="min-w-0 flex-1 flex items-center gap-2">
+              <Wrench className="size-4 shrink-0 text-fluux-muted" />
+              <span>{t('login.advancedMode')}</span>
+            </span>
+            <Toggle
+              id="login-advanced-mode"
+              checked={advancedMode}
+              onChange={setAdvancedMode}
+              disabled={advancedSwitchDisabled}
+            />
+          </label>
+
           {/* Server field — shown when advanced mode is on, or auto-revealed by
               a saved server, a deep-link prefill, or a non-auth connect error. */}
           {(showServerField || advancedMode) && (
@@ -533,6 +680,7 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
                 type="text"
                 value={server}
                 onChange={(e) => {
+                  retireFormAttempt()
                   setServer(e.target.value)
                   setCredentialsModified(true)
                 }}
@@ -553,43 +701,9 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
             </div>
           )}
 
-          {/* Remember Me — checkbox on the left, advanced-mode kebab right-aligned
-              on the same line to keep the header clean. The toggle reveals the
-              custom-server field below and unlocks the app's expert surfaces. */}
-          <div className="flex items-center gap-3">
-            <input
-              id="remember"
-              type="checkbox"
-              checked={rememberMe}
-              onChange={(e) => setRememberMe(e.target.checked)}
-              disabled={isLoading}
-              className="size-4 shrink-0 rounded border border-fluux-border bg-fluux-bg
-                         checked:bg-fluux-brand checked:border-fluux-brand"
-            />
-            <label htmlFor="remember" className="min-w-0 flex-1 text-sm text-fluux-text flex items-center gap-2">
-              <KeyRound className="size-4 shrink-0 text-fluux-muted" />
-              <span>
-                {t('login.rememberMe')}
-                <span className="block sm:inline sm:ms-1 text-xs text-fluux-muted">
-                  {t(usesKeychain ? 'login.storedInKeychain' : 'login.staySignedIn')}
-                </span>
-              </span>
-            </label>
-            {/* A visible toggle rather than a menu: it is the form's only option, and it reveals
-                the server field below. */}
-            <button
-              type="button"
-              aria-pressed={advancedMode}
-              onClick={() => setAdvancedMode(!advancedMode)}
-              disabled={isLoading}
-              className={`ms-auto shrink-0 inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs transition-colors tap-target
-                         hover:bg-fluux-hover disabled:opacity-50
-                         ${advancedMode ? 'text-fluux-brand-on-tint bg-fluux-brand/10' : 'text-fluux-muted hover:text-fluux-text'}`}
-            >
-              <Wrench className="size-3.5" />
-              {t('login.advancedMode')}
-            </button>
-          </div>
+          {/* After the server field in DOM and Tab order, under the Advanced mode switch that reveals it. */}
+          <LoginMinimumConnectionLevel jid={jid} disabled={isSavingDefault || (isLoading && !nativeLevelsPending)}
+            defaultLevel={defaultLevel} waitingForDefault={waitingForDefault} webSocketBlocked={webSocketBlocked} minimumProblem={accountMinimum !== null && accountMinimum < 0 ? accountMinimum : undefined} />
 
           {/* Keychain indicator */}
           {loadedFromKeychain && (
@@ -601,13 +715,32 @@ export function LoginScreen({ claimConnection }: LoginScreenProps) {
 
           {/* Error Message */}
           {error && (
-            <LoginErrorPanel kind={classifyConnectionError(error)} rawError={error} discoveryFailure={discoveryFailure} />
+            <LoginErrorPanel key={platform().shell === 'mobile' ? JSON.stringify([server, reviewAttempt]) : undefined} kind={errorKind ?? classifyConnectionError(error)} rawError={error} discoveryFailure={discoveryFailure}
+              account={jidValidation.valid ? jid.trim() : undefined} onCancelApproval={challenge => {
+                if (approvalInFlight.current?.challenge === challenge) approvalInFlight.current = null
+              }} onRetry={approval => {
+                if (!approval) loginFormRef.current?.requestSubmit()
+                else {
+                  const attempt = { account: jid.trim(), challenge: approval }
+                  const retired = withdrawInFlight()
+                  approvalInFlight.current = attempt
+                  void (async () => {
+                    try {
+                      await retired
+                      if (approvalInFlight.current === attempt) await submitLogin(approval)
+                    } finally {
+                      if (approvalInFlight.current === attempt) approvalInFlight.current = null
+                      await withdrawCertificateReview(attempt.account, approval)
+                    }
+                  })().catch(() => undefined)
+                }
+              }} />
           )}
 
           {/* Submit Button */}
           <button
             type="submit"
-            disabled={isLoading || !jidValidation.valid || !password}
+            disabled={isLoading || !jidValidation.valid || !password || waitingForDefault || webSocketBlocked}
             className="w-full py-3 bg-fluux-brand hover:bg-fluux-brand-hover
                        text-fluux-text-on-accent font-semibold rounded-lg transition-colors
                        disabled:opacity-50 disabled:cursor-not-allowed
