@@ -411,6 +411,44 @@ describe('useMessageListScroll saved-position restore', () => {
     expect(onLoadAround).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { placement: 'resident', visibleCount: 19, projectedId: undefined, expectedScrollTop: 19 * 40 - 500 },
+    { placement: 'projected', visibleCount: 18, projectedId: 'msg-17', expectedScrollTop: 18 * 40 - 500 },
+    { placement: 'unavailable', visibleCount: 18, projectedId: undefined, expectedScrollTop: 175 },
+  ])('positions entry with a folded unread divider (synced anchor: $placement)', ({
+    visibleCount, projectedId, expectedScrollTop,
+  }) => {
+    const conversationId = 'synced-anchor-with-folded-divider'
+    const flush = installDeferredRaf()
+    const onLoadAround = vi.fn()
+    let handle: HarnessHandle | undefined
+
+    // A synced opening may know a first unread row before a gap. The divider is canonical,
+    // but its reply is folded, so there is no inline firstNewRowId to position to.
+    render(
+      <HookHarness
+        conversationId={conversationId}
+        ids={manyIds().slice(0, visibleCount)}
+        canonicalTimeline={{
+          dividerId: 'msg-19',
+          tailId: 'msg-19',
+          arrival: { count: 20, rowId: 'msg-19', outgoing: false },
+        }}
+        readPointerId="msg-18"
+        syncedAnchor={{ conversationId, messageId: 'msg-18' }}
+        projectSavedAnchor={rowId => rowId === 'msg-18' ? projectedId : undefined}
+        onLoadAround={onLoadAround}
+        initialScrollTop={175}
+        rowShift={0}
+        onReady={next => { handle = next }}
+      />,
+    )
+    flush()
+
+    expect(handle?.getScrollTop()).toBe(expectedScrollTop)
+    expect(onLoadAround).not.toHaveBeenCalled()
+  })
+
   it('keeps a deliberate saved position when its read pointer was already at the live edge', () => {
     seedSavedScrollPosition('same-live-edge', 200, 'msg-19')
     let handle: HarnessHandle | undefined

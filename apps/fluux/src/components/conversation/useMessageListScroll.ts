@@ -1932,14 +1932,22 @@ export function useMessageListScroll({
         })
       }
 
+      // Keep the canonical divider in read arbitration. If its row is folded, only its
+      // placement yields to this conversation's synced opening anchor.
+      const scopedSyncedAnchorId = syncedAnchor?.conversationId === conversationId
+        ? syncedAnchor.messageId
+        : undefined
+      const entryBranch = hiddenCanonicalDivider && arbitration.branch === 'unread-marker' &&
+        scopedSyncedAnchorId !== undefined ? 'synced-anchor' : arbitration.branch
+      const syncedAnchorId = entryBranch === 'synced-anchor' ? scopedSyncedAnchorId : undefined
+
       debugLog('CONVERSATION ACTION', {
         action,
-        branch: arbitration.branch,
+        branch: entryBranch,
         savedPos,
         firstOpenThisSession,
         scrollHeight: scroller.scrollHeight,
       })
-      const syncedAnchorId = arbitration.branch === 'synced-anchor' ? syncedAnchor?.messageId : undefined
       const entryFacts = runScrollShadowSafely({
         event: 'entry-facts',
         conversationId,
@@ -1972,9 +1980,9 @@ export function useMessageListScroll({
 
       // No renderable anchor/divider (or a newer explicit destination): don't substitute the edge.
       const deferEntry = canonicalTimeline && (hasExplicitJump() ||
-        (hiddenCanonicalDivider && arbitration.branch === 'unread-marker') ||
+        (hiddenCanonicalDivider && entryBranch === 'unread-marker') ||
         (syncedAnchorId !== undefined && residentRowIndex?.(syncedAnchorId) === -1 && !projectSavedAnchor?.(syncedAnchorId)))
-      if (!deferEntry && (arbitration.branch === 'saved-position' || arbitration.branch === 'synced-anchor')) {
+      if (!deferEntry && (entryBranch === 'saved-position' || entryBranch === 'synced-anchor')) {
         assumeAwayFromBottom()
         const request = entryExecutionFacts
           ? positioningControllerRef.current?.beginSavedPositionEntry({
@@ -1990,7 +1998,7 @@ export function useMessageListScroll({
           assumeAtBottom()
           emergencyLiveEdgeWrite()
         }
-      } else if (!deferEntry && arbitration.branch === 'unread-marker') {
+      } else if (!deferEntry && entryBranch === 'unread-marker') {
         // Has unread messages — position the first-unread marker ~1/3 down from the top so the
         // user reads forward from where they left off. Mark NOT at bottom up front (mirrors the
         // targetMessageId branch) so the content-growth ResizeObserver doesn't auto-pin to the
@@ -2011,7 +2019,7 @@ export function useMessageListScroll({
           assumeAtBottom()
           emergencyLiveEdgeWrite()
         }
-      } else if (deferEntry || arbitration.branch === 'defer-to-target') {
+      } else if (deferEntry || entryBranch === 'defer-to-target') {
         // Has a target message to scroll to — skip scroll-to-bottom.
         // The targetMessageId effect will handle scrolling.
         // Mark as NOT at bottom so the ResizeObserver doesn't auto-scroll
