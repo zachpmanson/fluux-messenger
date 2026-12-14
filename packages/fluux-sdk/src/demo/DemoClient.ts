@@ -340,8 +340,9 @@ export class DemoClient extends XMPPClient {
   //
   // For MUC join presence we simulate the server's self-presence response
   // so that joinRoom() completes successfully.
-  protected override async beginStanzaSend(stanza: any): Promise<void> {
+  protected override async beginStanzaSend(stanza: any, beforeWrite?: () => void): Promise<void> {
     await Promise.resolve()
+    beforeWrite?.()
     const voiceForm = stanza?.getChild?.('x', NS_DATA_FORMS)
     if (stanza?.name === 'message' && voiceForm?.attrs.type === 'submit') {
       const fields = new Map<string, string>(voiceForm.getChildren('field').map((field: Element) => [field.attrs.var, field.getChildText('value') ?? '']))
@@ -564,11 +565,11 @@ export class DemoClient extends XMPPClient {
     // Rooms: add, mark joined, populate occupants and messages
     const roomCoverage = new Map<string, CoverageRecord>()
     for (const { room, occupants, messages, requiredPassword } of data.rooms) {
-      this.emitSDK('room:added', { room })
       // `joined: false` seeds a bookmarked room the user still has to enter
       // (its cached history shows, its occupant list does not) - the state a
       // password-protected room is in right after a restart.
       const startsJoined = room.joined !== false
+      this.emitSDK('room:added', { room: { ...room, threadMucConfirmed: startsJoined && !room.isIrcGateway } })
       if (requiredPassword) this.roomPasswords.set(room.jid, requiredPassword)
 
       if (startsJoined) {
@@ -782,6 +783,11 @@ export class DemoClient extends XMPPClient {
     if (!stanza.getChild('body')) return
 
     const nick = room.nickname
+    if (stanza.getChild('thread')) {
+      // A simulated thread is accepted by the same receive path as a real echo.
+      this.messages.handle(xml('message', { ...stanza.attrs, from: `${roomJid}/${nick}` }, ...stanza.children))
+      return
+    }
     const body = stanza.getChildText('body') ?? ''
     // A stanza without an id attribute must not echo an id-less message —
     // `RoomMessage.id` is a string invariant the UI relies on (row keys, dedup).
@@ -789,7 +795,7 @@ export class DemoClient extends XMPPClient {
 
     // The real receive parser, so reply and OOB fallback removal, attachments and
     // reference offsets are transformed together exactly as for a reflected message.
-    const { processedBody, replyTo, attachment, references } = parseMessageContent({
+    const { processedBody, threadId, replyTo, attachment, references } = parseMessageContent({
       messageEl: stanza, body, messageContext: 'room', preserveFullReplyToJid: true,
     })
 
@@ -813,6 +819,7 @@ export class DemoClient extends XMPPClient {
       timestamp: new Date(),
       receivedAt: new Date(),
       isOutgoing: true,
+      ...(threadId && { threadId }),
       ...(replyTo && { replyTo }),
       ...(references && { references }),
       ...(attachment && { attachment }),
@@ -877,6 +884,9 @@ export class DemoClient extends XMPPClient {
       // Emit SDK events in the same order as the real MUC.handlePresence
       this.emitSDK('room:joined', { roomJid, joined: true })
       this.emitSDK('room:self-occupant', { roomJid, occupant: selfOccupant })
+      // Simulated text MUCs advertise the MUC feature regardless of visibility.
+      const room = roomStore.getState().getRoom(roomJid)
+      this.emitSDK('room:updated', { roomJid, updates: { threadMucConfirmed: !room?.isIrcGateway } })
 
       // Settle the joinResult() deferred created by the real MUC.joinRoom():
       // we emit join events directly rather than routing a status-110

@@ -28,7 +28,10 @@ export function useMessageListHandle(
   // The registry reads `.current` of whatever it is given. Hand it a view of the handle rather
   // than the handle ref itself, so the boolean answer is computed at read time.
   const bottomRef = useMemo(() => ({
-    get current(): boolean { return handleRef.current?.isAtBottom() ?? false },
+    get current(): boolean {
+      const handle = handleRef.current
+      return !!handle && !handle.isReadEvidenceSuspended?.() && handle.isAtBottom()
+    },
   }), [])
 
   useEffect(() => {

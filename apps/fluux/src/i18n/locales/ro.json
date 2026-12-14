@@ -613,6 +613,20 @@
         "voiceRequestBody": "{{nick}} cere cuvântul în {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "start": "Start thread",
+            "write": "Write in thread",
+            "send": "Send",
+            "sending": "Sending…",
+            "failed": "Could not send. Your text is still here.",
+            "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
+            "unavailable": "Sending to this thread is unavailable.",
+            "title": "Fir de discuție",
+            "open": "Deschide firul",
+            "loadedOnly": "Sunt afișate doar mesajele încărcate în această conversație.",
+            "messages": "Mesaje din fir",
+            "empty": "Nu a fost încărcat niciun mesaj din acest fir."
+        },
         "selection": {
             "count": "{{num}} selectate",
             "copy": "Copiază",

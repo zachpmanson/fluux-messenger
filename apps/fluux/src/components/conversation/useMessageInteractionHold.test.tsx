@@ -438,6 +438,23 @@ describe('FLM-245 interaction cleanup', () => {
     mouse('mousedown', row)
     expect(result.current.context.heldRow).toBe(row)
   })
+  it('does not release or re-pin the main list when its sibling thread composer receives input', () => {
+    const { result, release } = setup()
+    const panel = document.createElement('aside')
+    panel.setAttribute('data-xmpp-thread-panel', '')
+    const input = document.createElement('textarea')
+    input.className = 'message-input'
+    panel.append(input)
+    document.body.append(panel)
+    try {
+      pressRow()
+      expect(result.current.context.heldRow).toBe(row)
+      fireEvent.input(input, { target: { value: 'Thread draft' } })
+      expect(result.current.context.heldRow).toBe(row)
+      expect(release).not.toHaveBeenCalled()
+    } finally { panel.remove() }
+  })
+
   it.each(['press', 'click', 'keyboard', 'menu'])('FLM-245 G2: composer input releases %s holds unless a menu is open', intent => {
     const { result, release } = setup()
     const input = document.createElement('textarea')

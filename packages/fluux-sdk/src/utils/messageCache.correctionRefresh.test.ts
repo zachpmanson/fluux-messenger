@@ -42,6 +42,48 @@ afterEach(() => {
   cache._resetDBForTesting()
 })
 
+it('hands a durable direct thread refusal to a cache snapshot without handing off content', async () => {
+  const original = { ...(message('chat') as StoredMessage), ownArchiveBy: 'own@example.test', ownArchiveId: 'own-entry' }
+  const held = { ...original, threadId: 'topic', threadIsProtected: true, reactions: { '👍': ['viewer'] } }
+  const refused = { threadId: undefined, threadIsProtected: undefined, threadMetadataDiscarded: true as const }
+  await cache.saveMessages('chat', [{ ...original, ...refused, body: 'stored body' }])
+
+  const refreshed = await refreshCachedCorrections([held], () => true)
+  expect(refreshed).toEqual([{ ...held, ...refused }])
+  expect(refreshed[0].reactions).toBe(held.reactions)
+  expect(await refreshCachedCorrections(refreshed, () => true)).toBe(refreshed)
+})
+
+it('does not hand off refusal across disjoint own archive IDs despite a shared legacy stanza ID', async () => {
+  const original = message('chat') as StoredMessage
+  const held: StoredMessage = {
+    ...original, ownArchiveBy: 'own@example.test', ownArchiveId: 'snapshot-entry', threadId: 'topic', threadIsProtected: true,
+  }
+  await cache.saveMessages('chat', [{
+    ...held, ownArchiveId: 'stored-entry', threadId: undefined, threadIsProtected: undefined, threadMetadataDiscarded: true,
+  }])
+
+  const snapshot = [held]
+  const [projection] = await cache.reconcileHistoryMessages('chat', snapshot, () => [])
+  expect(projection).toMatchObject(held)
+  expect(projection.threadMetadataDiscarded).toBeUndefined()
+  expect(await refreshCachedCorrections(snapshot, () => true)).toBe(snapshot)
+})
+
+it('keeps an exact archive tombstone when rejecting ambiguous direct thread metadata', async () => {
+  const original: StoredMessage = { ...(message('chat') as StoredMessage), threadId: 'topic', threadIsProtected: true }
+  const retractedAt = new Date(+original.timestamp + 1)
+  await cache.saveMessages('chat', [{
+    ...original, originId: 'archive-origin', body: '', isRetracted: true, retractedAt,
+    threadId: undefined, threadIsProtected: undefined,
+  }])
+  const weakMatch: StoredMessage = { ...original, stanzaId: undefined, originId: 'unrelated-origin' }
+
+  const [projection] = await cache.reconcileHistoryMessages('chat', [original], () => [weakMatch])
+  expect(projection).toMatchObject({ stanzaId: original.stanzaId, originId: undefined, body: '', isRetracted: true, retractedAt })
+  expect(projection.threadMetadataDiscarded).toBeUndefined()
+})
+
 describe.each<Kind>(['chat', 'room'])('%s correction refresh', kind => {
   it('compares corrected rows only with identity candidates', () => {
     const rows = Array.from({ length: 256 }, (_, index) => message(kind, index))

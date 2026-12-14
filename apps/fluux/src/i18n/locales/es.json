@@ -613,6 +613,20 @@
         "voiceRequestBody": "{{nick}} pide la palabra en {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "start": "Start thread",
+            "write": "Write in thread",
+            "send": "Send",
+            "sending": "Sending…",
+            "failed": "Could not send. Your text is still here.",
+            "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
+            "unavailable": "Sending to this thread is unavailable.",
+            "title": "Hilo",
+            "open": "Abrir hilo",
+            "loadedOnly": "Solo se muestran los mensajes cargados en esta conversación.",
+            "messages": "Mensajes del hilo",
+            "empty": "No se ha cargado ningún mensaje de este hilo."
+        },
         "selection": {
             "count": "{{num}} seleccionados",
             "copy": "Copiar",

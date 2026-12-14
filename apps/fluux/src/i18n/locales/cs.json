@@ -614,6 +614,20 @@
         "voiceRequestBody": "{{nick}} žádá o slovo v {{room}}"
     },
     "chat": {
+        "xmppThread": {
+            "start": "Start thread",
+            "write": "Write in thread",
+            "send": "Send",
+            "sending": "Sending…",
+            "failed": "Could not send. Your text is still here.",
+            "uncertain": "The room did not confirm receipt. Check the thread before sending again.",
+            "unavailable": "Sending to this thread is unavailable.",
+            "title": "Vlákno",
+            "open": "Otevřít vlákno",
+            "loadedOnly": "Zobrazují se pouze zprávy načtené v této konverzaci.",
+            "messages": "Zprávy ve vlákně",
+            "empty": "Z tohoto vlákna nejsou načteny žádné zprávy."
+        },
         "selection": {
             "count": "Vybráno: {{num}}",
             "copy": "Kopírovat",

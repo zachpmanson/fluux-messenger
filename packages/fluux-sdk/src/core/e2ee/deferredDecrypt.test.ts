@@ -33,6 +33,8 @@ import * as searchIndex from '../../utils/searchIndex'
 import { _resetStorageScopeForTesting, setStorageScopeJid } from '../../utils/storageScope'
 import { chatStore } from '../../stores/chatStore'
 import { forwardedCopyQuoteRange } from '../../utils/forwardedCopyQuote'
+import { directThreadHeadId } from '../../utils/directThread'
+import { NS_REPLY } from '../namespaces'
 import { _resetForTesting } from '../../stores/shared/throttledStorage'
 import { _clearAllTransientForTesting } from '../../stores/shared/transientUnread'
 
@@ -91,6 +93,26 @@ describe('DeferredDecryptEngine', () => {
       getOwnBareJid: () => 'me@example.com',
       cache,
     })
+  })
+
+  it('restores a normal protected reply without making it a thread head', async () => {
+    const envelope = serializePayloadEnvelope([
+      xml('body', {}, 'A normal reply'),
+      xml('reply', { xmlns: NS_REPLY, id: 'earlier-message', to: 'me@example.com/web' }),
+    ])
+    const pending: Message = {
+      type: 'chat', id: 'pending-reply', stanzaId: undefined, originId: undefined,
+      conversationId: 'bob@example.com', from: 'bob@example.com',
+      body: '[encrypted]', timestamp: new Date(), isOutgoing: false,
+      encryptedPayload: xml('plain', { xmlns: 'urn:fluux:e2ee-dummy:0' }, Buffer.from(envelope).toString('base64')).toString(),
+    }
+    stores.chat.getAllStoredMessages.mockReturnValue([{ id: pending.conversationId, messages: [pending] }])
+    await engine.retryPending()
+    const updates = stores.chat.updateMessage.mock.calls[0][2]
+    expect(updates).toMatchObject({ body: 'A normal reply', replyTo: { id: 'earlier-message', to: 'me@example.com' } })
+    const recovered = { ...pending, ...updates }
+    expect(recovered.threadId).toBeUndefined()
+    expect(directThreadHeadId(recovered)).toBeUndefined()
   })
 
   // Approved room-link sharing: after a key becomes available, the reader must

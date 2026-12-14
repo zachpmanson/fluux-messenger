@@ -1,0 +1,88 @@
+import { directThreadHeadId, getRoomModerationId, type Message, type RoomMessage } from '@fluux/sdk'
+
+export type ThreadMessage = Message | RoomMessage
+export type ThreadProtection = 'cleartext' | 'encrypted'
+export type ThreadSelection = { conversationId: string; threadId: string } & (
+  { type: 'chat'; protection: ThreadProtection } | { type: 'groupchat' }
+)
+
+function directProtection(message: Message): ThreadProtection | undefined {
+  if (message.threadMetadataDiscarded || message.threadIsProtected === false || message.unsupportedEncryption ||
+      message.contentAvailability?.state === 'waiting' || message.contentAvailability?.state === 'failed' ||
+      message.contentAvailability?.state === 'verification') return undefined
+  if (!message.securityContext) return message.encryptedPayload || message.threadIsProtected ? undefined : 'cleartext'
+  const { trust, authenticatedDevice, failureReason } = message.securityContext
+  return !failureReason && trust !== 'rejected' && (trust !== 'untrusted' || authenticatedDevice) ? 'encrypted' : undefined
+}
+
+export function directThreadHead(message: ThreadMessage, jid: string): Extract<ThreadSelection, { type: 'chat' }> | undefined {
+  if (message.type !== 'chat' || message.conversationId !== jid || message.deliveryError) return undefined
+  const protection = directProtection(message)
+  const threadId = protection && directThreadHeadId(message)
+  return protection && threadId ? { type: 'chat', protection, conversationId: jid, threadId } : undefined
+}
+
+export function directThreadKey(selection: Extract<ThreadSelection, { type: 'chat' }>): string {
+  return JSON.stringify([selection.protection, selection.threadId])
+}
+
+export function indexDirectThreads(messages: readonly ThreadMessage[], jid: string) {
+  const heads = new Map<string, Message | null>()
+  const tokens = new Set<string>()
+  for (const message of messages) {
+    if (message.type !== 'chat' || message.conversationId !== jid) continue
+    const head = directThreadHead(message, jid)
+    if (head) {
+      const key = directThreadKey(head)
+      heads.set(key, heads.has(key) ? null : message)
+    }
+    const explicit = explicitThreadSelection(message)
+    if (explicit?.type === 'chat') tokens.add(directThreadKey(explicit))
+  }
+  return { jid, heads, tokens }
+}
+
+function isGroupchatThreadRow(message: RoomMessage) {
+  // Corrected room content can change independently of its thread metadata.
+  return !message.isPrivate && !message.isEdited && !message.isRetracted
+}
+
+export function explicitThreadSelection(message: ThreadMessage): ThreadSelection | undefined {
+  if (!message.threadId || message.isRetracted || (message.type === 'groupchat' && !isGroupchatThreadRow(message))) return undefined
+  if (message.type === 'groupchat') return { type: 'groupchat', conversationId: message.roomJid, threadId: message.threadId }
+  const protection = directProtection(message)
+  if (!protection || (protection === 'encrypted' && !message.threadIsProtected)) return undefined
+  return { type: 'chat', protection, conversationId: message.conversationId, threadId: message.threadId }
+}
+
+export function roomThreadHeadId(message: ThreadMessage, roomJid: string, suppressDelayedHeads: boolean): string | undefined {
+  if (message.type !== 'groupchat' || message.roomJid !== roomJid || !isGroupchatThreadRow(message) || message.threadId) return undefined
+  // Older MAM rows are delayed, but their room ID and stanza ID don't prove
+  // the original stanza was groupchat. In private rooms, don't infer those heads.
+  if (suppressDelayedHeads && message.isDelayed) return undefined
+  return getRoomModerationId(message)
+}
+
+/** Index the visible timeline, never mutating a head or reaching outside the loaded room. */
+export function indexRoomThreads(messages: readonly ThreadMessage[], roomJid: string, suppressDelayedHeads: boolean) {
+  const heads = new Map<string, RoomMessage | null>()
+  const tokens = new Set<string>()
+  for (const message of messages) {
+    if (message.type !== 'groupchat' || message.roomJid !== roomJid) continue
+    const headId = roomThreadHeadId(message, roomJid, suppressDelayedHeads)
+    if (headId) heads.set(headId, heads.has(headId) ? null : message)
+    const explicit = explicitThreadSelection(message)
+    if (explicit) tokens.add(explicit.threadId)
+  }
+  return { heads, tokens, suppressDelayedHeads }
+}
+
+export function loadedThreadMessages(messages: readonly ThreadMessage[], selection: ThreadSelection, head?: ThreadMessage | null) {
+  const thread = messages.filter(message => {
+    const candidate = explicitThreadSelection(message)
+    return candidate?.type === selection.type && candidate.threadId === selection.threadId &&
+      candidate.conversationId === selection.conversationId &&
+      (candidate.type !== 'chat' || (selection.type === 'chat' && candidate.protection === selection.protection))
+  })
+  return head ? [head, ...thread] : thread
+}

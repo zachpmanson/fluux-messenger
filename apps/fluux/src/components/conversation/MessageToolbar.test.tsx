@@ -21,6 +21,7 @@ vi.mock('lucide-react', () => ({
   Forward: () => <span data-testid="icon-forward">Forward</span>,
   MoreHorizontal: () => <span data-testid="icon-more">More</span>,
   Reply: () => <span data-testid="icon-reply">Reply</span>,
+  MessagesSquare: () => <span>Thread</span>,
   Trash2: () => <span data-testid="icon-trash">Trash</span>,
   Link2: () => <span data-testid="icon-link">Link</span>,
 }))
@@ -95,6 +96,28 @@ describe('MessageToolbar', () => {
       render(<MessageToolbar {...defaultProps} canReply={false} />)
 
       expect(screen.queryByTestId('icon-reply')).not.toBeInTheDocument()
+    })
+
+    it('offers Start thread as a separate, keyboard-reachable action only when supplied', () => {
+      const onStartThread = vi.fn()
+      const onRowKey = vi.fn()
+      const toolbar = (start?: typeof onStartThread) => (
+        <div onKeyDown={onRowKey}>
+          <MessageToolbar {...defaultProps} isSelected hasKeyboardSelection showToolbarForSelection onStartThread={start} />
+        </div>
+      )
+      const { rerender } = render(toolbar())
+      expect(screen.queryByRole('button', { name: 'chat.xmppThread.start' })).toBeNull()
+      rerender(toolbar(onStartThread))
+      const start = screen.getByRole('button', { name: 'chat.xmppThread.start' })
+      expect(start).toHaveAttribute('tabindex', '0')
+      fireEvent.keyDown(start, { key: 'Enter' })
+      expect(onRowKey).not.toHaveBeenCalled()
+      fireEvent.click(start)
+      expect(onStartThread).toHaveBeenCalledExactlyOnceWith(start)
+      expect(defaultProps.onReply).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'chat.reply' }))
+      expect(defaultProps.onReply).toHaveBeenCalledTimes(1)
     })
 
     it('should render edit button when canEdit is true', () => {

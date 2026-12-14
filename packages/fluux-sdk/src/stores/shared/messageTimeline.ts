@@ -200,6 +200,8 @@ export interface MergeArchiveResult<T> {
    * archive copy — persist these to the durable cache.
    */
   patched: T[]
+  /** Resident rows after identity backfill, in input order and before trimming. */
+  backfilledExisting: T[]
   /**
    * True when a backward (keep-oldest) merge evicted the newest resident
    * message: the window slid off the live edge and live appends must be gated.
@@ -248,13 +250,13 @@ export function mergeArchive<T extends TimelineMessage>(
     // callers can cheaply skip a state write (the forward path re-sorts into a
     // fresh array even when every incoming message deduped away).
     if (newMessages.length === 0 && patched.length === 0) {
-      return { merged: messages, resident: messages, gated: false, newMessages, patched, newestEvicted: false }
+      return { merged: messages, resident: messages, gated: false, newMessages, patched, backfilledExisting, newestEvicted: false }
     }
 
     const merged = trimWindow(untrimmed, config, direction === 'backward' && !isFetchLatest)
     const gated = isParkedOffLiveEdge(existing, atLiveEdge) && (direction === 'forward' || isFetchLatest)
     if (gated) {
-      return { merged, resident: existing, gated, newMessages, patched, newestEvicted: false }
+      return { merged, resident: existing, gated, newMessages, patched, backfilledExisting, newestEvicted: false }
     }
 
     const previousNewest = existing[existing.length - 1]
@@ -264,7 +266,7 @@ export function mergeArchive<T extends TimelineMessage>(
       !!previousNewest &&
       !merged.some((candidate) => config.sameMessage(previousNewest, candidate))
 
-    return { merged, resident: merged, gated, newMessages, patched, newestEvicted }
+    return { merged, resident: merged, gated, newMessages, patched, backfilledExisting, newestEvicted }
   })
 }
 

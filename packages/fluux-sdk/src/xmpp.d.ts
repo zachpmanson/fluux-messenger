@@ -8,6 +8,7 @@ declare module '@xmpp/client' {
     getChildren(name: string, xmlns?: string): Element[]
     getChildText(name: string): string | null
     getText(): string
+    getNS(): string | undefined
     text(): string
     toString(): string
   }

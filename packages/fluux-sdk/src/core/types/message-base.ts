@@ -125,6 +125,8 @@ export interface BaseMessage {
   noStyling?: boolean
   /** XEP-0444: Reactions - emoji to list of reactors (JIDs for chat, nicks for groupchat) */
   reactions?: Record<string, string[]>
+  /** RFC 6121: Opaque ID from the message's explicit <thread> element. */
+  threadId?: string
   /** XEP-0461: Information about message this replies to */
   replyTo?: ReplyInfo
   /** XEP-0308: Message has been edited/corrected */

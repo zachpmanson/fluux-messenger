@@ -120,7 +120,17 @@ export interface MessageGroup<T extends GroupableMessage> {
  * messages may arrive out of order (e.g., delayed messages via live path,
  * cached messages merged with live messages).
  */
-export function groupMessagesByDate<T extends GroupableMessage>(messages: T[]): MessageGroup<T>[] {
+export function groupMessagesByDate<T extends GroupableMessage>(messages: T[], preserveOrder = false): MessageGroup<T>[] {
+  if (preserveOrder) {
+    const groups: MessageGroup<T>[] = []
+    for (const message of messages) {
+      const date = format(message.timestamp, 'yyyy-MM-dd')
+      const last = groups.at(-1)
+      if (last?.date === date) last.messages.push(message)
+      else groups.push({ date, messages: [message] })
+    }
+    return groups
+  }
   // Collect messages by date using a Map
   const groupMap = new Map<string, T[]>()
 

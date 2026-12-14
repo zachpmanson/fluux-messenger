@@ -147,6 +147,12 @@ function supersedeKey(child: Element): string {
 }
 
 const DECRYPTED_MARKER = '__e2eeDecrypted'
+const PROTECTED_THREAD_STASH = '__protectedThreadId'
+
+/** Only a token inside the decrypted direct payload may group protected messages. */
+export function readProtectedThreadId(stanza: Element): string | undefined {
+  return (stanza as unknown as Record<string, string | undefined>)[PROTECTED_THREAD_STASH]
+}
 const SECURITY_CONTEXT_STASH = '__securityContext'
 const AUTHORED_AT_STASH = '__authoredAt'
 const ENCRYPTED_PAYLOAD_STASH = '__encryptedPayload'
@@ -477,6 +483,12 @@ export async function decryptStanzaInPlace(
     // `null` for that shape, and we fall back to replacing just `<body/>`.
     const envelopeChildren = parsePayloadEnvelope(plaintext)
     if (envelopeChildren) {
+      if (entityKind === 'chat' && stanza.attrs.type !== 'groupchat') {
+        const threads = envelopeChildren.filter(child => child.name === 'thread' && child.getNS() === 'jabber:client')
+        if (threads.length === 1) {
+          ;(stanza as unknown as Record<string, string | undefined>)[PROTECTED_THREAD_STASH] = threads[0].getText() || undefined
+        }
+      }
       const accepted: Array<Element | string> = []
       for (const child of envelopeChildren) {
         if (typeof child === 'string' || isAllowedPayloadChild(child as Element)) {
@@ -709,6 +721,11 @@ function findEncryptionTarget(
   }
   if (emeNs) return { namespace: emeNs, child: null, ...(emeName && { emeName }) }
   return null
+}
+
+/** Detect encryption even before a plugin claims the envelope or when EME is absent. */
+export function stanzaHasEncryptionEnvelope(stanza: Element): boolean {
+  return stanzaHasEMEHint(stanza) || findEncryptionTarget(stanza) !== null
 }
 
 /**

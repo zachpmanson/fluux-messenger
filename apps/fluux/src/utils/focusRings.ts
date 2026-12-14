@@ -5,6 +5,15 @@ export function isKeyboardModalityAtKeydown(event: KeyboardEvent): boolean {
   return (keydownModalities.get(event) ?? document.documentElement.dataset.focusModality) !== 'pointer'
 }
 
+/** Attempt focus without relying on a hidden zone to reject it. */
+export function tryFocusVisible(target: HTMLElement | null | undefined, options?: FocusOptions): boolean {
+  if (!target?.isConnected || target.closest('[inert], [hidden], [aria-hidden="true"]')) return false
+  const style = getComputedStyle(target)
+  if (style.display === 'none' || style.visibility === 'hidden') return false
+  target.focus(options)
+  return document.activeElement === target
+}
+
 /** Keep launch autofocus quiet and distinguish pointer input from keyboard input.
  * Chromium can retain :focus-visible when an already-focused button is clicked;
  * CSS uses this modality marker to hide that stale ring without moving focus.

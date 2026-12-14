@@ -6,6 +6,7 @@
  * replies with fallback (XEP-0461 + XEP-0428), and reactions (XEP-0444).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { parse } from 'ltx'
 import { XMPPClient, getInternalSurfaceForTesting, bindStoresForTesting } from '../XMPPClient'
 import { E2EEEncryptionRequiredError } from '../e2ee'
 import { createStoreBindings, type StoreRefs } from '../../bindings/storeBindings'
@@ -78,6 +79,43 @@ describe('XMPPClient Message', () => {
   }
 
   describe('regular messages', () => {
+    it.each([
+      ['chat', 'contact@example.com/resource', 'chat:message'],
+      ['groupchat', 'room@conference.example.com/alice', 'room:message'],
+      ['chat', 'room@conference.example.com/alice', 'room:whisper'],
+    ])('scopes an explicit thread on a live %s message from %s', async (type, from, event) => {
+      await connectClient()
+      if (event !== 'chat:message') {
+        mockStores.room.getRoom = vi.fn().mockReturnValue({ jid: 'room@conference.example.com', nickname: 'me', joined: true })
+      }
+      mockXmppClientInstance._emit('stanza', parse(
+        `<message xmlns="jabber:client" from="${from}" to="user@example.com" type="${type}" id="threaded">
+          <body>Hello!</body><thread xmlns="urn:other">different</thread><thread parent="irrelevant"> A&amp;b </thread>
+          <reply xmlns="urn:xmpp:reply:0" id="reply-target"/>
+        </message>`,
+      ))
+      const message = emitSDKSpy.mock.calls.find((call: unknown[]) => call[0] === event)?.[1].message
+      expect(message).toMatchObject({ id: 'threaded', replyTo: { id: 'reply-target' } })
+      if (event === 'room:whisper') {
+        expect(message.isPrivate).toBe(true)
+        expect(message).not.toHaveProperty('threadId')
+      } else {
+        expect(message.threadId).toBe(' A&b ')
+      }
+    })
+
+    it.each(['', '<thread/>', '<thread xmlns="urn:other">unrelated</thread>'])('does not group a live reply with no XMPP thread (%s)', async thread => {
+      await connectClient()
+      mockXmppClientInstance._emit('stanza', parse(
+        `<message xmlns="jabber:client" type="chat" from="contact@example.com/resource" to="user@example.com" id="reply">
+          <body>Hello!</body>${thread}<reply xmlns="urn:xmpp:reply:0" id="reply-target"/>
+        </message>`,
+      ))
+      const message = emitSDKSpy.mock.calls.find((call: unknown[]) => call[0] === 'chat:message')?.[1].message
+      expect(message).toMatchObject({ replyTo: { id: 'reply-target' } })
+      expect(message).not.toHaveProperty('threadId')
+    })
+
     it('should parse incoming message and add to store', async () => {
       await connectClient()
 

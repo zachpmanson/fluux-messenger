@@ -25,6 +25,11 @@ export function ConversationColumn({ children }: { children: ReactNode }) {
   )
 }
 
+/** Share the reading area followed by the composer dock without sharing view controllers. */
+export function ConversationBody({ list, composer }: { list: ReactNode; composer: ReactNode }) {
+  return <>{list}{composer && <ConversationTail>{composer}</ConversationTail>}</>
+}
+
 /**
  * What sits under the messages: the mention pills and the composer. On a half-open foldable iPhone
  * in portrait it fills the screen below the hinge, so the messages end above the hinge and the
