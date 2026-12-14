@@ -23,6 +23,11 @@ for navigation and the command palette.
 - A right-aligned **command-palette shortcut pill** opening the `commandPalette`
   modal (⌘K on macOS, Ctrl+K elsewhere). The Windows desktop app shows the
   window title instead; the keyboard shortcut remains available.
+- Hosted web builds show a **deployment stamp** next to the shortcut. The
+  package embeds its source revision; the deployment endpoint adds the
+  Melbourne date only when its revision matches the loaded bundle. A stale
+  tab never labels its running code with a newer deployment's revision or date.
+  A host without the endpoint still shows the bundled revision.
 - In the Windows desktop app, the **window title**: "Fluux Messenger", followed
   by the name of the open conversation or room ("Fluux Messenger — Team Chat").
   The same string is sent to the OS window title for the taskbar and Alt+Tab. Settings,

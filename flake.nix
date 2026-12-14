@@ -30,6 +30,7 @@
           inherit (package) version;
           src = ./.;
 
+          FLUUX_DEPLOY_REVISION = self.rev or "";
           nativeBuildInputs = [ pkgs.nodejs_24 pnpm pkgs.pnpmConfigHook ];
           pnpmDeps = pkgs.fetchPnpmDeps {
             inherit (finalAttrs) pname src;

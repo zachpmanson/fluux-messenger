@@ -12,6 +12,10 @@ import { WINDOW_CONTROLS_WIDTH } from './WindowControls'
 import { PinnedChips } from './appbar/PinnedChips'
 import { usePinnedStore } from '@fluux/sdk/react'
 import { chipsAvailableWidth } from '@/utils/pinnedBar'
+import { DeployStamp } from './DeployStamp'
+
+const deployRevision = typeof __DEPLOY_REVISION__ === 'string' && /^[a-f0-9]{40}$/.test(__DEPLOY_REVISION__)
+  ? __DEPLOY_REVISION__ : null
 
 // Minimal shape of the Tauri window methods we drive for window dragging.
 type DraggableWindow = { startDragging: () => Promise<void>; toggleMaximize: () => Promise<void> }
@@ -161,7 +165,7 @@ export const AppBar = memo(function AppBar({ onOpenPinned }: AppBarProps = {}) {
       onClickCapture={blockModalInteraction}
       onMouseDown={handleDragMouseDown}
       onDoubleClick={handleDragDoubleClick}
-      className="window-drag-region flex items-center gap-2 h-10 flex-shrink-0 bg-fluux-sidebar select-none"
+      className="window-drag-region flex items-center gap-2 h-10 flex-shrink-0 bg-fluux-sidebar border-b border-fluux-border shadow-sm select-none"
       style={{
         paddingInlineStart: needsTrafficLightInset ? TRAFFIC_LIGHT_INSET : 8,
         paddingInlineEnd: reservesWindowControls ? WINDOW_CONTROLS_WIDTH : 8,
@@ -197,7 +201,8 @@ export const AppBar = memo(function AppBar({ onOpenPinned }: AppBarProps = {}) {
           // A bar that has not been measured (zero width) folds nothing: there is no layout to fit.
           availableWidth={barWidth > 0
             ? chipsAvailableWidth({
-                barWidth,
+                // Leave room for the web deployment date, revision and gap.
+                barWidth: barWidth - (!isDesktopShell && deployRevision ? 160 : 0),
                 paddingStart: needsTrafficLightInset ? TRAFFIC_LIGHT_INSET : 8,
                 paddingEnd: reservesWindowControls ? WINDOW_CONTROLS_WIDTH : 8,
                 hasPalettePill: !isTitleBar,
@@ -211,7 +216,8 @@ export const AppBar = memo(function AppBar({ onOpenPinned }: AppBarProps = {}) {
       ) : (
         /* Global command palette (⌘K) — a plain shortcut pill. Deliberately
            not a magnifier, so it doesn't read as the sidebar's message search. */
-        <div className="flex-1 flex justify-end">
+        <div className="flex flex-1 items-center justify-end gap-3">
+          {!isDesktopShell && deployRevision && <DeployStamp revision={deployRevision} />}
           {/* transition-[background-color], not transition-colors: only the fill
               changes on hover. Transitioning border-color makes the full-opacity
               fluux-bg border lag the instant theme-variable swap, so the stale
