@@ -271,6 +271,7 @@ export const MessageToolbar = memo(function MessageToolbar({
         <button
           type="button"
           key={emoji}
+          data-message-quick-reaction={emoji}
           disabled={!onReaction}
           onClick={(e: React.MouseEvent) => {
             if (onReaction && !myReactions.includes(emoji)) {
@@ -345,7 +346,6 @@ export const MessageToolbar = memo(function MessageToolbar({
       </div>
       )}
 
-      {/* Reply button - hidden for last message */}
       {slots.reply && (
         <Tooltip content={t('chat.reply')} position="top" disabled={showReactionPicker || showMoreMenu}>
           <button

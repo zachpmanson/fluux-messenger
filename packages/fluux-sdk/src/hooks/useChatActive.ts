@@ -11,7 +11,7 @@ import { chatSelectors } from '../stores/chatSelectors'
 import { useChatStore, useConnectionStore } from '../react/storeHooks'
 import { useXMPPContext } from '../provider'
 import type { Conversation, HistoryQueryState, Message } from '../core'
-import { NS_MAM } from '../core/namespaces'
+import { connectionSelectors } from '../stores/connectionSelectors'
 import { useChatActions } from './useChatActions'
 import { createContinueCatchUp } from './shared'
 import { getGapList } from '../stores/shared/mamGap'
@@ -85,6 +85,7 @@ export function useChatActive() {
   // --- Active conversation state (focused selectors) ---
 
   const activeConversationId = useChatStore((s) => s.activeConversationId)
+  const openingReadAnchor = useChatStore((s) => s.openingReadAnchor?.conversationId === s.activeConversationId ? s.openingReadAnchor : undefined)
   const activeMessageIngressVersion = useChatStore((s) => getMessageIngressVersion('chat', s.activeConversationId))
 
   // Use focused selectors from separated entity/meta maps to avoid re-renders
@@ -174,9 +175,7 @@ export function useChatActive() {
   const targetMessageId = useChatStore((s) => s.targetMessageId)
 
   // XEP-0313: MAM support
-  const supportsMAM = useConnectionStore((s) => {
-    return s.serverInfo?.features?.includes(NS_MAM) ?? false
-  })
+  const supportsMAM = useConnectionStore(connectionSelectors.archiveSupport) ?? false
 
   // Get MAM query state for active conversation (individual fields for granularity)
   const mamIsLoading = useChatStore((s) => {
@@ -240,8 +239,9 @@ export function useChatActive() {
       const isRetryOccurrence = (candidate: Message) => account.isCurrent() &&
         candidate.conversationId === conversationId && candidate.from === message.from && candidate.isOutgoing === message.isOutgoing &&
         isMessageRow(candidate, ref) && candidate.stanzaId === message.stanzaId &&
+        candidate.ownArchiveId === message.ownArchiveId && candidate.ownArchiveBy === message.ownArchiveBy &&
         // A new archive ID settles delivery. Without one, do not rely on a reused client ID alone.
-        (!!ref.stanzaId || (+candidate.timestamp === +message.timestamp &&
+        (!!(ref.ownArchiveId || ref.stanzaId) || (+candidate.timestamp === +message.timestamp &&
           (ref.originId ? candidate.originId === ref.originId : !candidate.originId && candidate.body === message.body)))
       for (const pending of pendingRetryRestores) {
         if (pending(message)) pendingRetryRestores.delete(pending)
@@ -261,7 +261,7 @@ export function useChatActive() {
         // Cache handoff can copy the resident row. Restore only the same
         // occurrence, not a replacement or a newer retry/delivery result.
         const current = chatStore.getState()
-        const row = current.getMessage(conversationId, { id: ref.id, stanzaId: ref.stanzaId, originId: ref.originId })
+        const row = current.getMessage(conversationId, { ...ref, stanzaId: ref.stanzaId, originId: ref.originId })
         if (pendingRetryRestores.has(isRetryOccurrence) && row && isRetryOccurrence(row) && !row.deliveryError && !row.isRetracted) {
           current.updateMessage(conversationId, row, { deliveryError: message.deliveryError })
         }
@@ -389,6 +389,7 @@ export function useChatActive() {
       firstNewMessageIsProvisional: activeFirstNewMessageIsProvisional,
       firstNewMessageCount: activeFirstNewMessageCount,
       readPointerRow: activeReadPointerRow,
+      openingReadAnchor,
       activeMessages,
       activeMessageIngressVersion,
       activeTypingUsers,
@@ -401,7 +402,7 @@ export function useChatActive() {
     }),
     [
       activeConversationId, activeConversation, activeFirstNewMessageRow, activeFirstNewMessageIsProvisional,
-      activeFirstNewMessageCount, activeReadPointerRow, activeMessages, activeMessageIngressVersion,
+      activeFirstNewMessageCount, activeReadPointerRow, openingReadAnchor, activeMessages, activeMessageIngressVersion,
       activeTypingUsers, activeAnimation, targetMessageId, supportsMAM, activeHistoryState,
       activeWindowAtLiveEdge, actions,
     ]

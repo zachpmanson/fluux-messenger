@@ -1,18 +1,17 @@
 import { iosHaptic } from '@/platform/ios/haptics'
-import { editableForward } from '../utils/forwardMessage'
 import { isSpamModerated } from '@/utils/spamModeration'
 import { SpamModerationOption } from './SpamModerationOption'
-import { RoomReadBadge } from './RoomReadMarkers'
+import { RoomReadBadge, roomReadMarkerPresentation } from './RoomReadMarkers'
 import { useXMPPContext, type GapInterval, type MessageRowRef, type PresenceShow, type RoomReadMarkers } from '@fluux/sdk'
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useSyncExternalStore, memo, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { shallow } from 'zustand/shallow'
 import { useTranslation } from 'react-i18next'
 import { detectRenderLoop } from '@/utils/renderLoopDetector'
-import { getRoomModerationId, archiveReference, senderReference, useRoomActive, usePolls, useRoomModeration, useRoomManagement, useRoomEntity, useContactIdentities, getBareJid, generateConsistentColorHexSync, createMessageLookup, useReferencedMessage, useRoomMessageSnapshots, resolveRoomMessageSnapshot, isMessageFromIgnoredUser, isReplyToIgnoredUser, filterIgnoredReactions, canKick, canBan, getAvailableAffiliations, getAvailableRoles, getMyReactions, WhisperCounterpartGoneError, getStorageScopeJid, type RoomMessage, type Room, type RoomOccupant, type MentionReference, type ChatStateNotification, type ContactIdentity, type FileAttachment, type RoomAffiliation, type RoomRole, type PollData } from '@fluux/sdk'
+import { getRoomModerationId, archiveReference, senderReference, useRoomActive, usePolls, useRoomModeration, useRoomManagement, useRoomEntity, useContactIdentities, getBareJid, generateConsistentColorHexSync, createMessageLookup, useReferencedMessage, useRoomMessageSnapshots, resolveRoomMessageSnapshot, isMessageFromIgnoredUser, isReplyToIgnoredUser, filterIgnoredReactions, canKick, canBan, getAvailableAffiliations, getAvailableRoles, getMyReactions, WhisperCounterpartGoneError, getStorageScopeJid, editableForward, type RoomMessage, type QuotedMessage, type Room, type RoomOccupant, type MentionReference, type ChatStateNotification, type ContactIdentity, type FileAttachment, type RoomAffiliation, type RoomRole, type PollData } from '@fluux/sdk'
 import { useConnectionStore, useIgnoreStore, useRoomStore } from '@fluux/sdk/react'
 import { connectionStore, ignoreStore, roomStore, type IgnoredUser } from '@fluux/sdk/stores'
-import { useMessageHoverState, useConversationDraft, useTimeFormat, useContextMenu, useWhisperCounterpartPresent, useRoomOccupantCountBelow, isSmallScreen } from '@/hooks'
+import { useMessageHoverState, useConversationDraft, useTimeFormat, useContextMenu, useWhisperCounterpartPresent, useRoomOccupantCountBelow, occupantsCoverRoom } from '@/hooks'
 import { MessageBubble, MessageList, RoomSystemLine, shouldShowAvatar, groupHeaderIndex, whisperThreadPosition, whisperCounterpartPresent, resolveWhisperTarget, decideWhisperSend, decideChatStateRoute, buildReplyContext, canClosePoll, PollBanner, type WhisperThreadPosition, type WhisperTarget } from './conversation'
 import type { FindOnPageHandle } from '@/hooks/useFindOnPage'
 import { selectSelfOccupant, stableNickSet, resolveRoomSender, resolveReplyAvatar, resolveRoomAvatar, resolveSenderColor, rememberRoomNickIdentities, resolveRoomMentionColors, type RoomNickIdentity } from './conversation/roomSenderResolution'
@@ -256,7 +255,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
     kind: 'room',
     supportsThreadCollapse: true,
     id: activeRoom?.jid,
-    // The list, find, selection and last row skip ignored and spam rows; the last editable message does not
+    // The list, find and selection skip ignored and spam rows; the last editable message does not.
     displayMessages: timelineMessages,
     allMessages: activeMessages,
     readAllMessages: readActiveRoomMessages,
@@ -364,6 +363,13 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   // Replying to a whisper stays private: re-enter whisper mode with that counterpart
   // instead of staging a public reply (which would leak the private text into the room).
   const handleReplyToMessage = useCallback((message: RoomMessage) => {
+    const currentRoom = activeRoomRef.current
+    if (!currentRoom || selectRoomMembershipPhase(currentRoom) !== 'joined' || message.isRetracted) return
+    // Public Reply waits for an explicit private-mode exit, which owns discarding private text and files.
+    if (thread.composerProps.editingMessage || (whisperTarget && !message.isPrivate)) {
+      composerHandleRef.current?.focus()
+      return
+    }
     if (message.isPrivate && message.whisperWith) {
       // Only continue a private thread if the counterpart is still in the room —
       // replying to a recycled or absent nick would leak the private text.
@@ -378,7 +384,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
     } else {
       setReplyingTo(message)
     }
-  }, [enterWhisperMode, setReplyingTo, addToast, t])
+  }, [enterWhisperMode, setReplyingTo, addToast, t, whisperTarget, thread.composerProps.editingMessage, composerHandleRef])
 
   // Clear bulk moderation and whisper state when the room changes. The thread clears the
   // staged reply, edit, attachment and selection in its own effect.
@@ -505,14 +511,14 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
             if (!target) return sendMessage(conversationId, body, options)
             const message = readRoomThreadReply(account, selection, target)
             if (!message) throw new Error('Thread reply target unavailable')
-            const { id, from, nick, body: quotedBody } = message
+            const quoted = { ...message, stanzaId: target.stanzaId, isPrivate: false } satisfies QuotedMessage
             return sendMessage(conversationId, body, {
               ...options,
-              replyTo: { id, stanzaId: target.stanzaId, to: from, fallback: { author: nick, body: quotedBody } },
+              replyTo: { message: quoted },
               validateRoomThreadQuoteBeforeWrite: () => {
                 if (connectionStore.getState().status !== 'online') return false
                 const current = readRoomThreadReply(account, selection, target)
-                return current?.id === id && current.from === from && current.nick === nick && current.body === quotedBody
+                return current?.id === quoted.id && current.from === quoted.from && current.nick === quoted.nick && current.body === quoted.body
               },
             })
           } : undefined,
@@ -588,6 +594,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
               closePoll={closePoll}
 
               onReply={handleReplyToMessage}
+              publicReplyDisabled={!!whisperTarget}
               typingUsers={filteredTypingUsers}
               retractMessage={retractMessage}
               moderateMessage={moderateMessage}
@@ -669,10 +676,10 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
             setShowOccupants(true)
           } : undefined,
           render: (panel, closeThread, docked) => {
-            if (!panel && (!showOccupants || isSmallScreen())) return null
+            if (!panel && (!showOccupants || occupantsCoverRoom())) return null
             return <>
               {/* Under lg the shared accessory is a drawer; mobile Threads cover the view.
-                  Mobile Members still use the layout's existing navigable pane. */}
+                  When Members cover the room they use the layout's navigable pane. */}
               <button
                 type="button"
                 aria-hidden="true"
@@ -893,7 +900,8 @@ export const RoomMessageList = memo(function RoomMessageList({
   onReply,
   onEdit,
   lastOutgoingMessageId,
-  lastMessageId,
+  replyDisabled = false,
+  publicReplyDisabled = false,
   typingUsers,
   activeReactionPickerMessageId = null,
   onReactionPickerChange,
@@ -965,7 +973,8 @@ export const RoomMessageList = memo(function RoomMessageList({
   onReply?: (message: RoomMessage) => void
   onEdit?: (message: RoomMessage) => void
   lastOutgoingMessageId?: string | null
-  lastMessageId?: string | null
+  replyDisabled?: boolean
+  publicReplyDisabled?: boolean
   typingUsers?: string[]
   activeReactionPickerMessageId?: string | null
   onReactionPickerChange?: (messageId: string, isOpen: boolean) => void
@@ -1006,8 +1015,9 @@ export const RoomMessageList = memo(function RoomMessageList({
   isCatchingUp?: boolean
 }) {
   const loadedMessageCount = suppliedLoadedMessageCount === undefined ? messages.length : suppliedLoadedMessageCount
-  const sharingSnapshot = useCallback(() => peerReadMarkers?.isEnabledFor(room.jid) ?? false, [peerReadMarkers, room.jid])
-  const collectViews = useSyncExternalStore(peerReadMarkers?.subscribe ?? noPeerMarkerSubscription, sharingSnapshot)
+  const sharingSnapshot = useCallback(() => peerReadMarkers ? roomReadMarkerPresentation(peerReadMarkers, room.jid) : 'hide', [peerReadMarkers, room.jid])
+  const readMarkerPresentation = useSyncExternalStore(peerReadMarkers?.subscribe ?? noPeerMarkerSubscription, sharingSnapshot)
+  const collectViews = readMarkerPresentation === 'show'
   useEffect(() => peerReadMarkers?.watchConsent(room.jid), [peerReadMarkers, room.jid])
   const threadPreview = threadListId !== undefined
   const threadListHandle = useRef<MessageListHandle>(null)
@@ -1185,7 +1195,7 @@ export const RoomMessageList = memo(function RoomMessageList({
 
     return (
       <RoomMessageBubbleWrapper
-        peerReadMarkers={collectViews ? peerReadMarkers : undefined}
+        peerReadMarkers={readMarkerPresentation === 'hide' ? undefined : peerReadMarkers}
         message={msg}
         threadPreview={threadPreview}
         rowId={rowId}
@@ -1225,7 +1235,7 @@ export const RoomMessageList = memo(function RoomMessageList({
         onReply={onReply}
         onEdit={onEdit}
         isLastOutgoing={rowId === lastOutgoingMessageId}
-        isLastMessage={rowId === lastMessageId}
+        replyDisabled={replyDisabled || membershipPhase !== 'joined' || (publicReplyDisabled && !msg.isPrivate)}
         hideToolbar={activeReactionPickerMessageId !== null && activeReactionPickerMessageId !== rowId}
         onReactionPickerChange={onReactionPickerChange}
         retractMessage={retractMessage}
@@ -1364,7 +1374,7 @@ interface RoomMessageBubbleWrapperProps {
   onReply?: (message: RoomMessage) => void
   onEdit?: (message: RoomMessage) => void
   isLastOutgoing: boolean
-  isLastMessage: boolean
+  replyDisabled?: boolean
   hideToolbar?: boolean
   // Receives the row's own id so the parent can pass a STABLE handler (id bound here).
   onReactionPickerChange?: (messageId: string, isOpen: boolean) => void
@@ -1441,7 +1451,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
   onReply,
   onEdit,
   isLastOutgoing,
-  isLastMessage,
+  replyDisabled,
   hideToolbar,
   onReactionPickerChange,
   retractMessage,
@@ -1473,17 +1483,56 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
   const [moderateReason, setModerateReason] = useState('')
   const [banAfterModerate, setBanAfterModerate] = useState(false)
 
-  const confirmModeration = () => {
-    const stanzaId = getRoomModerationId(message)
-    if (!canModerateMsg || message.roomJid !== roomJid || !stanzaId || message.isRetracted) return
+  const [moderateError, setModerateError] = useState<string | null>(null)
+  const [moderateBusy, setModerateBusy] = useState(false)
+  // A removal can hide this row (Spam removals are filtered from the list) before the
+  // ban answers; a failure then has no dialog left to show in and goes to a toast.
+  // Re-armed in the effect body so StrictMode's cleanup/re-run keeps it true.
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+  const reportModerateError = (message: string) => {
+    if (mountedRef.current) setModerateError(message)
+    else addToast('error', message)
+  }
+
+  const closeModerateDialog = () => {
     setShowModerateConfirm(false)
-    const reason = moderateReason.trim() || undefined
     setModerateReason('')
-    void moderateMessage?.(roomJid, stanzaId, reason)
-    if (banAfterModerate && senderBareJidForBan) {
-      void setAffiliation?.(roomJid, senderBareJidForBan, 'outcast', reason)
-    }
     setBanAfterModerate(false)
+    setModerateError(null)
+  }
+
+  // The ban follows the removal and only if it succeeded: banning for a message
+  // that could not be removed would punish the sender with nothing taken down.
+  // The dialog stays open on failure so the error is read where it was caused.
+  const confirmModeration = async () => {
+    const stanzaId = getRoomModerationId(message)
+    if (moderateBusy || !canModerateMsg || !moderateMessage || message.roomJid !== roomJid || !stanzaId || message.isRetracted) return
+    const reason = moderateReason.trim() || undefined
+    setModerateBusy(true)
+    setModerateError(null)
+    try {
+      try {
+        await moderateMessage(roomJid, stanzaId, reason)
+      } catch {
+        reportModerateError(t('chat.failedToDeleteMessage'))
+        return
+      }
+      if (banAfterModerate && canBanUser && senderBareJidForBan && setAffiliation) {
+        try {
+          await setAffiliation(roomJid, senderBareJidForBan, 'outcast', reason)
+        } catch {
+          reportModerateError(t('rooms.banError'))
+          return
+        }
+      }
+      if (mountedRef.current) closeModerateDialog()
+    } finally {
+      if (mountedRef.current) setModerateBusy(false)
+    }
   }
 
   // Delete own message confirmation state
@@ -1558,7 +1607,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
     (originalMsg, fallbackId) => {
       if (originalMsg) return originalMsg.nick
       // For rooms, fallbackId is the full JID like room@server/nick - extract nick
-      return fallbackId ? fallbackId.split('/').pop() || 'Unknown' : 'Unknown'
+      return fallbackId?.split('/').pop() || t('contacts.unknown')
     },
     (originalMsg, fallbackId, dark) => {
       // Own messages: use the dedicated AA-safe self color
@@ -1577,6 +1626,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
     // Reply-target avatar resolved to primitives in the list layer (resolveReplyAvatar)
     // and passed in — so this callback reads no `room` and the row memo stays bail-able.
     () => ({ avatarUrl: replyAvatarUrl, avatarIdentifier: replyAvatarIdentifier ?? 'unknown' }),
+    t,
     isDarkMode
   )
 
@@ -1672,7 +1722,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
         showToolbarForSelection={showToolbarForSelection}
         hideToolbar={hideToolbar}
         isLastOutgoing={isLastOutgoing}
-        isLastMessage={isLastMessage}
+        replyDisabled={replyDisabled}
         isDarkMode={isDarkMode}
         isHovered={isHovered}
         onMouseEnter={() => onMouseEnter?.(rowId)}
@@ -1695,7 +1745,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
         onReaction={supportsReactions && sendReaction ? handleReaction : undefined}
         getReactorName={getReactorName}
         getReactorDetails={(reactorId) => reactorDetails[reactorId]}
-        canModerate={canModerateMsg}
+        canModerate={canModerateMsg && !!moderateMessage}
         supportsMAM={supportsMAM}
         isIrcGateway={isIrcGateway}
         onReply={() => onReply?.(message)}
@@ -1703,12 +1753,13 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
         onDelete={async () => {
           if (message.isOutgoing) {
             setShowDeleteConfirm(true)
-          } else if (canModerateMsg && getRoomModerationId(message)) {
+          } else if (canModerateMsg && moderateMessage && getRoomModerationId(message)) {
             setShowModerateConfirm(true)
           }
         }}
         onMediaLoad={onMediaLoad}
         replyContext={replyContext}
+        roomQuotePending={!threadPreview && message.replyTo && !message.isRetracted ? replyTarget === null : undefined}
         mentions={message.mentions}
         nickname={myNick}
         knownNicks={knownNicks}
@@ -1749,11 +1800,9 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
       {/* Moderation confirmation dialog */}
       {showModerateConfirm && (
         <ModalOverlay
-          onClose={() => {
-            setShowModerateConfirm(false)
-            setModerateReason('')
-            setBanAfterModerate(false)
-          }}
+          onClose={closeModerateDialog}
+          dismissable={!moderateBusy}
+          onEscape={moderateBusy ? () => {} : undefined}
           panelClassName="p-4"
         >
           {({ close }) => (
@@ -1763,11 +1812,10 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
             {onModerateSender && message.occupantId && getRoomModerationId(message) && (
               <button
                 type="button"
+                disabled={moderateBusy}
                 className="w-full px-3 py-2 mb-3 rounded-lg border border-fluux-brand text-fluux-brand text-sm text-start [overflow-wrap:anywhere] hover:bg-fluux-selection transition-colors"
                 onClick={() => {
-                  setShowModerateConfirm(false)
-                  setModerateReason('')
-                  setBanAfterModerate(false)
+                  closeModerateDialog()
                   onModerateSender(message, moderateReason.trim() || undefined)
                 }}
               >
@@ -1783,7 +1831,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
                   value={moderateReason}
                   onChange={(e) => setModerateReason(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') confirmModeration()
+                    if (e.key === 'Enter') void confirmModeration()
                   }}
                   placeholder={t('chat.moderateReasonPlaceholder')}
                   className="w-full px-3 py-2 text-sm bg-fluux-bg border border-fluux-border rounded-lg text-fluux-text placeholder:text-fluux-muted"
@@ -1791,7 +1839,7 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
                 />
               </div>
             </div>
-            {canBanUser && senderBareJidForBan && (
+            {canBanUser && senderBareJidForBan && setAffiliation && (
               <label className="flex items-center gap-2 mb-4 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1802,18 +1850,22 @@ const RoomMessageBubbleWrapper = memo(function RoomMessageBubbleWrapper({
                 <span className="text-sm text-fluux-text">{t('chat.moderateAndBan')}</span>
               </label>
             )}
+            {moderateError && (
+              <p role="alert" className="mb-3 text-sm text-fluux-red">{moderateError}</p>
+            )}
             <div className="flex gap-2 justify-end">
               <button
                 type="button"
                 onClick={close}
+                disabled={moderateBusy}
                 className="px-4 py-2 text-sm text-fluux-text bg-fluux-hover hover:bg-fluux-active rounded-lg transition-colors"
               >
                 {t('common.cancel')}
               </button>
               <button
                 type="button"
-                onClick={confirmModeration}
-                disabled={!canModerateMsg || !getRoomModerationId(message) || message.isRetracted}
+                onClick={() => void confirmModeration()}
+                disabled={moderateBusy || !canModerateMsg || !moderateMessage || !getRoomModerationId(message) || message.isRetracted}
                 className="px-4 py-2 text-sm text-white bg-fluux-red hover:bg-[color-mix(in_srgb,var(--fluux-status-error),black_10%)] rounded-lg transition-colors"
               >
                 {t('chat.moderateMessage')}
@@ -1835,7 +1887,7 @@ interface RoomMessageInputProps {
   onRegisterDraftResume?: RegisterDraftResume
   roomJid: string
   textareaRef?: React.RefObject<ComposerInputElement | null>
-  sendMessage: (roomJid: string, body: string, options?: { replyTo?: { id: string; to: string; fallback?: { author: string; body: string } }; references?: MentionReference[]; attachment?: FileAttachment }) => Promise<string>
+  sendMessage: (roomJid: string, body: string, options?: { replyTo?: { message: QuotedMessage }; references?: MentionReference[]; attachment?: FileAttachment }) => Promise<string>
   sendCorrection: (roomJid: string, messageId: string, newBody: string, attachment?: FileAttachment) => Promise<void>
   retractMessage: (roomJid: string, messageId: string) => Promise<void>
   sendChatState: (roomJid: string, state: ChatStateNotification) => Promise<void>
@@ -2070,7 +2122,7 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
     occupants,
     currentSubject: entity?.subject,
     onOpenHelp: () => setHelpOpen(true),
-    sendEasterEgg: (jid, _kind, animation) => { void sendEasterEgg(jid, animation) },
+    sendEasterEgg,
   })
   const { resolveInput, classifyInput } = useSlashCommands(commandContext)
   const commandMenu = useCommandMenu(text, cursorPosition, 'room', commandSelf)
@@ -2215,17 +2267,12 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
     if (getStorageScopeJid() !== sendingAccount) return false
     const sendReply = replyingTo ? await resolveRoomMessageSnapshot(replyingTo) : undefined
     const sendReplyIsSpam = !!sendReply && isSpamModerated(sendReply)
-    // Include reply info if replying to a message
-    // SDK resolves stanzaId vs id for the protocol reference (XEP-0461)
-    let replyTo: { id: string; stanzaId?: string; to: string; fallback?: { author: string; body: string } } | undefined
-    if (sendReply && !sendReplyIsSpam) {
-      replyTo = {
-        id: sendReply.id,
-        stanzaId: sendReply.stanzaId,
-        to: sendReply.from,
-        fallback: { author: sendReply.nick, body: replyingTo!.body }
-      }
-    }
+    // The quoted text and its protection stay those of the row that was replied to: a later
+    // cleartext revision must not unmark older protected text. The stored row supplies the reference.
+    const replyTo = sendReply && !sendReplyIsSpam
+      ? { message: { ...replyingTo!, id: sendReply.id, stanzaId: sendReply.stanzaId, from: sendReply.from,
+          isPrivate: replyingTo!.isPrivate === true } }
+      : undefined
 
     // The body is the file URL if no text was entered, otherwise the user's text
     const body = sendText || attachment?.url || ''
@@ -2396,13 +2443,13 @@ const RoomMessageInputContent = memo(function RoomMessageInputContent({
           return consumeDraft(() => !whisperTarget || whisperDraftGeneration.current === privateGeneration)
         }}
         onSend={(sendText) => trackSend(handleSend(sendText))}
-        onSendEasterEgg={(animation) => sendEasterEgg(roomJid, animation)}
         onCreatePoll={() => setShowPollCreator(true)}
         onSendTypingState={handleTypingState}
         typingNotificationsEnabled={shouldSendTypingNotifications}
         resolveInput={resolveInput}
         classifyInput={classifyInput}
         commandsEnabled={!whisperTarget}
+        privateDraft={!!whisperTarget}
         value={text}
         onValueChange={handleValueChange}
         onSelectionChange={setCursorPosition}

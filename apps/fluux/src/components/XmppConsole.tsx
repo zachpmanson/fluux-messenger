@@ -259,7 +259,7 @@ export function XmppConsole() {
 
   // Keyboard navigation for log entries
   const handleLogKeyDown = (e: React.KeyboardEvent) => {
-    if (filteredEntries.length === 0) return
+    if (e.defaultPrevented || filteredEntries.length === 0) return
 
     const currentIndex = selectedEntryId
       ? filteredEntries.findIndex((entry) => entry.id === selectedEntryId)
@@ -326,8 +326,8 @@ export function XmppConsole() {
     }
   }, [entries, autoScroll, isOpen, filteredEntries.length, virtualizer])
 
-  // Scroll to bottom instantly when console opens and focus the log area
-  // Uses refs to avoid re-triggering on every new entry or virtualizer change.
+  // Opening scroll still runs when a newer dialog owns focus.
+  // Refs avoid re-triggering opening behavior for new entries or virtualizer changes.
   const filteredEntriesLengthRef = useRef(filteredEntries.length)
   filteredEntriesLengthRef.current = filteredEntries.length
   const virtualizerRef = useRef(virtualizer)
@@ -339,7 +339,10 @@ export function XmppConsole() {
         if (filteredEntriesLengthRef.current > 0) {
           virtualizerRef.current.scrollToIndex(filteredEntriesLengthRef.current - 1, { align: 'end' })
         }
-        packetsContainerRef.current?.focus()
+        // A dialog can take focus between console opening and this frame.
+        if (!document.activeElement?.closest('[data-modal="true"]')) {
+          packetsContainerRef.current?.focus()
+        }
       })
     }
   }, [isOpen])
@@ -492,6 +495,7 @@ export function XmppConsole() {
 
   return (
     <div
+      data-xmpp-console
       className="bg-fluux-sidebar border-t border-fluux-bg flex flex-col flex-shrink-0"
       style={{ height }}
     >

@@ -7,6 +7,7 @@ import { render, act } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   useMessageListScroll,
+  type UseMessageListScrollOptions,
   type UseMessageListScrollResult,
 } from './useMessageListScroll'
 import { scrollStateManager } from '@/utils/scrollStateManager'
@@ -32,7 +33,7 @@ interface HarnessHandle {
   getScrollTop: () => number
 }
 
-interface HookHarnessProps {
+interface HookHarnessProps extends Pick<UseMessageListScrollOptions, 'canonicalTimeline' | 'syncedAnchor' | 'projectSavedAnchor'> {
   conversationId: string
   ids: string[]
   messageCount?: number
@@ -74,7 +75,10 @@ function HookHarness({
   ids,
   messageCount,
   firstNewRowId,
+  canonicalTimeline,
   readPointerId,
+  syncedAnchor,
+  projectSavedAnchor,
   targetMessageId,
   clearFirstNewMessageId,
   onLoadAround,
@@ -95,7 +99,11 @@ function HookHarness({
     messageCount: messageCount ?? ids.length,
     firstMessageId: ids[0],
     firstNewMessageId: firstNewRowId,
+    canonicalTimeline,
+    residentRowIndex: canonicalTimeline ? rowId => ids.indexOf(rowId) : undefined,
     readPointerId,
+    syncedAnchor,
+    projectSavedAnchor,
     targetMessageId,
     clearFirstNewMessageId,
     onLoadAround,
@@ -371,6 +379,74 @@ describe('useMessageListScroll saved-position restore', () => {
     expect(handle?.scrollTopSets).not.toContain(200)
     expect(handle?.getScrollTop()).toBe(handle!.scroller.scrollHeight - handle!.scroller.clientHeight)
     expect(scrollStateManager.getSavedScrollTop('synced-live-edge')).toBeNull()
+  })
+
+  it.each([true, false])('does not jump to the edge for a folded synced anchor (projectable: %s)', (projectable) => {
+    const conversationId = 'folded-synced-anchor'
+    const flush = installDeferredRaf()
+    const onLoadAround = vi.fn()
+    let handle: HarnessHandle | undefined
+
+    render(
+      <HookHarness
+        conversationId={conversationId}
+        ids={manyIds().slice(0, -1)}
+        canonicalTimeline={{
+          dividerId: undefined,
+          tailId: 'msg-19',
+          arrival: { count: 20, rowId: 'msg-19', outgoing: false },
+        }}
+        readPointerId="msg-19"
+        syncedAnchor={{ conversationId, messageId: 'msg-19' }}
+        projectSavedAnchor={rowId => projectable && rowId === 'msg-19' ? 'msg-18' : undefined}
+        onLoadAround={onLoadAround}
+        initialScrollTop={175}
+        rowShift={0}
+        onReady={next => { handle = next }}
+      />,
+    )
+    flush()
+
+    expect(handle?.getScrollTop()).toBe(projectable ? 19 * 40 - 500 : 175)
+    expect(onLoadAround).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { placement: 'resident', visibleCount: 19, projectedId: undefined, expectedScrollTop: 19 * 40 - 500 },
+    { placement: 'projected', visibleCount: 18, projectedId: 'msg-17', expectedScrollTop: 18 * 40 - 500 },
+    { placement: 'unavailable', visibleCount: 18, projectedId: undefined, expectedScrollTop: 175 },
+  ])('positions entry with a folded unread divider (synced anchor: $placement)', ({
+    visibleCount, projectedId, expectedScrollTop,
+  }) => {
+    const conversationId = 'synced-anchor-with-folded-divider'
+    const flush = installDeferredRaf()
+    const onLoadAround = vi.fn()
+    let handle: HarnessHandle | undefined
+
+    // A synced opening may know a first unread row before a gap. The divider is canonical,
+    // but its reply is folded, so there is no inline firstNewRowId to position to.
+    render(
+      <HookHarness
+        conversationId={conversationId}
+        ids={manyIds().slice(0, visibleCount)}
+        canonicalTimeline={{
+          dividerId: 'msg-19',
+          tailId: 'msg-19',
+          arrival: { count: 20, rowId: 'msg-19', outgoing: false },
+        }}
+        readPointerId="msg-18"
+        syncedAnchor={{ conversationId, messageId: 'msg-18' }}
+        projectSavedAnchor={rowId => rowId === 'msg-18' ? projectedId : undefined}
+        onLoadAround={onLoadAround}
+        initialScrollTop={175}
+        rowShift={0}
+        onReady={next => { handle = next }}
+      />,
+    )
+    flush()
+
+    expect(handle?.getScrollTop()).toBe(expectedScrollTop)
+    expect(onLoadAround).not.toHaveBeenCalled()
   })
 
   it('keeps a deliberate saved position when its read pointer was already at the live edge', () => {

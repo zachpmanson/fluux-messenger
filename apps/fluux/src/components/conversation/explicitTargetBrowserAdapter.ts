@@ -1,3 +1,4 @@
+import { noteScrollWrite } from './scrollGestureTelemetry'
 import type { MessageVirtualizer } from './messageVirtualizer'
 import type {
   ExplicitTargetExecutor,
@@ -215,7 +216,10 @@ export class ExplicitTargetBrowserAdapter {
       const before = scroller.scrollTop
       if (correction !== 0) {
         if (virtualizer) virtualizer.scrollToOffset(before + correction, { owner: lease.owner })
-        else scroller.scrollTop = before + correction
+        else {
+          scroller.scrollTop = before + correction
+          noteScrollWrite('navigation')
+        }
       }
       wrote = scroller.scrollTop !== before
     } else if (index !== null && virtualizer) {
@@ -225,6 +229,7 @@ export class ExplicitTargetBrowserAdapter {
       held = write.outcome().status === 'queued'
     } else {
       element?.scrollIntoView({ block: 'center' })
+      noteScrollWrite('navigation')
     }
     const scrollTop = scroller.scrollTop
     const distanceFromBottom =

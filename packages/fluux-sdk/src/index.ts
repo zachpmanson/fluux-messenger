@@ -105,6 +105,8 @@ export { useIgnore } from './hooks/useIgnore'
 export { useSavedMessages, useSavedCountInConversation } from './hooks/useSavedMessages'
 export type { SaveResult } from './hooks/useSavedMessages'
 export type { SavedMessage } from './core/types/saved'
+export type { PinnedConversation } from './core/types/pinned'
+export { pinnedStore, clearPinnedLocalData } from './stores/pinnedStore'
 export { savedStore, findSavedEntry, selectSavedInConversation, clearSavedLocalData } from './stores/savedStore'
 export { writeSealHint as setSavedSealing } from './utils/savedSealHint'
 export { canSaveMessage, buildSavedMessage } from './utils/savedMessageBuilder'
@@ -229,7 +231,7 @@ export type { CacheMigrationProgress, CacheMigrationState } from './stores/cache
 // issues in some environments (e.g., Tauri WebView).
 
 // Granular selectors for reduced re-renders (use with shallow comparison)
-export { chatSelectors, roomSelectors, rosterSelectors } from './stores'
+export { chatSelectors, connectionSelectors, roomSelectors, rosterSelectors } from './stores'
 
 // Per-room sidebar activity tone (shared by the icon-rail indicator and the room list)
 export { roomActivityTone } from './stores'
@@ -317,6 +319,8 @@ export type {
   Conversation,
   ReplyInfo,
   ReplyTarget,
+  QuotedMessage,
+  ForwardMessageOptions,
   SendMessageOptions,
   ChatStateNotification,
 
@@ -552,7 +556,7 @@ export type {
 // =============================================================================
 
 // Utility functions
-export { getLastSeenInfo, getPresenceLabel, getStatusText } from './utils/lastSeen'
+export { getLastSeenInfo } from './utils/lastSeen'
 export type { LastSeenInfo } from './utils/lastSeen'
 
 // Presence utilities
@@ -570,6 +574,8 @@ export {
   resolveMessageReference,
   archiveReference,
   archiveIdentityConflict,
+  chatArchivePair,
+  sameChatMessage,
   canonicalReference,
   createMessageLookup,
   findMessageById,
@@ -658,10 +664,12 @@ export {
 export type { ConsistentColorOptions } from './core/consistentColor'
 
 // Message preview utilities
-export { getAttachmentEmoji, formatMessagePreview, stripReplyQuote } from './utils/messagePreview'
+export { getAttachmentEmoji, getMessagePreview, stripReplyQuote } from './utils/messagePreview'
 export { stripQuotedLines } from './utils/previewQuotes'
-export type { AttachmentDisplay } from './utils/messagePreview'
+export type { AttachmentDisplay, AttachmentKind, MessagePreview } from './utils/messagePreview'
 export { forwardedCopyQuoteRange } from './utils/forwardedCopyQuote'
+export { editableForward, forwardFallbackRange, forwardQuoteText, forwardRequiresEncryption, isReadableSource, withoutForwardFallback } from './utils/forwardMessage'
+export { isEncryptedSource } from './utils/encryptedSource'
 export { isPreviewableMessage } from './stores/shared/lastMessageUtils'
 
 // Configuration constants
@@ -704,10 +712,11 @@ export type { XMPPStanzaError, XMPPErrorType } from './utils/xmppError'
 // app owns its own notification coalescer, and the SDK keeps an internal copy
 // for side effects (core/mdsSideEffects) via a relative import.
 
-// Transport error classification and humanization
 export { directThreadHeadId } from './utils/directThread'
 export { canSendRoomThread, getRoomThreadSendBlockReason, RoomThreadSendUnconfirmedError, type RoomThreadSendBlockReason } from './core/roomThreadPolicy'
-export { classifyConnectionError, extractTransportErrorClass, humanizeTransportError } from './core/modules/transportErrors'
+
+// Transport error classification and humanization
+export { ConnectionError, classifyConnectionError, extractTransportErrorClass, humanizeTransportError } from './core/modules/transportErrors'
 export type { ConnectionErrorKind } from './core/modules/transportErrors'
 
 // The failures a caller distinguishes by type rather than by message.
@@ -752,7 +761,7 @@ export type { StorageAdapter, SessionState, StoredCredentials, JoinedRoomInfo } 
 export { flush as flushPersistentStorage } from './stores/shared/throttledStorage'
 
 // Proxy adapter for WebSocket-to-TCP bridging (desktop apps)
-export type { ProxyAdapter, ProxyStartResult } from './core/types'
+export type { ProxyAdapter, ProxyStartResult, ConnectionSecurity, TlsAlgorithm, ProxyTlsSnapshot } from './core/types'
 
 // Emoji shortcode utilities (for clients that send :shortcodes: instead of Unicode)
 export { shortcodeToEmoji, convertShortcodes } from './core/emoji'
@@ -776,7 +785,8 @@ export { checkForMention, findMentionRanges, findIrcPrefixRange } from './core/m
 // is tree-shaken out of production app bundles. It is intentionally NOT
 // re-exported here — see src/demo/index.ts.
 
-export { setMeasurementEnabled } from './utils/measure'
+export { setMeasurementEnabled, setSlowStageSink } from './utils/measure'
+export type { SlowStageSink } from './utils/measure'
 
 export { isSpamModerated } from './utils/moderation'
 

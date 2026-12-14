@@ -376,7 +376,7 @@ async function threadBadgeTranslations() {
   return i18n
 }
 
-const root = () => document.body.firstElementChild!.firstElementChild as HTMLElement
+const root = () => document.querySelector<HTMLElement>('[data-conversation-thread]')!
 const listProps = () => h.listProps as MessageListProps<Message>
 const composerProps = () => h.composerProps as Record<string, unknown> & {
   replyingTo?: { id: string } | null
@@ -1629,7 +1629,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(baseActive.sendMessage).toHaveBeenCalledExactlyOnceWith(firstId, '🙂 @Bob', {
         threadId: token,
         references: [{ begin: 3, end: 7, type: 'mention', uri: `xmpp:${firstId}/Bob` }],
-        replyTo: { id: selected.id, stanzaId: selected.stanzaId, to: selected.from, fallback: { author: selected.nick, body: selected.body } },
+        replyTo: { message: { ...selected, isPrivate: false } },
         validateRoomThreadQuoteBeforeWrite: expect.any(Function),
       })
       expect(baseActive.sendMessage.mock.calls[0][2].validateRoomThreadQuoteBeforeWrite()).toBe(true)
@@ -1687,7 +1687,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(panel.getByText('Replying to Alice')).toBeVisible()
     })
 
-    if (kind.name === 'room') it.each(['unloaded', 'retracted', 'hidden', 'changed body', 'changed author'])(
+    if (kind.name === 'room') it.each(['unloaded', 'retracted', 'hidden', 'private', 'changed body', 'changed author'])(
       'blocks a pending quote before transport writes when the row is %s', async change => {
         const threadId = 'Exact Token'
         const source = roomMessage('source', { threadId, stanzaId: 'source-room-id' })
@@ -1718,6 +1718,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
         if (change === 'unloaded') h.room!.activeMessages = [anchor]
         if (change === 'retracted') h.room!.activeMessages = [{ ...source, isRetracted: true }, anchor]
         if (change === 'hidden') h.ignored[firstId] = [{ identifier: 'Alice', displayName: 'Alice' }]
+        if (change === 'private') h.room!.activeMessages = [{ ...source, isPrivate: true }, anchor]
         if (change === 'changed body') h.room!.activeMessages = [{ ...source, body: 'New body' }, anchor]
         if (change === 'changed author') h.room!.activeMessages = [{ ...source, nick: 'New name' }, anchor]
         await act(async () => { release() })
@@ -2154,13 +2155,13 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(composerProps().editingMessage).toMatchObject({ id: 'm2' })
     })
 
-    it('drops a staged reply, edit and attachment when another conversation opens', () => {
+    // Issue #61 keeps Reply and Edit exclusive; navigation must still clear either staged mode.
+    it.each(['reply', 'edit'] as const)('drops a staged %s and attachment when another conversation opens', mode => {
       const { rerender } = kind.mount()
-      fireEvent.click(toolButton(rowOf('m1'), 'reply'))
-      fireEvent.click(toolButton(rowOf('m2'), 'pencil'))
+      fireEvent.click(toolButton(rowOf(mode === 'reply' ? 'm1' : 'm2'), mode === 'reply' ? 'reply' : 'pencil'))
       fireEvent.drop(root(), { dataTransfer: { files: [droppedFile()], types: ['Files'] } })
-      expect(composerProps().replyingTo).toBeTruthy()
-      expect(composerProps().editingMessage).toBeTruthy()
+      expect(!!composerProps().replyingTo).toBe(mode === 'reply')
+      expect(!!composerProps().editingMessage).toBe(mode === 'edit')
       expect(composerProps().pendingAttachment).toBeTruthy()
 
       const view = () => (kind.name === 'chat' ? <ChatView /> : <RoomView />)

@@ -1,15 +1,17 @@
-import { memo, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type SyntheticEvent } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type SyntheticEvent } from 'react'
 import { useNavigate, useLocation, useNavigationType } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { useIsDesktop } from '@/hooks/useIsDesktop'
-import { useHasHover } from '@/hooks/useHasHover'
+import { useAppBarShown } from '@/hooks/usePinnedConversations'
 import { useFullscreen } from '@/hooks/useFullscreen'
 import { useModalStore } from '@/stores/modalStore'
 import { platform } from '@/platform'
 import { useCustomWindowChrome } from '@/platform/windowChrome'
 import { formatWindowTitle, useNativeWindowTitle, useOpenConversationName } from '@/hooks/useWindowTitle'
 import { WINDOW_CONTROLS_WIDTH } from './WindowControls'
+import { PinnedChips } from './appbar/PinnedChips'
+import { usePinnedStore } from '@fluux/sdk/react'
+import { chipsAvailableWidth } from '@/utils/pinnedBar'
 import { DeployStamp } from './DeployStamp'
 
 const deployRevision = typeof __DEPLOY_REVISION__ === 'string' && /^[a-f0-9]{40}$/.test(__DEPLOY_REVISION__)
@@ -43,6 +45,11 @@ function WindowTitle() {
   )
 }
 
+export interface AppBarProps {
+  /** Opens a pinned conversation the way the command palette opens a result. */
+  onOpenPinned?: (view: 'messages' | 'rooms', jid: string) => void
+}
+
 /**
  * Desktop window app bar. Contents and platform behaviour are documented in
  * docs/APP_BAR.md.
@@ -53,13 +60,29 @@ function WindowTitle() {
  * the native caption takes the mouse first, so those handlers only run if the
  * webview ignores the drag region.
  */
-export const AppBar = memo(function AppBar() {
-  const isDesktop = useIsDesktop()
-  const hasHover = useHasHover()
+export const AppBar = memo(function AppBar({ onOpenPinned }: AppBarProps = {}) {
+  const shown = useAppBarShown()
   const isFullscreen = useFullscreen()
   const navigate = useNavigate()
   const { t } = useTranslation()
   const toggleModal = useModalStore((s) => s.toggle)
+  const hasPins = usePinnedStore((s) => s.pins.length > 0)
+
+  // The bar's own width decides how many chips fit; the viewport is not enough in a resizable window.
+  const [barEl, setBarEl] = useState<HTMLDivElement | null>(null)
+  const [stampEl, setStampEl] = useState<HTMLSpanElement | null>(null)
+  const [barWidth, setBarWidth] = useState(0)
+  useLayoutEffect(() => {
+    if (!barEl) return
+    // The deployment date arrives after the initial revision-only render.
+    const measure = () => setBarWidth(barEl.getBoundingClientRect().width - (stampEl?.getBoundingClientRect().width ?? 0))
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(barEl)
+    if (stampEl) observer.observe(stampEl)
+    return () => observer.disconnect()
+  }, [barEl, stampEl])
 
   // Read at render time (not module scope) so a test can state a host per case.
   const { shell, os, overlaysNativeWindowControls } = platform()
@@ -105,7 +128,7 @@ export const AppBar = memo(function AppBar() {
   // hidden on touch devices even when they're wide — e.g. a phone in landscape
   // (>768px) or a tablet — where its mouse-sized controls would be hard to tap and
   // the single-pane touch affordances own navigation.
-  if (!isDesktopShell && (!isDesktop || !hasHover)) return null
+  if (!shown) return null
 
   const needsTrafficLightInset = overlaysNativeWindowControls && !isFullscreen
   // Mirrors useWindowControlsVisible: the buttons are not drawn in fullscreen.
@@ -140,6 +163,7 @@ export const AppBar = memo(function AppBar() {
 
   return (
     <div
+      ref={setBarEl}
       onMouseDownCapture={blockModalInteraction}
       onClickCapture={blockModalInteraction}
       onMouseDown={handleDragMouseDown}
@@ -174,13 +198,30 @@ export const AppBar = memo(function AppBar() {
         </button>
       </div>
 
+      {hasPins && onOpenPinned && (
+        <PinnedChips
+          onOpen={onOpenPinned}
+          // A bar that has not been measured (zero width) folds nothing: there is no layout to fit.
+          availableWidth={barWidth > 0
+            ? chipsAvailableWidth({
+                barWidth,
+                paddingStart: needsTrafficLightInset ? TRAFFIC_LIGHT_INSET : 8,
+                paddingEnd: reservesWindowControls ? WINDOW_CONTROLS_WIDTH : 8,
+                hasPalettePill: !isTitleBar,
+              })
+            : Number.POSITIVE_INFINITY}
+        />
+      )}
+
       {isTitleBar ? (
         <WindowTitle />
       ) : (
         /* Global command palette (⌘K) — a plain shortcut pill. Deliberately
            not a magnifier, so it doesn't read as the sidebar's message search. */
-        <div className="flex flex-1 items-center justify-end gap-3">
-          {!isDesktopShell && deployRevision && <DeployStamp revision={deployRevision} />}
+        <div className="flex flex-1 items-center justify-end">
+          {!isDesktopShell && deployRevision && (
+            <span ref={setStampEl} className="inline-flex shrink-0 pe-3"><DeployStamp revision={deployRevision} /></span>
+          )}
           {/* transition-[background-color], not transition-colors: only the fill
               changes on hover. Transitioning border-color makes the full-opacity
               fluux-bg border lag the instant theme-variable swap, so the stale

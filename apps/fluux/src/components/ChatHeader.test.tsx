@@ -37,6 +37,7 @@ vi.mock('@/hooks/useHasHover', () => ({
 const mockRosterContacts = new Map<string, Contact>()
 
 vi.mock('@fluux/sdk/react', () => ({
+  usePinnedStore: (select: (s: { pins: unknown[] }) => unknown) => select({ pins: [] }),
   useRosterStore: (selector: (state: { contacts: Map<string, Contact> }) => unknown) => {
     return selector({ contacts: mockRosterContacts })
   },
@@ -501,7 +502,8 @@ describe('ChatHeader', () => {
       expect(onUnarchive).toHaveBeenCalledTimes(1)
     })
 
-    it('does not render the conversation menu in group chat mode', () => {
+    // Pinning acts on the open conversation, so a group chat keeps it when the 1:1 contact actions go.
+    it('offers only the pin entry, none of the 1:1 conversation actions, in group chat mode', () => {
       render(
         <ChatHeader
           name="Room"
@@ -513,9 +515,10 @@ describe('ChatHeader', () => {
         />
       )
 
+      openMenu()
       expect(
-        screen.queryByRole('button', { name: 'contacts.actionsMenu' })
-      ).not.toBeInTheDocument()
+        within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent)
+      ).toEqual(['pins.pinChat'])
     })
   })
   // Right-click on the contact opens Fluux's contact menu (same entries as the ⋯ menu).
@@ -550,8 +553,8 @@ describe('ChatHeader', () => {
       const notPrevented = rightClick(screen.getByRole('heading', { name: 'Alice' }))
       expect(notPrevented).toBe(false) // default prevented
       expect(rows()).toEqual([
-        'sidebar.viewProfile', 'contacts.copyAddress', 'chat.searchInConversation', 'contacts.rename',
-        'conversations.archive', 'contacts.blockUser', 'contacts.removeFromRoster',
+        'sidebar.viewProfile', 'contacts.copyAddress', 'chat.searchInConversation', 'pins.pinChat',
+        'contacts.rename', 'conversations.archive', 'contacts.blockUser', 'contacts.removeFromRoster',
       ])
     })
 
@@ -568,8 +571,8 @@ describe('ChatHeader', () => {
       renderHeader({ onRenameContact: undefined, onRemoveContact: undefined, onAddContact: vi.fn() })
       rightClick(screen.getByRole('heading', { name: 'Alice' }))
       expect(rows()).toEqual([
-        'sidebar.viewProfile', 'contacts.copyAddress', 'chat.searchInConversation', 'contacts.addToContacts',
-        'conversations.archive', 'contacts.blockUser',
+        'sidebar.viewProfile', 'contacts.copyAddress', 'chat.searchInConversation', 'pins.pinChat',
+        'contacts.addToContacts', 'conversations.archive', 'contacts.blockUser',
       ])
     })
 

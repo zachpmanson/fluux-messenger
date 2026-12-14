@@ -10,9 +10,20 @@ import { MAM } from './MAM'
 import type { ModuleDependencies } from './BaseModule'
 import { createMockPresenceReader, createMockRoom, createMockStores } from '../test-utils'
 import { NS_CORRECTION, NS_DISCO_INFO, NS_EME, NS_FALLBACK, NS_FORWARD, NS_HATS, NS_MAM, NS_MENTION_ALL, NS_MUC, NS_MUC_USER, NS_OCCUPANT_ID, NS_REFERENCE, NS_REPLY } from '../namespaces'
-import type { Room, RoomMessage } from '../types'
+import type { Message, QuotedMessage, Room, RoomMessage } from '../types'
 
 const roomJid = 'team@conference.example.org'
+
+function roomQuote(id: string, stanzaId: string, body: string): Extract<QuotedMessage, { type: 'groupchat' }> {
+  return {
+    type: 'groupchat', roomJid, id, stanzaId, originId: undefined, occupantId: undefined,
+    from: `${roomJid}/Bob`, nick: 'Bob', body, timestamp: new Date(), isOutgoing: false, isPrivate: false,
+  }
+}
+
+function directQuote(peer: string, id: string, body: string): Message {
+  return { type: 'chat', conversationId: peer, from: peer, id, stanzaId: undefined, originId: undefined, body, timestamp: new Date(), isOutgoing: false }
+}
 
 function harness(fields: Partial<Room> = {}) {
   const stores = createMockStores()
@@ -89,6 +100,14 @@ describe('groupchat threads', () => {
     await expect(h.chat.sendReaction(roomJid, 'room-id', ['👍'], { readCurrent })).rejects.toThrow('Room reaction target')
     expect(h.send).toHaveBeenCalledTimes(before)
   })
+  it('uses the wire archive ID for optimistic public reactions in an archived room', async () => {
+    const h = harness({ supportsMAM: true })
+    vi.mocked(h.deps.stores!.room.getMessage).mockReturnValue(roomQuote('client-id', 'archive-id', 'Source'))
+    await h.chat.sendReaction(roomJid, 'client-id', ['👍'])
+    expect(h.send.mock.lastCall?.[0].getChild('reactions')?.attrs.id).toBe('archive-id')
+    expect(h.emit).toHaveBeenCalledWith('room:reactions', expect.objectContaining({ messageId: 'archive-id' }))
+  })
+
   it.each([
     { access: 'public (disco fails)', preJoin: null, isPrivate: false },
     { access: 'hidden (partial disco)', preJoin: partialDiscovery('muc_hidden', 'muc_open'), isPrivate: true },
@@ -340,7 +359,7 @@ describe('groupchat threads', () => {
     const body = '🙂 @Bob'
     const prefix = '> Bob wrote:\n> Quoted 🙂 text\n'
     const pending = h.chat.sendMessage(roomJid, body, {
-      threadId: token, replyTo: { id: 'sender-id', stanzaId: 'Room & Reply ID', to, fallback: { author: 'Bob', body: 'Quoted 🙂 text' } },
+      threadId: token, replyTo: { message: roomQuote('sender-id', 'Room & Reply ID', 'Quoted 🙂 text') },
       references: [{ type: 'mention', begin: 3, end: 7, uri: `xmpp:${roomJid}/Bob` }],
       validateRoomThreadQuoteBeforeWrite,
     }).then(accepted)
@@ -388,7 +407,7 @@ describe('groupchat threads', () => {
     const validateRoomThreadQuoteBeforeWrite = vi.fn(() => quoteStillLoaded)
     const pending = h.chat.sendMessage(roomJid, 'Keep the draft', {
       threadId: token,
-      replyTo: { id: 'source-id', stanzaId: 'source-room-id', to: `${roomJid}/Bob`, fallback: { author: 'Bob', body: 'Hello' } },
+      replyTo: { message: roomQuote('source-id', 'source-room-id', 'Hello') },
       validateRoomThreadQuoteBeforeWrite,
     })
     expect(h.send).toHaveBeenCalledTimes(1)
@@ -419,13 +438,22 @@ describe('groupchat threads', () => {
   it('leaves ordinary room reply and its fallback unchanged', async () => {
     const h = harness()
     await h.chat.sendMessage(roomJid, 'Ordinary reply', {
-      replyTo: { id: 'client-id', stanzaId: 'room-id', to: `${roomJid}/Bob`, fallback: { author: 'Bob', body: 'Old text' } },
+      replyTo: { message: roomQuote('client-id', 'room-id', 'Old text') },
     })
     const stanza = h.send.mock.calls[0][0]
     expect(stanza.getChild('thread')).toBeUndefined()
     expect(stanza.getChild('reply', NS_REPLY)?.attrs).toMatchObject({ id: 'room-id', to: `${roomJid}/Bob` })
     expect(stanza.getChild('fallback', NS_FALLBACK)?.attrs.for).toBe(NS_REPLY)
     expect(stanza.getChildText('body')).toBe('> Bob wrote:\n> Old text\nOrdinary reply')
+  })
+
+  it('rejects a whisper quote on the public room thread route', async () => {
+    const h = harness()
+    await expect(h.chat.sendMessage(roomJid, 'Public text', {
+      threadId: token,
+      replyTo: { message: { ...roomQuote('source-id', 'source-room-id', 'Private text'), isPrivate: true } },
+    })).rejects.toThrow('marked as public')
+    expect(h.send).not.toHaveBeenCalled()
   })
 
   it('does not send a threaded stanza to a room occupant', async () => {
@@ -479,7 +507,9 @@ describe('direct chat threads', () => {
   it.each(['cleartext', 'encrypted'] as const)('rejects a quote in a %s DM thread before writing', async threadProtection => {
     const h = harness()
     await expect(h.chat.sendMessage(peer, 'New text', {
-      threadId: token, threadProtection, replyTo: { id: 'source-id', to: peer, fallback: { author: 'Bob', body: 'Quoted text', fromEncrypted: true } },
+      threadId: token, threadProtection, replyTo: { message: {
+        ...directQuote(peer, 'source-id', 'Quoted text'), securityContext: { protocolId: 'openpgp', trust: 'verified' },
+      } },
     })).rejects.toThrow('must contain only new text')
     expect(h.send).not.toHaveBeenCalled()
     expect(h.emit).not.toHaveBeenCalledWith('chat:message', expect.anything())
@@ -499,9 +529,9 @@ describe('direct chat threads', () => {
 
   it('keeps an ordinary reply as standalone XEP-0461', async () => {
     const h = harness()
-    await h.chat.sendMessage(peer, 'New text', { replyTo: { id: 'client-id', fallback: { author: 'Bob', body: 'Old text' } } })
+    await h.chat.sendMessage(peer, 'New text', { replyTo: { message: directQuote(peer, 'client-id', 'Old text') } })
     const stanza = h.send.mock.calls[0][0]
-    expect(stanza.getChildText('body')).toBe('> Bob wrote:\n> Old text\nNew text')
+    expect(stanza.getChildText('body')).toBe(`> ${peer} wrote:\n> Old text\nNew text`)
     expect(stanza.getChild('reply', NS_REPLY)?.attrs.id).toBe('client-id')
     expect(stanza.getChild('thread')).toBeUndefined()
   })

@@ -23,6 +23,29 @@
         "dismiss": "Dismiss"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Enter the SHA-256 fingerprint your server administrator gave you. Do not copy the fingerprint shown here.",
+            "administratorFingerprint": "Fingerprint from your server administrator",
+            "review": "Review certificate",
+            "intro": "Fluux could not check who issued this certificate. If your server administrator gave you its SHA-256 fingerprint, you can check it below. Your password is sent only after you trust the certificate and the connection is checked.",
+            "account": "Account",
+            "domain": "Server",
+            "address": "Address",
+            "validity": "Valid from {{from}} to {{to}}",
+            "fingerprint": "SHA-256 fingerprint",
+            "paste": "Fingerprint from your server administrator (optional)",
+            "risk": "If you leave this empty, you trust the certificate shown without checking it. Anyone able to intercept this connection could present a different certificate.",
+            "mismatch": "The fingerprint does not match.",
+            "trust": "Trust and retry",
+            "cancel": "Cancel",
+            "changedTitle": "Certificate changed",
+            "trusted": "Certificate you trusted",
+            "sent": "Certificate the server sent",
+            "forget": "Forget certificate",
+            "forgotten": "Certificate forgotten. The next sign-in uses the usual certificate checks.",
+            "notReviewable": "This certificate is expired or issued for another name, so it cannot be trusted.",
+            "failed": "Could not complete this step: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Connect to your XMPP server",
         "jidLabel": "JID (Jabber ID)",
@@ -60,7 +83,8 @@
                 "expired": "The server's certificate has expired. Contact the server administrator. If the address is wrong, edit the server field below.",
                 "nameMismatch": "The server's certificate was issued for a different host name. Check the server address below, or contact the server administrator.",
                 "untrusted": "The server's certificate is self-signed or issued by an unknown authority, so it can't be trusted. Check the server address, or contact the server administrator.",
-                "generic": "The server's security certificate could not be verified. Check the server address below, or contact the server administrator."
+                "generic": "The server's security certificate could not be verified. Check the server address below, or contact the server administrator.",
+                "changed": "The server sent a different certificate than the one you trusted for this account, so sign-in stopped. Check with the server administrator before trusting the new one."
             }
         }
     },
@@ -98,7 +122,9 @@
         "statusPlaceholder": "What's happening?",
         "active": "Active",
         "activeNow": "Active now",
-        "idle": "Idle",
+        "idleMinutes": "Idle {{count}}m",
+        "idleHours": "Idle {{count}}h",
+        "idleDays": "Idle {{count}}d",
         "lastSeen": "Last seen {{time}}",
         "justNow": "just now",
         "minutesAgo": "{{count}}m ago",
@@ -133,7 +159,8 @@
         "deleteConfirmMessage": "The message history will be permanently deleted.",
         "draft": "Draft",
         "messageRequestsHeading": "Message requests",
-        "messageRequestPreview": "Message request"
+        "messageRequestPreview": "Message request",
+        "messageRequestCapNotice": "Showing the newest {{limit}} messages. The rest move to the chat when you accept."
     },
     "contacts": {
         "noContacts": "No contacts yet",
@@ -697,10 +724,12 @@
         "scrollToBottom": "Scroll to bottom",
         "edited": "(edited)",
         "originalMessage": "Original: {{body}}",
+        "originalMessageNotFound": "Original message not found",
         "messageWasEdited": "Message was edited",
         "audioFile": "Audio file",
         "audio": "Audio",
         "file": "File",
+        "fileTypeText": "Text",
         "loadingPreview": "Loading preview...",
         "previewUnavailable": "Preview unavailable",
         "truncated": "truncated",
@@ -881,6 +910,9 @@
     "oxNotificationPreviewNeedsPassword": "Enter your password so the notification extension can fetch encrypted messages.",
     "oxNotificationPreviewKeyUnavailable": "Your OpenPGP key cannot be used for previews. Make sure OpenPGP is unlocked and your key has an encryption subkey that has not expired.",
     "oxNotificationPreviewServerUnreachable": "Your server could not be reached to set up previews. Check your connection and try again.",
+    "oxNotificationPreviewPolicyRefused": "Your server could not meet your minimum connection level, so previews were not set up. Notifications stay generic.",
+    "oxNotificationPreviewPolicyUnsupported": "This device cannot offer your minimum connection level, so previews were not set up. Notifications stay generic.",
+    "oxNotificationPreviewCertificateUntrusted": "Your server's certificate was rejected, so previews were not set up. Notifications stay generic.",
     "oxNotificationPreviewPasswordRefused": "The server refused this password.",
     "oxNotificationPreviewPasswordSubmit": "Enable previews",
         "title": "Settings",
@@ -941,6 +973,7 @@
             "toolLocations": "Where to find these tools",
             "consoleLocation": "Once this mode is enabled, open the console from the command palette.",
             "serverLocation": "The custom server field appears on the sign-in screen.",
+            "minimumLocation": "The minimum connection level appears on the sign-in screen and, once signed in, under Connection in Profile › Account.",
             "title": "Advanced",
             "warning": "These options are for advanced users. Changing them can break connectivity or weaken security.",
             "empty": "Advanced options will appear here.",
@@ -1215,8 +1248,6 @@
         "transparencySystemDescription": "Follow your system reduce-transparency setting.",
         "theme": "Theme",
         "themeDefault": "Default theme",
-        "replyToLatest": "Reply to the newest message",
-        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Advanced customization",
         "activeCss": "Active CSS: {{count}}",
         "importTheme": "Import theme",
@@ -1400,7 +1431,11 @@
             "indexRebuilt": "{{count}} messages indexed",
             "logs": "Logs",
             "logsDescription": "Open the folder containing Fluux diagnostic logs.",
-            "openLogs": "Open Logs Folder"
+            "openLogs": "Open Logs Folder",
+            "saveDiagnostics": "Save diagnostics…",
+            "saveDiagnosticsDescription": "Save one text file with your system details and the last 7 days of the log. Chat addresses are replaced and nothing is uploaded. Room names and nicknames can remain. Review it before sharing.",
+            "diagnosticsSaved": "Diagnostics saved",
+            "diagnosticsSaveFailed": "Could not save diagnostics"
         },
         "systemTray": {
             "title": "System tray",
@@ -1434,6 +1469,7 @@
         "whatsNew": "What's New",
         "keyboardShortcuts": "Keyboard Shortcuts",
         "about": "About",
+        "helpAndInfo": "Help & info",
         "reportIssue": "Report an issue",
         "logOut": "Log out",
         "logoutConfirm": "Are you sure you want to disconnect?",
@@ -1460,6 +1496,8 @@
         "copyVersionInfo": "Copy version info"
     },
     "profile": {
+        "trustedCertificate": "Trusted certificate",
+        "trustedCertificateDescription": "You trusted this server certificate for {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Authentication",
         "deviceDetails": "Device details",
         "sessionId": "Session ID",
@@ -1489,6 +1527,38 @@
         "priority": "Priority",
         "offlineNotice": "Profile editing is unavailable while offline",
         "connection": "Connection",
+        "tls": {
+            "level0": "Level 0 · Encrypted with obsolete algorithm",
+            "level1": "Level 1 · Classical TLS 1.2",
+            "level2": "Level 2 · Classical TLS 1.3",
+            "level3": "Level 3 · Hybrid post-quantum TLS 1.3",
+            "unknown": "Encrypted · level unknown",
+            "outside-defined-levels": "Encrypted · outside defined levels",
+            "plaintext": "Not encrypted",
+            "encrypted": "Encrypted",
+            "identity-unverified": "Server identity not verified",
+            "checking": "Checking connection",
+            "disconnected": "Not connected",
+            "details": "Connection security",
+            "unavailable": "Not available",
+            "route": "Transport",
+            "route_websocket": "Browser-managed WebSocket",
+            "route_direct-tls": "Native TCP · direct TLS",
+            "route_starttls": "Native TCP · STARTTLS",
+            "version": "TLS version",
+            "suite": "Cipher suite",
+            "group": "Key exchange group",
+            "identity": "Server identity",
+            "identity_pinned": "Certificate you trusted",
+            "identity_verified": "Verified",
+            "identity_bypassed": "Bypassed",
+            "identity_unknown": "Not available",
+            "identity_browser": "Managed by the browser",
+            "retired-draft": "Retired key exchange draft; not necessarily broken",
+            "prohibited-rc4": "RC4 cipher suite prohibited by RFC 7465",
+            "hybridNote": "Level 3 covers key exchange, not post-quantum server authentication.",
+            "reportingOnly": "The live connection level is separate from any chosen minimum."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Web Push",
@@ -1577,6 +1647,18 @@
         "chooseDifferentSource": "Choose different source",
         "takePhoto": "Take Photo"
     },
+    "pins": {
+        "group": "Pinned conversations",
+        "pinChat": "Pin chat",
+        "unpinChat": "Unpin chat",
+        "pinRoom": "Pin room",
+        "unpinRoom": "Unpin room",
+        "pinned": "Pinned",
+        "unpin": "Unpin",
+        "moveLeft": "Move left",
+        "moveRight": "Move right",
+        "more": "More pinned conversations"
+    },
     "shortcuts": {
         "title": "Keyboard Shortcuts",
         "navigation": "Navigation",
@@ -1588,12 +1670,15 @@
         "toggleLightDarkMode": "Toggle light/dark mode",
         "javascriptConsole": "JavaScript Console (if enabled)",
         "nextUnread": "Next unread conversation",
+        "openPinned": "Open pinned conversation",
+        "togglePin": "Pin or unpin conversation",
         "messagesView": "Messages view",
         "roomsView": "Rooms view",
         "connectionsView": "Connections view",
         "archiveView": "Archive view",
         "eventsView": "Events view",
         "adminView": "Admin view",
+        "closeConversation": "Close conversation",
         "findInConversation": "Find in conversation",
         "nextMatch": "Next match",
         "previousMatch": "Previous match",
@@ -1614,6 +1699,9 @@
         "notSupported": "File upload is not supported by this server",
         "fileTooLarge": "File is too large (max {{max}}MB)",
         "failed": "Upload failed",
+        "uploadingFile": "Uploading {{name}}",
+        "cancelUpload": "Cancel upload",
+        "timedOut": "Upload timed out",
         "dropToUpload": "Drop file to upload"
     },
     "admin": {
@@ -1995,6 +2083,7 @@
         "previewBanner": "You are viewing a search result preview",
         "goToMessage": "Go to message",
         "loadingContext": "Loading messages…",
+        "previewCapNotice": "The preview is limited to {{limit}} messages. Earlier messages are in the conversation.",
         "errors": {
             "serverNeedsWords": "The server archive needs words to search, except within a one-to-one conversation",
             "failed": "Search failed",
@@ -2059,10 +2148,11 @@
         "reload": "Reload"
     },
     "readMarkers": {
-        "shareInRoom": "Share my read position in this room",
+        "sharingRequirements": "Sharing requirements",
+        "shareInRoom": "Share my read position",
         "roomDescription": "Send only in verified, unlisted, members-only, non-anonymous rooms with fewer than 20 occupants and stable room identities. Encrypted messages are excluded.",
-        "offHidesReaders": "Turning sharing off also hides other people’s read positions in this room.",
-        "metadata": "The room and its occupants can see your reading activity. Its archive may retain this metadata. Turning sharing off stops future updates, not stored markers.",
+        "offHidesReaders": "Turning sharing off hides others’ positions and stops new updates, but doesn’t erase archived positions.",
+        "metadata": "People here can see your shared read position. The room may archive it.",
         "readThroughHere": "Read through here:",
         "others_one": "+{{count}} other",
         "others_other": "+{{count}} others",
@@ -2072,7 +2162,89 @@
         "readThrough": "Read through this message",
         "readers": "Read through this message: {{names}}",
         "saveFailed": "Could not save this choice on this device. Sharing is off here, but may resume after reopening the app. Check storage access.",
-        "sharedChoice": "This choice syncs with your other updated apps on this account. Older apps may still use their local setting.",
+        "sharedChoice": "Syncs across updated apps on this account. Older apps may use their own setting.",
         "syncFailed": "Sharing is off on this device. Your account choice or latest change could not be confirmed. Other devices may still share."
+    },
+    "connectionMinimum": {
+        "label": "Minimum connection level",
+        "none": "No minimum",
+        "atLeast": "Level {{level}} or higher",
+        "only": "Level 3 only",
+        "saveReconnect": "Save and reconnect",
+        "description": "Applies to this account on this device.",
+        "checkingLevels": "Checking available TLS levels…",
+        "levelCheckFailed": "Fluux could not check the TLS levels. Choosing No minimum saves that choice for this account.",
+        "webSocketChoice": "To sign in over WebSocket, choose No minimum. Server certificates are checked with wss://; ws:// is unencrypted.",
+        "storageUnavailable": "Fluux couldn’t read local storage. Restart the app before trying again.",
+        "invalid": "Stored minimum is invalid or unsupported",
+        "notSaved": "The level you chose wasn't saved, so the earlier one still applies. Try again.",
+        "accountAddress": "A level can't be saved for this account address. Enter it as name@example.com, without a port or path.",
+        "refusal": {
+            "server": {
+                "title": "Server didn't meet your minimum level",
+                "body": "No sign-in data was sent. To keep your minimum, connect again or edit the server address. To use this server anyway, choose a lower level."
+            },
+            "unavailable": {
+                "title": "Minimum level not available on this device",
+                "body": "This device can't offer the minimum level saved for this account, so no sign-in data was sent. Choose another level, then connect."
+            },
+            "endpoint": {
+                "title": "Minimum level needs a direct connection",
+                "body": "A minimum level works only over a direct TLS or STARTTLS connection, not a WebSocket address, so no sign-in data was sent. Leave the server address empty, enter a tls:// or tcp:// address, or choose No minimum."
+            },
+            "changed": {
+                "title": "Minimum level changed during sign-in",
+                "body": "This sign-in stopped before any sign-in data was sent. Connect again to use the level now chosen."
+            },
+            "notSaved": {
+                "title": "Minimum level not saved",
+                "body": "Your last change to the minimum level couldn't be saved, so the earlier level still applies. No sign-in data was sent. Choose the level again, or connect to sign in with the earlier level."
+            },
+            "invalid": {
+                "title": "Couldn't read your minimum level",
+                "body": "The minimum level saved for this account couldn't be read, so no sign-in data was sent. Choose a level, then connect."
+            },
+            "setup": {
+                "title": "Couldn't prepare the connection",
+                "body": "The app couldn't prepare a connection at your minimum level, so no sign-in data was sent. Connect again. If it keeps failing, restart the app."
+            },
+            "account": {
+                "title": "Check your account address",
+                "body": "This account address can't be used to sign in, so no sign-in data was sent. Enter it as name@example.com, without a port or path, then connect."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "About TLS levels",
+        "minimumTitle": "About minimum levels",
+        "rule": "If you set a minimum, Fluux blocks sign-in when the connection doesn’t meet it.",
+        "scope": "These levels describe TLS between Fluux and your server, not end-to-end message encryption or connections between servers.",
+        "requirements": "Levels 1–3 require verified server identity, an approved cipher suite and an approved key exchange method. In the desktop app, a certificate you trusted for the account counts too, even if you did not compare its fingerprint.",
+        "requirementsMobile": "Levels 1–3 require verified server identity, an approved cipher suite and an approved key exchange method. A certificate trusted for this account after matching the fingerprint from your server administrator counts as verified identity. The connection must still meet the encryption requirements of the level.",
+        "level": "Level {{level}}",
+        "level1": "TLS 1.2 with classical key exchange.",
+        "level2": "TLS 1.3 with classical key exchange.",
+        "level3": "TLS 1.3 with hybrid post-quantum key exchange (classical and ML-KEM).",
+        "level0": "Level 0 warns about an obsolete algorithm; it isn’t a minimum you can choose.",
+        "none": "Keeps normal negotiation without adding a TLS level requirement.",
+        "accept1": "Accepts levels 1, 2 and 3.",
+        "accept2": "Accepts levels 2 and 3.",
+        "accept3": "Accepts only level 3.",
+        "availability": "New choices depend on what this app build can enforce, not the current connection level."
+    },
+    "preview": {
+        "pollClosed": "Poll closed: {{title}}",
+        "photo": "Photo",
+        "video": "Video",
+        "audio": "Audio",
+        "code": "Code",
+        "text": "Text",
+        "pdf": "PDF",
+        "book": "Book",
+        "spreadsheet": "Spreadsheet",
+        "presentation": "Presentation",
+        "document": "Document",
+        "archive": "Archive",
+        "file": "File"
     }
 }

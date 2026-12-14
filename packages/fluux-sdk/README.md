@@ -124,6 +124,36 @@ import { getBareJid, generateConsistentColorHex } from '@fluux/sdk'
 
 ### Headless Usage (Bots, CLI, Non-React)
 
+Activating a room starts reading its ignore list from the server. Edits through
+`ignoreStore` take effect locally right away, but sync does not publish or retract
+an unread list. After a successful read it applies the pending edits by identifier
+and keeps unrelated server entries. `client.ignore.fetchIgnoredUsersForRoom`
+rejects failed reads instead of returning an empty list. Handle that error before
+building a replacement. The direct `setIgnoredUsers` and `removeIgnoredUsers`
+methods read the room before replacing or retracting its whole item; use store
+edits to merge by identifier. Each bundle keeps its own stores, so with
+`@fluux/sdk/core` use the ones it exports:
+
+```typescript
+import { XMPPClient, roomStore, ignoreStore } from '@fluux/sdk/core'
+
+const client = new XMPPClient()
+await client.connect({ jid: 'bot@example.com', password: 'secret', server: 'example.com' })
+await client.rooms.joinRoom('room@conference.example.com', 'bot')
+
+// Activating the room starts loading its list; the list arrives later.
+roomStore.getState().setActiveRoom('room@conference.example.com')
+ignoreStore.subscribe(({ ignoredUsers }) => console.log(ignoredUsers))
+
+// On a command, edit the local list and let the SDK sync it.
+function ignoreSpammer() {
+  ignoreStore.getState().addIgnored('room@conference.example.com', {
+    identifier: 'spammer@example.com',
+    displayName: 'Spammer'
+  })
+}
+```
+
 ```typescript
 import { XMPPClient } from '@fluux/sdk/core'
 import { connectionStore, chatStore } from '@fluux/sdk/stores'
@@ -176,6 +206,24 @@ starts because the server binds FAST tokens to it. Use
 `createInMemoryFastTokenStorage()` when an isolated, non-persistent store is
 preferable to the shared Node default. Treat persisted tokens as credentials:
 restrict access to them and never include them in logs.
+
+A token sign-in completes only when the server's success proves that it knows
+the token (the HT-SHA-256-NONE responder message). When that proof is missing,
+undecodable or wrong, the connection fails with an error named
+`FastServerProofError`: nothing in the success is applied, the session is not
+reported online or resumed, and the password is not sent on that stream. The
+SDK deletes the stored token, so the next connection signs in with the
+password. When the storage adapter cannot delete it, the error says so and its
+`tokenRemoved` is false; the next connection may then offer the same token
+again. A token the server declines (`not-authorized` or `credentials-expired`
+in the SASL namespace) is deleted and the password is tried on the same stream.
+Any other failure the server answers the token with ends the connection the
+same way, with an error named `FastTokenFailureError` whose `condition` is the
+server's SASL condition, or null when it gave none in the SASL namespace: the
+password is not sent and the token is deleted. The exception is
+`temporary-auth-failure`, which says the server could not check the token at
+that moment, not that it is wrong: the token is kept and `tokenRemoved` is
+false, so the next connection offers it again.
 
 For explicit logout, call `disconnect({ invalidateFastToken: true })`. The SDK
 removes the local token synchronously, requests server-side invalidation, and

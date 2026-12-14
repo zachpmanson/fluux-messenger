@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react'
 import { findMessageRowElement } from './messageRowIdentity'
+import { noteScrollWrite } from './scrollGestureTelemetry'
 
 /**
  * How many animation frames a static preview keeps re-asserting its landing position. Rows above
@@ -92,6 +93,7 @@ export function useStaticContextLanding(
         const elementTop = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
         scroller.scrollTop = Math.max(0, elementTop - scroller.clientHeight / 3)
       }
+      noteScrollWrite('navigation')
 
       // Converged once the landing point and content height both stop changing (rows have
       // finished measuring). Use the post-write scrollTop (the browser clamps near the end).

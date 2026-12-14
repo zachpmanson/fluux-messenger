@@ -155,6 +155,8 @@ expected=$(node -p 'require("./package.json").packageManager')
 [[ pnpm@$(pnpm --version) == "$expected" ]] || fail "enter nix develop for $expected"
 pnpm install --frozen-lockfile
 pnpm run build:sdk
+# The OMEMO plugin consumes the library's compiled declarations during typecheck.
+pnpm --filter @fluux/omemo run build
 pnpm --filter @fluux/sdk run test:node
 node --test scripts/prepare-xmpp-sasl-patch.test.mjs
 pnpm test

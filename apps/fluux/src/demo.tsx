@@ -1,3 +1,5 @@
+import { startSlowMomentLogs } from './utils/startSlowMomentLogs'
+import { enableSlowMomentSampling } from './components/conversation/slowMomentSwitch'
 import { startBadgeDiagnostics } from './utils/badgeDiagnostics'
 import { ShareInbox } from './components/ShareInbox'
 import { demoShareInbox } from './demo/shareInbox'
@@ -43,11 +45,18 @@ import App from './App'
 import i18n from './i18n'
 import './index.css'
 import { installNotificationSettingsFixture } from './demo/notificationSettingsFixture'
+import { setPlatformForTesting } from './platform'
 import { ShellSettledProbe } from './demo/shellSettledProbe'
 import { installMobileViewport } from './utils/mobileViewport'
+import { installEdgeTop } from './utils/edgeTop'
+import { installPaneMode } from './hooks/usePaneMode'
 import { installScrollbarReveal } from './utils/scrollbarReveal'
 import { installFocusRings } from './utils/focusRings'
+import { useAdvancedModeStore } from './stores/advancedModeStore'
+import { loadNativeMinimumLevels } from './utils/nativeMinimumLevels'
 
+installEdgeTop()
+installPaneMode()
 installMobileViewport()
 installScrollbarReveal()
 installFocusRings()
@@ -84,6 +93,14 @@ const virtualizeParam = params.get('virt')
 if (virtualizeParam === '1' || virtualizeParam === '0') {
   localStorage.setItem('fluux:flags:enableMessageVirtualization', String(virtualizeParam === '1'))
 }
+// Query-param seam: ?slowMoments=1 turns on the slow-moment log lines, which only desktop builds
+// write by default.
+// Held in memory, so it never carries over to an app load on the same origin.
+if (params.get('slowMoments') === '1') {
+  enableSlowMomentSampling()
+}
+startSlowMomentLogs()
+
 // Query-param seam: ?density=compact/comfortable drives the store via setDensityMode
 // so the avatar size (store-driven) and the CSS spacing (data-density attribute, set
 // by the useDensity hook) both reflect the requested density. setDensityMode also
@@ -216,6 +233,9 @@ setSessionPassphrase('demo')
 ;(window as any).__settingsStore = useSettingsStore
 ;(window as any).__i18n = i18n
 ;(window as any).__installNotificationSettingsFixture = installNotificationSettingsFixture
+;(window as any).__setPlatformForTesting = setPlatformForTesting
+;(window as any).__advancedModeStore = useAdvancedModeStore
+;(window as any).__loadNativeMinimumLevels = loadNativeMinimumLevels
 
 // Seed admin store so the Admin panel is accessible in demo
 adminStore.getState().setIsAdmin(true)

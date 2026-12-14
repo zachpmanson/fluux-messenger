@@ -54,7 +54,7 @@
               rm -rf "$storePath"
             '';
             # See FORK.md for the lock and hash refresh procedure.
-            hash = "sha256-pQx0otrvl6/GPCTkoZaaQQAcbmD4CnLk8G/bzD277x0=";
+            hash = "sha256-OexxF7n6cF30g5J/GLPiAGH27qWleX7pggh8h/OaEl8=";
           };
 
           buildPhase = ''

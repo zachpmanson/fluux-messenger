@@ -1,15 +1,28 @@
 import type { Message } from '../../core/types/chat'
-import { CHAT_SCOPE, canonicalKey, identityKeys, sameChatMessage, type IdentityFields } from '../../utils/messageIdentity'
+import { CHAT_SCOPE, canonicalKey, chatArchivePair, identityKeys, sameChatMessage, type IdentityFields } from '../../utils/messageIdentity'
 import { buildMessageIdentityIndex, findMessagesSharingIdentity, nextPositionSharingIdentity } from './messageArrayUtils'
 
 type ThreadIdentity = Pick<IdentityFields, 'from' | 'id' | 'stanzaId' | 'originId' | 'occupantId'> &
   Pick<Message, 'conversationId' | 'ownArchiveBy' | 'ownArchiveId'>
-const getKeys = (row: ThreadIdentity) => identityKeys(CHAT_SCOPE, row)
+
+function getKeys(row: ThreadIdentity): string[] {
+  const keys = identityKeys(CHAT_SCOPE, row)
+  const archive = chatArchivePair(row)
+  if (archive) keys.unshift(`archive\u0000${row.conversationId}\u0000${archive.by}\u0000${archive.id}`)
+  return keys
+}
+
+function verifiedArchivePairMatch(a: ThreadIdentity, b: ThreadIdentity): boolean | undefined {
+  const pairA = chatArchivePair(a)
+  const pairB = chatArchivePair(b)
+  return pairA && pairB ? pairA.id === pairB.id && pairA.by === pairB.by : undefined
+}
 
 export function sameChatThreadOccurrence(a: ThreadIdentity, b: ThreadIdentity): boolean {
-  return a.conversationId === b.conversationId && a.from === b.from && sameChatMessage(a, b) &&
-    !(a.ownArchiveId && b.ownArchiveId && (a.ownArchiveId !== b.ownArchiveId ||
-      (a.ownArchiveBy && b.ownArchiveBy && a.ownArchiveBy !== b.ownArchiveBy)))
+  if (a.conversationId !== b.conversationId || a.from !== b.from) return false
+  // The account archive pair, when known on both copies, decides before legacy aliases.
+  return verifiedArchivePairMatch(a, b) ?? (sameChatMessage(a, b) &&
+    !(a.ownArchiveId && b.ownArchiveId && a.ownArchiveId !== b.ownArchiveId))
 }
 
 function snapshotIdentity({ id, from, conversationId, stanzaId, originId, occupantId, ownArchiveId, ownArchiveBy }: ThreadIdentity): ThreadIdentity {
@@ -38,12 +51,10 @@ export function rejectedChatThreadProjection(row: Message): boolean {
 
 /** Require the original canonical archive occurrence, never a fallback-only candidate. */
 export function sameCanonicalChatThreadOccurrence(original: ThreadIdentity, candidate: ThreadIdentity): boolean {
-  const archiveProof = original.stanzaId || original.originId || (
-    original.ownArchiveId && original.ownArchiveId === candidate.ownArchiveId &&
-    original.ownArchiveBy && original.ownArchiveBy === candidate.ownArchiveBy
+  if (!sameChatThreadOccurrence(original, candidate)) return false
+  return verifiedArchivePairMatch(original, candidate) ?? (
+    !!(original.stanzaId || original.originId) && canonicalKey(CHAT_SCOPE, original) === canonicalKey(CHAT_SCOPE, candidate)
   )
-  return !!archiveProof && sameChatThreadOccurrence(original, candidate) &&
-    canonicalKey(CHAT_SCOPE, original) === canonicalKey(CHAT_SCOPE, candidate)
 }
 
 export function matchesChatThreadHistoryBoundary(row: Message, candidate: ThreadIdentity): boolean {
