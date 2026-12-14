@@ -125,7 +125,7 @@ export function AccountMenu({ onLogout, onOpenProfile, zoneRef }: AccountMenuPro
   const advancedMode = useAdvancedModeStore((s) => s.advancedMode)
   const { toggle: toggleConsole, isOpen: consoleOpen } = useConsole()
   const { client } = useXMPP()
-  const { presenceStatus: presenceShow, statusMessage, setPresence } = usePresence()
+  const { presenceStatus: presenceShow, presenceShow: actualShow, statusMessage, setPresence } = usePresence()
   const jid = useConnectionStore((s) => s.jid)
   const ownAvatar = useConnectionStore((s) => s.ownAvatar)
   const ownNickname = useConnectionStore((s) => s.ownNickname)
@@ -384,6 +384,7 @@ export function AccountMenu({ onLogout, onOpenProfile, zoneRef }: AccountMenuPro
                 avatarUrl={ownAvatar || undefined}
                 size="header"
                 presence={connected ? presenceShow : 'offline'}
+                presenceShow={actualShow}
                 fallbackColor="var(--fluux-bg-accent)"
               />
               <span className="flex min-w-0 flex-1 flex-col">

@@ -591,11 +591,12 @@
      tuned that way). */
   --fluux-badge-strong: var(--fluux-status-error);
 
-  /* Avatar presence */
-  --fluux-presence-online: var(--fluux-status-success);
+  /* Presence badges share Conversations' palette across light and dark. */
+  --fluux-presence-online: #23A559;
   --fluux-presence-away: #FF8C00;
-  --fluux-presence-dnd: #FF6B70;
-  /* base-70 clears the 3:1 non-text floor on dark surfaces; base-60 was ~1.6:1. */
+  --fluux-presence-xa: #FAC914;
+  --fluux-presence-dnd: #E9001B;
+  /* base-70 keeps the neutral offline indicator distinguishable in both modes. */
   --fluux-presence-offline: var(--fluux-base-70);
 
   /* Buttons */
@@ -646,8 +647,7 @@
   --fluux-text-accent: hsl(var(--fluux-accent-h), var(--fluux-accent-s), calc(var(--fluux-accent-l) + 12%));
 }
 
-/* Away has a shape cue so red-green colour vision does not have to distinguish
-   the orange fill from online green at conversation-list sizes. */
+/* Inactive presence has a shape cue independent of the yellow/orange fill. */
 .presence-away {
   border-radius: 25%;
 }
@@ -693,15 +693,11 @@
   /* Status colors as text/icon labels (toasts, settings status, edit/encryption
      labels) fail WCAG AA at full brightness on the light surfaces (Pattern C:
      green ~2.6:1, yellow ~1.6:1, red ~3.8:1). Darkened to clear AA as text; used
-     as fills (toast border, danger button, online presence dots) they only gain
+     as fills (toast border, danger button) they only gain
      contrast against white. Syntax-highlight greens reference --fluux-color-*
      directly and are unaffected. */
   --fluux-status-success: #197740;
   --fluux-status-warning: #89600A;
-  --fluux-presence-away: #A64B00;
-  --fluux-presence-dnd: #C8252A;
-  /* base-70: base-60 reached only ~1.7:1 on white. */
-  --fluux-presence-offline: var(--fluux-base-70);
   --fluux-focus-ring: hsl(var(--fluux-accent-h), var(--fluux-accent-s), var(--fluux-accent-l));
   --fluux-status-error: #C8252A;
 
