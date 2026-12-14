@@ -11,6 +11,7 @@ import { SettingsDisclosure } from '@/components/ui/SettingsDisclosure'
 import { SettingsSection } from '@/components/ui/SettingsSection'
 import { SettingsGroup } from '@/components/ui/SettingsGroup'
 import { SettingsRow } from '@/components/ui/SettingsRow'
+import { QuickReactionSettings } from './QuickReactionSettings'
 import { Toggle } from '@/components/ui/Toggle'
 
 const themeOptions: { value: ThemeMode; labelKey: string; icon: typeof Sun }[] = [
@@ -486,6 +487,9 @@ export function AppearanceSettings() {
       </SettingsSection>
 
       <div className="mt-6 space-y-3">
+        <SettingsGroup>
+          <QuickReactionSettings />
+        </SettingsGroup>
         <SettingsDisclosure title={t('settings.advancedCustomization')}>
           <button
             type="button"
