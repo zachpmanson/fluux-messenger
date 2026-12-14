@@ -40,16 +40,20 @@ export interface StaticContextLanding {
 export function useStaticContextLanding(
   scrollerRef: RefObject<HTMLElement | null>,
   landing: StaticContextLanding | undefined,
+  onSettled?: () => void,
 ) {
   const rowId = landing?.rowId
   const targetKey = landing?.key
   const holding = landing?.holding ?? false
   const highlight = landing?.highlight !== false
   useEffect(() => {
-    if (!targetKey || !rowId || holding) return
-
+    if (holding) return
     const scroller = scrollerRef.current
     if (!scroller) return
+    if (!targetKey || !rowId) {
+      onSettled?.()
+      return
+    }
 
     let raf = 0
     let framesLeft = SCROLL_REASSERT_FRAMES
@@ -67,8 +71,10 @@ export function useStaticContextLanding(
 
     const step = () => {
       raf = 0
-      if (userTookOver) return
-      if (framesLeft-- <= 0) return
+      if (userTookOver || framesLeft-- <= 0) {
+        onSettled?.()
+        return
+      }
 
       const el = findMessageRowElement(scroller, rowId)
       if (!el) {
@@ -92,7 +98,10 @@ export function useStaticContextLanding(
       const settledPos = landed >= 0 && Math.abs(scroller.scrollTop - landed) <= SCROLL_DRIFT_PX
       const settledHeight = scroller.scrollHeight === lastScrollHeight
       if (settledPos && settledHeight) {
-        if (++stableFrames >= SCROLL_STABLE_FRAMES) return
+        if (++stableFrames >= SCROLL_STABLE_FRAMES) {
+          onSettled?.()
+          return
+        }
       } else {
         stableFrames = 0
       }
@@ -111,5 +120,5 @@ export function useStaticContextLanding(
       // Clean up highlight when switching results
       if (highlight) findMessageRowElement(scroller, rowId)?.classList.remove('message-highlight-persistent')
     }
-  }, [targetKey, rowId, holding, highlight, scrollerRef])
+  }, [targetKey, rowId, holding, highlight, scrollerRef, onSettled])
 }
