@@ -1,5 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { RoomThreadSendBlockReason } from '@fluux/sdk'
 import { useStore } from 'zustand'
 import { emptyRoomThreadDraft, type RoomThreadDrafts } from './roomThreadDrafts'
 import { MessagesSquare, X } from 'lucide-react'
@@ -75,18 +76,34 @@ export function ThreadDraftOpeners({ type, account, jid, drafts, open }: {
   )
 }
 
+type RoomSendBlockReason = RoomThreadSendBlockReason | 'offline' | 'noLoadedMessages'
+
+const roomSendReasonText: Record<RoomSendBlockReason, string> = {
+  offline: 'Connect to send a thread reply.',
+  joining: 'Joining the room…',
+  notJoined: 'Join the room to send a thread reply.',
+  ircGateway: 'Thread replies aren’t supported in IRC gateway rooms.',
+  mucUnconfirmed: 'Room discovery hasn’t confirmed this as a supported group chat.',
+  encryptedTraffic: 'This room has encrypted messages. Room thread replies are unencrypted.',
+  roleUnconfirmed: 'Your role in the room isn’t confirmed.',
+  roleCannotSend: 'Your role in the room doesn’t allow sending thread replies.',
+  strictEncryption: 'Your encryption policy doesn’t allow unencrypted thread replies.',
+  roomEncryptionPinned: 'An encryption method is set for this room. Room thread replies are unencrypted.',
+  noLoadedMessages: 'Load a message from this thread to reply.',
+}
+
 interface ComposerProps {
   draftKey: string
   drafts: RoomThreadDrafts
   restoreOnly?: boolean
+  roomSendBlockReason?: RoomSendBlockReason
   send?: (body: string) => Promise<string>
 }
 
-export function XmppThreadPanel({ selection, children, onClose, onOpenMembers, composer }: {
+export function XmppThreadPanel({ selection, children, onClose, composer }: {
   selection: ThreadSelection
   children: ReactNode
   onClose: () => void
-  onOpenMembers?: () => void
   composer?: ComposerProps
 }) {
   const { t } = useTranslation()
@@ -123,22 +140,16 @@ export function XmppThreadPanel({ selection, children, onClose, onOpenMembers, c
     >
       <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-fluux-bg ps-4 pe-2">
         <h2 className="type-view-title min-w-0 truncate text-fluux-text">{title}</h2>
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            ref={closeRef}
-            data-xmpp-thread-panel-stop
-            type="button"
-            aria-label={t('common.close')}
-            onClick={onClose}
-            className="grid size-9 place-items-center rounded text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text cursor-pointer"
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-          {onOpenMembers && <button type="button" data-xmpp-thread-panel-stop onClick={onOpenMembers}
-            className="min-h-9 rounded px-2 text-xs text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text">
-            {t('rooms.members')}
-          </button>}
-        </div>
+        <button
+          ref={closeRef}
+          data-xmpp-thread-panel-stop
+          type="button"
+          aria-label={t('common.close')}
+          onClick={onClose}
+          className="grid size-9 shrink-0 place-items-center rounded text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text cursor-pointer"
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
       </header>
       <p className="px-4 pt-2 text-xs text-fluux-muted">{t('chat.xmppThread.loadedOnly')}</p>
       <ConversationBody
@@ -151,8 +162,8 @@ export function XmppThreadPanel({ selection, children, onClose, onOpenMembers, c
   )
 }
 
-function ThreadComposer({ draftKey, drafts, restoreOnly, send, direct }: ComposerProps & { direct: boolean }) {
-  const { t } = useTranslation()
+function ThreadComposer({ draftKey, drafts, restoreOnly, roomSendBlockReason, send, direct }: ComposerProps & { direct: boolean }) {
+  const { t, i18n } = useTranslation()
   const { text, status } = useStore(drafts.store, state => state.get(draftKey) ?? emptyRoomThreadDraft)
   const input = useRef<ComposerInputElement>(null)
   const sending = status === 'pending'
@@ -160,13 +171,24 @@ function ThreadComposer({ draftKey, drafts, restoreOnly, send, direct }: Compose
   if (direct && !send && !text) {
     return <p className="px-4 py-2 text-xs text-fluux-muted" role="status">{t('chat.xmppThread.unavailable')}</p>
   }
+  const sendBlockLabel = () => {
+    if (roomSendBlockReason) {
+      const key = `chat.xmppThread.roomSendBlocked.${roomSendBlockReason}`
+      if (i18n.language?.split('-')[0] === 'en') {
+        return t(key, { defaultValue: roomSendReasonText[roomSendBlockReason] })
+      }
+      // The normal English i18next fallback does not count as a translation of the reason.
+      if (i18n.exists(key, { fallbackLng: false })) return t(key, { fallbackLng: false })
+    }
+    return t('chat.xmppThread.unavailable')
+  }
   return (
     <div data-xmpp-thread-composer>
       <div className="px-4 py-1 text-xs">
         {status === 'uncertain' && <p className="text-fluux-error" role="alert">{direct ? t('chat.xmppThread.directUncertain', { defaultValue: 'Could not confirm the write. Check the conversation before sending again.' }) : t('chat.xmppThread.uncertain')}</p>}
         {status === 'failed' && <p className="text-fluux-error" role="alert">{t('chat.xmppThread.failed')}</p>}
         {sending && <p className="text-fluux-muted" role="status">{t('chat.xmppThread.sending')}</p>}
-        {!send && !sending && <p className="text-fluux-muted" role="status">{t('chat.xmppThread.unavailable')}</p>}
+        {!send && !sending && <p className="text-fluux-muted" role="status">{sendBlockLabel()}</p>}
       </div>
       <MessageComposer
         textareaRef={input}

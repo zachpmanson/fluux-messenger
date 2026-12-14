@@ -737,6 +737,7 @@ export function MessageList<T extends BaseMessage>({
   // pure-DOM copy behavior byte-for-byte unchanged.
   useMessageCopyFormatter({
     containerRef: scrollContainerRef,
+    enabled: !isolated, // Thread previews keep the exact browser selection.
     messages: virtualized ? deduplicatedMessages : undefined,
     formatForCopy: virtualized ? formatMessageForCopy : undefined,
   })

@@ -179,7 +179,7 @@ function _filterIgnoredReactions(
 
 // Mock SDK hooks and pure functions
 vi.mock('@fluux/sdk', async (importOriginal) => ({
-  canSendRoomThread: (await importOriginal<typeof import('@fluux/sdk')>()).canSendRoomThread,
+  getRoomThreadSendBlockReason: (await importOriginal<typeof import('@fluux/sdk')>()).getRoomThreadSendBlockReason,
   useXMPPContext: () => ({ client: { e2ee: null } }),
   // The list resolves row handles through the SDK's own lookup; keep the real one.
   findMessageRowIndex: (await importOriginal<typeof import('@fluux/sdk')>()).findMessageRowIndex,

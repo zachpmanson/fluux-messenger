@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parse } from 'ltx'
 import { xml } from '@xmpp/client'
 import { MUC } from './MUC'
-import { RoomThreadSendUnconfirmedError } from '../roomThreadPolicy'
+import { canSendRoomThread, getRoomThreadSendBlockReason, RoomThreadSendUnconfirmedError, type RoomThreadSendBlockReason } from '../roomThreadPolicy'
 import { Chat } from './Chat'
 import { DirectThreadWriteUncertainError } from '../errors'
 import type { E2EEManager } from '../e2ee/E2EEManager'
@@ -162,8 +162,12 @@ describe('groupchat threads', () => {
       wire(stanza)
     })
     const sendThread = () => h.chat.sendMessage(roomJid, 'Do not send', { threadId: token })
+    expect(getRoomThreadSendBlockReason(h.room, h.deps.getE2EEManager())).toBeNull()
     await expect(sendThread()).rejects.toThrow('joined MUC')
     expect(wire).not.toHaveBeenCalled()
+    expect(getRoomThreadSendBlockReason(h.room, h.deps.getE2EEManager())).toBe(
+      requirement === 'strict' ? 'strictEncryption' : 'roomEncryptionPinned',
+    )
     h.send.mockClear()
     await expect(sendThread()).rejects.toThrow('joined MUC')
     expect(h.send).not.toHaveBeenCalled()
@@ -304,12 +308,34 @@ describe('groupchat threads', () => {
   })
 
   it.each([
-    { joined: false }, { isJoining: true }, { isIrcGateway: true }, { threadMucConfirmed: undefined },
-    { selfOccupant: undefined }, { selfOccupant: { nick: 'Alice', role: 'visitor', affiliation: 'member' } },
-  ] satisfies Partial<Room>[])('does not send in unsupported rooms (%j)', async fields => {
+    ['notJoined', { joined: false }],
+    ['joining', { joined: false, isJoining: true }],
+    ['joining', { isJoining: true }],
+    ['ircGateway', { isIrcGateway: true }],
+    ['ircGateway', { isIrcGateway: true, threadMucConfirmed: undefined }],
+    ['mucUnconfirmed', { threadMucConfirmed: undefined }],
+    ['mucUnconfirmed', { threadMucConfirmed: false }],
+    ['encryptedTraffic', { hasEncryptedRoomTraffic: true }],
+    ['roleUnconfirmed', { selfOccupant: undefined }],
+    ['roleCannotSend', { selfOccupant: { nick: 'Alice', role: 'visitor', affiliation: 'member' } }],
+    ['roleCannotSend', { selfOccupant: { nick: 'Alice', role: 'none', affiliation: 'member' } }],
+  ] satisfies [RoomThreadSendBlockReason, Partial<Room>][])('reports %s and never writes (%j)', async (reason, fields) => {
     const h = harness(fields)
-    await expect(h.chat.sendMessage(roomJid, 'New text', { threadId: token })).rejects.toThrow()
+    expect(getRoomThreadSendBlockReason(h.room, undefined)).toBe(reason)
+    expect(canSendRoomThread(h.room, undefined)).toBe(false)
+    await expect(h.chat.sendMessage(roomJid, 'New text', { threadId: token })).rejects.toThrow('joined MUC')
     expect(h.send).not.toHaveBeenCalled()
+    expect(h.deps.sendIQ).not.toHaveBeenCalled()
+  })
+
+  it('requires a room and allows participants and moderators in confirmed rooms', () => {
+    expect(getRoomThreadSendBlockReason(undefined, null)).toBe('notJoined')
+    expect(canSendRoomThread(undefined, null)).toBe(false)
+    for (const role of ['participant', 'moderator'] as const) {
+      const { room } = harness({ selfOccupant: { nick: 'Alice', role, affiliation: 'member' } })
+      expect(getRoomThreadSendBlockReason(room, null)).toBeNull()
+      expect(canSendRoomThread(room, null)).toBe(true)
+    }
   })
 })
 

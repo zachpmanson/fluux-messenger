@@ -9,7 +9,7 @@ import { flushSync } from 'react-dom'
 import { shallow } from 'zustand/shallow'
 import { useTranslation } from 'react-i18next'
 import { detectRenderLoop } from '@/utils/renderLoopDetector'
-import { canSendRoomThread, getRoomModerationId, archiveReference, senderReference, useRoomActive, usePolls, useRoomModeration, useRoomManagement, useRoomEntity, useContactIdentities, getBareJid, generateConsistentColorHexSync, createMessageLookup, useReferencedMessage, useRoomMessageSnapshots, resolveRoomMessageSnapshot, isMessageFromIgnoredUser, isReplyToIgnoredUser, filterIgnoredReactions, canKick, canBan, getAvailableAffiliations, getAvailableRoles, getMyReactions, WhisperCounterpartGoneError, getStorageScopeJid, type RoomMessage, type Room, type RoomOccupant, type MentionReference, type ChatStateNotification, type ContactIdentity, type FileAttachment, type RoomAffiliation, type RoomRole, type PollData } from '@fluux/sdk'
+import { getRoomThreadSendBlockReason, getRoomModerationId, archiveReference, senderReference, useRoomActive, usePolls, useRoomModeration, useRoomManagement, useRoomEntity, useContactIdentities, getBareJid, generateConsistentColorHexSync, createMessageLookup, useReferencedMessage, useRoomMessageSnapshots, resolveRoomMessageSnapshot, isMessageFromIgnoredUser, isReplyToIgnoredUser, filterIgnoredReactions, canKick, canBan, getAvailableAffiliations, getAvailableRoles, getMyReactions, WhisperCounterpartGoneError, getStorageScopeJid, type RoomMessage, type Room, type RoomOccupant, type MentionReference, type ChatStateNotification, type ContactIdentity, type FileAttachment, type RoomAffiliation, type RoomRole, type PollData } from '@fluux/sdk'
 import { useConnectionStore, useIgnoreStore, useRoomStore } from '@fluux/sdk/react'
 import { connectionStore, ignoreStore, roomStore, type IgnoredUser } from '@fluux/sdk/stores'
 import { useMentionAutocomplete, useMessageHoverState, useConversationDraft, useTimeFormat, useContextMenu, useWhisperCounterpartPresent, useRoomOccupantCountBelow, isSmallScreen } from '@/hooks'
@@ -143,8 +143,8 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
   const e2ee = client.e2ee
   const subscribeThreadPolicy = useCallback((notify: () => void) =>
     e2ee?.onConversationSecurityChanged(changed => { if (changed === null) notify() }) ?? (() => {}), [e2ee])
-  const readThreadPolicy = useCallback(() => canSendRoomThread(activeRoom ?? undefined, e2ee), [activeRoom, e2ee])
-  const threadPolicyAllowsSend = useSyncExternalStore(subscribeThreadPolicy, readThreadPolicy)
+  const readThreadPolicy = useCallback(() => getRoomThreadSendBlockReason(activeRoom ?? undefined, e2ee), [activeRoom, e2ee])
+  const threadPolicyBlockReason = useSyncExternalStore(subscribeThreadPolicy, readThreadPolicy)
   detectRenderLoop('RoomView', activeMessageIngressVersion)
   const interiorPlacementVersion = useRoomStore((state) => {
     const jid = state.activeRoomJid
@@ -376,7 +376,7 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
 
   const membershipPhase = selectRoomMembershipPhase(activeRoom)
   const account = getStorageScopeJid() ?? (connectionJid ? getBareJid(connectionJid) : null)
-  const canSendThread = !!account && thread.isConnected && membershipPhase === 'joined' && threadPolicyAllowsSend
+  const threadSendBlockReason = thread.isConnected ? threadPolicyBlockReason : 'offline'
 
   // Room media trust: open rooms are public; members-only/hidden are private.
   // A room whose disco hasn't resolved has isPrivate falsy → treated as public
@@ -408,7 +408,8 @@ export function RoomView({ onBack, mainContentRef, composerRef, showOccupants = 
           jid: activeRoom.jid,
           account,
           drafts: roomThreadDrafts ?? localThreadDrafts,
-          send: canSendThread ? (body, threadId) => {
+          sendBlockReason: threadSendBlockReason,
+          send: account && threadSendBlockReason === null ? (body, threadId) => {
             if (threadDraftAccount() !== account) return Promise.reject(new Error('Account changed'))
             return sendMessage(activeRoom.jid, body, { threadId })
           } : undefined,

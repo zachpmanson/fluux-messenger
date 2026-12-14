@@ -705,7 +705,7 @@ export type { XMPPStanzaError, XMPPErrorType } from './utils/xmppError'
 
 // Transport error classification and humanization
 export { directThreadHeadId } from './utils/directThread'
-export { canSendRoomThread, RoomThreadSendUnconfirmedError } from './core/roomThreadPolicy'
+export { canSendRoomThread, getRoomThreadSendBlockReason, RoomThreadSendUnconfirmedError, type RoomThreadSendBlockReason } from './core/roomThreadPolicy'
 export { classifyConnectionError, extractTransportErrorClass, humanizeTransportError } from './core/modules/transportErrors'
 export type { ConnectionErrorKind } from './core/modules/transportErrors'
 
