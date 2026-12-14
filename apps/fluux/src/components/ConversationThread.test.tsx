@@ -2181,13 +2181,18 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
   describe('files', () => {
     const dropTarget = () => root()
 
-    it('shows the drop overlay while a file is dragged over the view', () => {
+    it('suspends timeline evidence while the file-drop overlay covers the view', () => {
       kind.mount()
+      const timeline = screen.getByTestId('list')
+      const dataTransfer = { types: ['Files'], files: [] }
       expect(screen.queryByText(/drop.*upload/i)).toBeNull()
-      fireEvent.dragEnter(dropTarget(), { dataTransfer: { types: ['Files'], files: [] } })
+      expect(timeline).toHaveAttribute('data-read-suspended', 'false')
+      fireEvent.dragEnter(dropTarget(), { dataTransfer })
       expect(screen.getByText(/drop.*upload/i)).toBeInTheDocument()
-      fireEvent.dragLeave(dropTarget(), { dataTransfer: { types: ['Files'], files: [] } })
+      expect(timeline).toHaveAttribute('data-read-suspended', 'true')
+      fireEvent.dragLeave(dropTarget(), { dataTransfer })
       expect(screen.queryByText(/drop.*upload/i)).toBeNull()
+      expect(timeline).toHaveAttribute('data-read-suspended', 'false')
     })
 
     it('stages a dropped file, focuses the composer and removes it on request', () => {

@@ -1014,6 +1014,8 @@
         "compact": "Compatto",
         "densityComfortableDescription": "Spaziatura ampia e avatar più grandi.",
         "densityCompactDescription": "Spaziatura ridotta per mostrare più contenuti sullo schermo.",
+        "collapseThreads": "Comprimi le risposte nelle discussioni",
+        "collapseThreadsDescription": "Mostra il primo messaggio nella conversazione principale e le risposte solo nel pannello della discussione. Si applica alle stanze e ai messaggi diretti.",
         "collapseLongMessages": "Comprimi messaggi lunghi",
         "collapseLongMessagesDescription": "Mostra l'inizio dei messaggi lunghi con un pulsante «Mostra altro». Disattiva per mostrare sempre il messaggio completo.",
         "contactStatusMessage": "Mostra i messaggi di stato",

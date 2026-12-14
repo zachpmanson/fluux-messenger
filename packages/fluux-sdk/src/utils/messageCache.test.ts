@@ -183,7 +183,7 @@ describe('messageCache', () => {
     expect(archiveRow?.threadMetadataDiscarded).toBeUndefined()
   })
 
-  it('commits a history batch when conflicting DM threads have the same verified archive pair', async () => {
+  it.each(['cache', 'resident'] as const)('commits a history batch when conflicting DM threads share a verified archive pair (%s)', async source => {
     const peer = 'alice@example.com'
     const owner = 'owner@example.com'
     setStorageScopeJid(owner)
@@ -191,10 +191,10 @@ describe('messageCache', () => {
       ownArchiveId: 'verified-entry', ownArchiveBy: owner, threadId: 'held topic', threadIsProtected: false })
     const page = { ...held, id: 'page-client', stanzaId: 'page-alias', threadId: 'page topic' }
     const unrelated = createMockMessage(peer, { from: peer, id: 'unrelated', stanzaId: 'unrelated-entry' })
-    expect(await messageCache.saveMessages('chat', [held])).toBe(true)
+    if (source === 'cache') expect(await messageCache.saveMessages('chat', [held])).toBe(true)
 
     // Put the unrelated row first: a false identity rejection would abort its write too.
-    const reconciled = await messageCache.reconcileHistoryMessages('chat', [unrelated, page], () => [])
+    const reconciled = await messageCache.reconcileHistoryMessages('chat', [unrelated, page], () => source === 'resident' ? [held] : [])
     expect(await messageCache.saveMessages('chat', reconciled)).toBe(true)
     const refused = { threadId: undefined, threadIsProtected: undefined, threadMetadataDiscarded: true }
     expect(reconciled[1]).toMatchObject(refused)

@@ -688,6 +688,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         unreadCount,
         onSeen: onMessageSeen,
         onFocusedVisibleRows,
+        focusedRowTarget: 'bubble',
         onClear: clearFirstNewMessageId,
         onLiveEdgeMeasured,
       }}

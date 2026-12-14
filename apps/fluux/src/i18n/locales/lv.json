@@ -1012,6 +1012,8 @@
         "compact": "Kompakts",
         "densityComfortableDescription": "Plašs atstarpes un lielāki avatāri.",
         "densityCompactDescription": "Blīvākas atstarpes, lai ekrānā ietilptu vairāk.",
+        "collapseThreads": "Sakļaut atbildes pavedienos",
+        "collapseThreadsDescription": "Rādīt pirmo ziņu galvenajā sarunā un atbildes tikai pavediena panelī. Attiecas uz istabām un tiešajām ziņām.",
         "collapseLongMessages": "Sakļaut garas ziņas",
         "collapseLongMessagesDescription": "Rādīt garu ziņojumu sākumu ar pogu “Rādīt vairāk”. Izslēdziet, lai vienmēr rādītu pilnu ziņojumu.",
         "contactStatusMessage": "Rādīt statusa ziņojumus",

@@ -1013,6 +1013,8 @@
         "compact": "Compacto",
         "densityComfortableDescription": "Espaciado amplio y avatares más grandes.",
         "densityCompactDescription": "Espaciado más ajustado para mostrar más contenido en pantalla.",
+        "collapseThreads": "Contraer las respuestas de los hilos",
+        "collapseThreadsDescription": "Muestra el primer mensaje en la conversación principal y las respuestas solo en el panel del hilo. Se aplica a las salas y a los mensajes directos.",
         "collapseLongMessages": "Contraer mensajes largos",
         "collapseLongMessagesDescription": "Mostrar el inicio de los mensajes largos con un botón «Mostrar más». Desactívalo para mostrar siempre el mensaje completo.",
         "contactStatusMessage": "Mostrar mensajes de estado",

@@ -1045,6 +1045,8 @@
         "compact": "Compact",
         "densityComfortableDescription": "Espacement généreux et avatars plus grands.",
         "densityCompactDescription": "Espacement réduit pour afficher plus de contenu à l'écran.",
+        "collapseThreads": "Réduire les réponses des fils de discussion",
+        "collapseThreadsDescription": "Afficher le premier message dans la conversation principale et les réponses uniquement dans le volet du fil. S’applique aux salons et aux messages directs.",
         "collapseLongMessages": "Réduire les messages longs",
         "collapseLongMessagesDescription": "Afficher le début des messages longs avec un bouton « Afficher plus ». Désactivez pour toujours afficher le message complet.",
         "contactStatusMessage": "Afficher les messages de statut",

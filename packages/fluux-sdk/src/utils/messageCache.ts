@@ -103,8 +103,8 @@ import {
 } from '../stores/shared/readState'
 import { buildMessageIdentityIndex, findMessagesSharingIdentity, nextPositionSharingIdentity } from '../stores/shared/messageArrayUtils'
 import {
-  matchesChatThreadHistoryBoundary, recordChatThreadHistoryEvidence, rejectedChatThreadProjection,
-  retainChatThreadHistoryEvidence, sameCanonicalChatThreadOccurrence, sameChatThreadOccurrence,
+  chatThreadHistoryKeys, matchesChatThreadHistoryBoundary, recordChatThreadHistoryEvidence, rejectedChatThreadProjection,
+  retainChatThreadHistoryEvidence, sameCanonicalChatThreadOccurrence, sameChatThreadOccurrence, verifiedChatThreadArchiveMatch,
 } from '../stores/shared/chatThreadHandoff'
 
 const DB_NAME = 'fluux-message-cache'
@@ -1615,19 +1615,18 @@ async function chatReconcileHistoryMessages(
   // A resident message can only match a row it shares an identity key with, so look the
   // candidates up instead of scanning every resident message for every row. The walk keeps
   // scan order and re-reads the row's keys after each merge, as the scan did.
-  const residentIndex = buildMessageIdentityIndex(current, message => identityKeys(CHAT_SCOPE, message))
+  const residentIndex = buildMessageIdentityIndex(current, chatThreadHistoryKeys)
   rows = rows.map(row => {
-    for (let at = nextPositionSharingIdentity(residentIndex, identityKeys(CHAT_SCOPE, row), -1); at !== -1;
-      at = nextPositionSharingIdentity(residentIndex, identityKeys(CHAT_SCOPE, row), at)) {
+    for (let at = nextPositionSharingIdentity(residentIndex, chatThreadHistoryKeys(row), -1); at !== -1;
+      at = nextPositionSharingIdentity(residentIndex, chatThreadHistoryKeys(row), at)) {
       const message = current[at]
-      if (message.conversationId === row.conversationId && chatMessageAuthor(message, { actorJid: row.from }) &&
-          sameChatMessage(row, message)) {
+      if (verifiedChatThreadArchiveMatch(row, message) ?? (message.conversationId === row.conversationId &&
+          chatMessageAuthor(message, { actorJid: row.from }) && sameChatMessage(row, message))) {
         row = reconcileHistoryRow(row, serializeMessage(message))
       }
     }
     return row
   })
-  const pageKeys = (row: StoredMessage) => identityKeys(CHAT_SCOPE, row)
   let pageIndex: ReturnType<typeof buildMessageIdentityIndex> | undefined
   const evidence = rows.map((row, i) => {
     const original = originals[i]
@@ -1636,15 +1635,15 @@ async function chatReconcileHistoryMessages(
       // Prove any refusal on the original identities, not on the aliases
       // accumulated by the content/reaction reconciliation above.
       const cached = (cacheMatches.get(original) ?? []).filter(held => sameChatThreadOccurrence(original, held))
-      const held = findMessagesSharingIdentity(current, messages[i], message => identityKeys(CHAT_SCOPE, message), residentIndex)
+      const held = findMessagesSharingIdentity(current, messages[i], chatThreadHistoryKeys, residentIndex)
         .filter(candidate => sameChatThreadOccurrence(original, candidate))
       if (cached.length <= 1 && held.length <= 1 &&
           (!cached.length || !held.length || sameChatThreadOccurrence(cached[0], held[0]))) {
         if (original.threadMetadataDiscarded) witnesses = []
         else {
           const sources = [...cached, ...held.map(serializeMessage)]
-          pageIndex ??= buildMessageIdentityIndex(originals, pageKeys)
-          const ambiguous = sources.some(source => findMessagesSharingIdentity(originals, source, pageKeys, pageIndex)
+          pageIndex ??= buildMessageIdentityIndex(originals, chatThreadHistoryKeys)
+          const ambiguous = sources.some(source => findMessagesSharingIdentity(originals, source, chatThreadHistoryKeys, pageIndex)
             .some(other => sameChatThreadOccurrence(source, other) && !sameChatThreadOccurrence(original, other)))
           if (!ambiguous && sources.some(source => {
             const owner = contentOwner(original, source)
@@ -1658,7 +1657,7 @@ async function chatReconcileHistoryMessages(
       // Refusing an ambiguous thread projection must not undo a tombstone
       // independently proved by the original canonical identity.
       const tombstones = [...(cacheMatches.get(original) ?? []),
-        ...findMessagesSharingIdentity(current, messages[i], message => identityKeys(CHAT_SCOPE, message), residentIndex)]
+        ...findMessagesSharingIdentity(current, messages[i], chatThreadHistoryKeys, residentIndex)]
         .filter(candidate => candidate.isRetracted && sameCanonicalChatThreadOccurrence(original, candidate))
       if (original.isRetracted || tombstones.length > 0) {
         const restored = {

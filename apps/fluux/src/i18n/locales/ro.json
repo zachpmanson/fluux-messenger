@@ -1013,6 +1013,8 @@
         "compact": "Compact",
         "densityComfortableDescription": "Spațiere generoasă și avataruri mai mari.",
         "densityCompactDescription": "Spațiere mai strânsă pentru mai mult conținut pe ecran.",
+        "collapseThreads": "Restrângeți răspunsurile din firele de discuție",
+        "collapseThreadsDescription": "Afișați primul mesaj în conversația principală și răspunsurile doar în panoul firului de discuție. Se aplică atât camerelor, cât și mesajelor directe.",
         "collapseLongMessages": "Restrângeți mesajele lungi",
         "collapseLongMessagesDescription": "Afișează începutul mesajelor lungi cu un buton „Afișează mai mult“. Dezactivează pentru a afișa întotdeauna mesajul complet.",
         "contactStatusMessage": "Afișează mesajele de stare",

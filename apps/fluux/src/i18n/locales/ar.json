@@ -1020,6 +1020,8 @@
         "compact": "مضغوط",
         "densityComfortableDescription": "تباعد واسع وصور أكبر.",
         "densityCompactDescription": "تباعد أضيق لعرض المزيد على الشاشة.",
+        "collapseThreads": "طي الردود في سلاسل الرسائل",
+        "collapseThreadsDescription": "اعرض الرسالة الأولى في المحادثة الرئيسية والردود في لوحة سلسلة الرسائل فقط. ينطبق هذا على الغرف والرسائل المباشرة.",
         "collapseLongMessages": "طي الرسائل الطويلة",
         "collapseLongMessagesDescription": "اعرض بداية الرسائل الطويلة مع زر \"عرض المزيد\". أطفئ هذا الخيار لعرض الرسالة كاملة دائمًا.",
         "contactStatusMessage": "إظهار رسائل الحالة",

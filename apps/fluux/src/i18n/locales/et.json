@@ -1011,6 +1011,8 @@
         "compact": "Kompaktne",
         "densityComfortableDescription": "Rohke vahe ja suuremad avatarid.",
         "densityCompactDescription": "Tihedam paigutus, et mahutada rohkem ekraanile.",
+        "collapseThreads": "Ahenda lõimede vastused",
+        "collapseThreadsDescription": "Kuva esimene sõnum põhivestluses ja vastused ainult lõime paneelil. Kehtib nii jututubades kui ka otsevestlustes.",
         "collapseLongMessages": "Ahenda pikki sõnumeid",
         "collapseLongMessagesDescription": "Kuva pikkade sõnumite algust nupuga „Näita rohkem“. Lülita välja, et alati kuvada kogu sõnum.",
         "contactStatusMessage": "Näita olekuteateid",

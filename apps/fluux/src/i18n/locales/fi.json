@@ -1009,6 +1009,8 @@
         "compact": "Tiivis",
         "densityComfortableDescription": "Tilava asettelu ja suuremmat avatarit.",
         "densityCompactDescription": "Tiiviimpi asettelu, jotta mahtuu enemmän näyttöön.",
+        "collapseThreads": "Kutista ketjujen vastaukset",
+        "collapseThreadsDescription": "Näytä ensimmäinen viesti pääkeskustelussa ja vastaukset vain ketjupaneelissa. Koskee huoneita ja yksityisviestejä.",
         "collapseLongMessages": "Kutista pitkät viestit",
         "collapseLongMessagesDescription": "Näytä pitkien viestien alku \"Näytä lisää\" -painikkeella. Poista käytöstä, jos haluat aina näyttää koko viestin.",
         "contactStatusMessage": "Näytä tilaviestit",

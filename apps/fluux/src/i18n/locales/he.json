@@ -1012,6 +1012,8 @@
         "compact": "קומפקטי",
         "densityComfortableDescription": "ריווח נדיב ואווטרים גדולים יותר.",
         "densityCompactDescription": "ריווח צפוף יותר להצגת תוכן רב יותר על המסך.",
+        "collapseThreads": "כיווץ תגובות בשרשורים",
+        "collapseThreadsDescription": "הצגת ההודעה הראשונה בשיחה הראשית והתגובות בחלונית השרשור בלבד. חל על חדרים ועל הודעות ישירות.",
         "collapseLongMessages": "כיווץ הודעות ארוכות",
         "collapseLongMessagesDescription": "הצגת תחילת הודעות ארוכות עם כפתור \"הצג עוד\". כבה אפשרות זו כדי להציג תמיד את ההודעה המלאה.",
         "contactStatusMessage": "הצגת הודעות מצב",

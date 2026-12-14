@@ -1015,6 +1015,8 @@
         "compact": "Dlúth",
         "densityComfortableDescription": "Spás fairsing agus avatáranna níos mó.",
         "densityCompactDescription": "Spás níos dlúithe chun níos mó a thaispeáint ar an scáileán.",
+        "collapseThreads": "Fill freagraí sna snáitheanna",
+        "collapseThreadsDescription": "Taispeáin an chéad teachtaireacht sa phríomhchomhrá agus na freagraí i bpainéal an tsnáithe amháin. Baineann sé seo le seomraí agus le teachtaireachtaí díreacha.",
         "collapseLongMessages": "Fill an teachtaireachtaí fada",
         "collapseLongMessagesDescription": "Taispeáin tús teachtaireachtaí fada le cnaipe \"Taispeáin níos mó\". Múch é seo chun an teachtaireacht iomlán a thaispeáint i gcónaí.",
         "contactStatusMessage": "Taispeáin teachtaireachtaí stádais",

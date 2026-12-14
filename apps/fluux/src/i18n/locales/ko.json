@@ -1282,6 +1282,8 @@
         "compact": "컴팩트",
         "densityComfortableDescription": "넓은 간격, 큰 아바타.",
         "densityCompactDescription": "화면에 더 많이 맞도록 간격을 좁힙니다.",
+        "collapseThreads": "스레드 답글 접기",
+        "collapseThreadsDescription": "첫 메시지는 기본 대화에 표시하고 답글은 스레드 창에만 표시합니다. 대화방과 다이렉트 메시지에 모두 적용됩니다.",
         "collapseLongMessages": "긴 메시지 접기",
         "collapseLongMessagesDescription": "긴 메시지의 시작 부분을 \"더 보기\" 버튼과 함께 표시합니다. 끄면 항상 전체 메시지가 표시됩니다.",
         "contactStatusMessage": "상태 메시지 표시",

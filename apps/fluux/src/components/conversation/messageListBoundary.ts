@@ -78,6 +78,8 @@ export interface ReadMarkers<T extends BaseMessage = BaseMessage> {
   onSeen?: (rowId: string, measuredTail?: boolean) => void
   /** Independent focused viewport evidence; never a local read-state writer. */
   onFocusedVisibleRows?: (rows: readonly T[], isCurrent: () => boolean) => void
+  /** For DM displayed markers the bubble itself must be visible. */
+  focusedRowTarget?: 'row' | 'bubble'
   /** Clear the first-new row marker (used by the viewport observer). */
   onClear?: () => void
   /**
