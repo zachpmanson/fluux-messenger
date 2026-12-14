@@ -167,6 +167,7 @@ export default defineConfig(({ mode }) => ({
     // Inject version info at build time
     __APP_VERSION__: JSON.stringify(appVersion),
     __GIT_COMMIT__: JSON.stringify(gitCommit),
+    __DEPLOY_REVISION__: JSON.stringify(process.env.FLUUX_DEPLOY_REVISION || ''),
     // Anomaly instrumentation gate. A build-time literal, so the guarded tree is
     // dead-code eliminated in release. See src/anomaly/gate.ts for the matrix.
     __FLUUX_ANOMALY__: JSON.stringify(resolveAnomalyGate(mode, process.env)),

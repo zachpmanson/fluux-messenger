@@ -10,6 +10,10 @@ import { platform } from '@/platform'
 import { useCustomWindowChrome } from '@/platform/windowChrome'
 import { formatWindowTitle, useNativeWindowTitle, useOpenConversationName } from '@/hooks/useWindowTitle'
 import { WINDOW_CONTROLS_WIDTH } from './WindowControls'
+import { DeployStamp } from './DeployStamp'
+
+const deployRevision = typeof __DEPLOY_REVISION__ === 'string' && /^[a-f0-9]{40}$/.test(__DEPLOY_REVISION__)
+  ? __DEPLOY_REVISION__ : null
 
 // Minimal shape of the Tauri window methods we drive for window dragging.
 type DraggableWindow = { startDragging: () => Promise<void>; toggleMaximize: () => Promise<void> }
@@ -175,7 +179,8 @@ export const AppBar = memo(function AppBar() {
       ) : (
         /* Global command palette (⌘K) — a plain shortcut pill. Deliberately
            not a magnifier, so it doesn't read as the sidebar's message search. */
-        <div className="flex-1 flex justify-end">
+        <div className="flex flex-1 items-center justify-end gap-3">
+          {!isDesktopShell && deployRevision && <DeployStamp revision={deployRevision} />}
           {/* transition-[background-color], not transition-colors: only the fill
               changes on hover. Transitioning border-color makes the full-opacity
               fluux-bg border lag the instant theme-variable swap, so the stale
