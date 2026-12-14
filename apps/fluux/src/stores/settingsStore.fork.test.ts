@@ -77,6 +77,19 @@ describe('fork settings after restacking', () => {
     })
   })
 
+  it('restores exactly three valid saved quick reactions and ignores malformed data', async () => {
+    const saved = vi.mocked(localStorage.getItem)
+    saved.mockImplementation(key => key === 'fluux-quick-reactions' ? '["💯","🇦🇺","1️⃣"]' : null)
+    vi.resetModules()
+    const restored = (await import('./settingsStore')).useSettingsStore
+    expect(restored.getState().quickReactions).toEqual(['💯', '🇦🇺', '1️⃣'])
+    restored.getState().setQuickReaction(1, 'not emoji')
+    expect(restored.getState().quickReactions).toEqual(['💯', '🇦🇺', '1️⃣'])
+    saved.mockImplementation(key => key === 'fluux-quick-reactions' ? '["💯","💯","oops"]' : null)
+    vi.resetModules()
+    expect((await import('./settingsStore')).useSettingsStore.getState().quickReactions).toEqual(['👍', '❤️', '😂'])
+  })
+
   it('retains the avatar shape preference alongside the other fork settings', () => {
     useSettingsStore.getState().setAvatarShape('square')
     expect(useSettingsStore.getState().avatarShape).toBe('square')

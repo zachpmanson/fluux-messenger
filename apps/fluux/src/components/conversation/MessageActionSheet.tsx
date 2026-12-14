@@ -5,7 +5,8 @@ import { SmilePlus, Link2 } from 'lucide-react'
 import { TouchMenu } from '../ui/TouchMenu'
 import { SelectedMessagePreview } from './SelectedMessagePreview'
 import { MenuButton } from '../sidebar-components/SidebarListMenu'
-import { TOOLBAR_REACTIONS } from './MessageToolbar'
+import { useSettingsStore } from '@/stores/settingsStore'
+import { DEFAULT_QUICK_REACTIONS } from '@/utils/quickReactions'
 import { extractLinks } from '../../utils/messageStyles'
 import { copyToClipboard } from '@/utils/clipboard'
 import { MessageActionRows } from './MessageActionRows'
@@ -64,6 +65,7 @@ export function MessageActionSheet({
   canDelete,
 }: MessageActionSheetProps) {
   const { t } = useTranslation()
+  const quickReactions = useSettingsStore(s => s.quickReactions) ?? DEFAULT_QUICK_REACTIONS
   const emojiButtonRef = useRef<HTMLButtonElement>(null)
   const linkButtonRef = useRef<HTMLButtonElement>(null)
   const [lastSubmenu, setLastSubmenu] = useState<'links' | 'emoji' | null>(null)
@@ -109,7 +111,7 @@ export function MessageActionSheet({
 
   const reactions = onReaction && !showEmojiPicker && !showLinkPicker ? (
     <div className="flex items-center gap-1 px-2 pb-1">
-      {TOOLBAR_REACTIONS.map((emoji) => (
+      {quickReactions.map((emoji) => (
         <button
           type="button"
           key={emoji}

@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Copy, SmilePlus, Link2, ExternalLink, Download, Link } from 'lucide-react'
 import { MenuButton } from '../sidebar-components/SidebarListMenu'
-import { TOOLBAR_REACTIONS } from './MessageToolbar'
+import { useSettingsStore } from '@/stores/settingsStore'
+import { DEFAULT_QUICK_REACTIONS } from '@/utils/quickReactions'
 import { extractLinks } from '../../utils/messageStyles'
 import { copyToClipboard } from '@/utils/clipboard'
 import { openInBrowser } from '@/utils/openInBrowser'
@@ -47,6 +48,7 @@ export function MessageContextMenu({
   onCopyMessageLink, onForward, onToggleSaved, isSaved, onSaveAttachment, canReply, canEdit, canDelete,
 }: MessageContextMenuProps) {
   const { t } = useTranslation()
+  const quickReactions = useSettingsStore(s => s.quickReactions) ?? DEFAULT_QUICK_REACTIONS
   const [view, setView] = useState<'actions' | 'emoji' | 'links'>('actions')
   const emojiButtonRef = useRef<HTMLButtonElement>(null)
   useFocusTrap(menu.menuRef, { active: menu.isOpen, includeShadowRoots: true })
@@ -130,7 +132,7 @@ export function MessageContextMenu({
     <>
       {onReaction && (
         <div className="flex items-center gap-1 px-2 py-1" role="group" aria-label={t('chat.moreReactions')}>
-          {TOOLBAR_REACTIONS.map((emoji) => (
+          {quickReactions.map((emoji) => (
             <button
               type="button"
               key={emoji}

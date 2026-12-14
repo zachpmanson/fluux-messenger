@@ -115,7 +115,7 @@ describe('MessageBubble', () => {
     view.rerender(bubble(threaded))
     const opener = screen.getByRole('button', { name })
     fireEvent.click(opener)
-    expect(open).toHaveBeenLastCalledWith({ type: 'groupchat', conversationId: roomJid, threadId: 'shared' }, opener)
+    expect(open).toHaveBeenLastCalledWith({ type: 'groupchat', conversationId: roomJid, threadId: 'shared' }, opener, messageRowId(threaded))
     view.rerender(bubble(roomMessageFixture({ ...threaded, isPrivate: true })))
     expect(screen.queryByRole('button', { name })).toBeNull()
   })
