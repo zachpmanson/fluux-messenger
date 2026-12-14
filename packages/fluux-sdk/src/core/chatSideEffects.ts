@@ -14,6 +14,7 @@
 import type { SideEffectHost } from './sideEffectHost'
 import type { SessionPhase } from './types'
 import { chatStore, registerChatReadContextLoader } from '../stores/chatStore'
+import { INITIAL_CACHED_MESSAGE_LIMIT } from '../stores/shared/residentWindow'
 import { catchUpSeed } from '../stores/shared/messageTimeline'
 import { connectionStore } from '../stores/connectionStore'
 import { NS_MAM } from './namespaces'
@@ -169,7 +170,7 @@ export function setupChatSideEffects(
         // Step 1: Always load from IndexedDB cache (deduplication is handled by loadMessagesFromCache).
         // This is a fallback for cases where the hook's cache load didn't run (e.g., reconnection).
         if (debug) console.log('[SideEffects] Chat: Loading from cache')
-        await chatStore.getState().loadMessagesFromCache(activeConversationId, { limit: MAM_CACHE_LOAD_LIMIT })
+        await chatStore.getState().loadMessagesFromCache(activeConversationId, { limit: INITIAL_CACHED_MESSAGE_LIMIT })
 
         // Step 2: Background MAM fetch (skip if already initiated this session)
         if (fetchInitiated.has(activeConversationId)) {

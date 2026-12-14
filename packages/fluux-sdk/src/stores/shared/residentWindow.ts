@@ -11,6 +11,9 @@
  */
 const DEFAULT_RESIDENT_WINDOW_SIZE = 5000
 
+/** How many recent rows to hydrate locally when opening a room or DM. Not an archive fetch size. */
+export const INITIAL_CACHED_MESSAGE_LIMIT = 300
+
 let residentWindowSize = DEFAULT_RESIDENT_WINDOW_SIZE
 
 /** Current sliding-window bound (messages kept resident per conversation). */
