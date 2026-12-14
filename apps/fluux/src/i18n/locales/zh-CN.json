@@ -23,6 +23,29 @@
         "dismiss": "关闭"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "请输入服务器管理员提供的 SHA-256 指纹，不要复制此处显示的指纹。",
+            "administratorFingerprint": "服务器管理员提供的指纹",
+            "review": "查看证书",
+            "intro": "Fluux 无法检查此证书的颁发者。如果服务器管理员给了您它的 SHA-256 指纹，您可以在下方核对。只有在您信任该证书并且连接已通过检查后，才会发送您的密码。",
+            "account": "账户",
+            "domain": "服务器",
+            "address": "地址",
+            "validity": "有效期自 {{from}} 至 {{to}}",
+            "fingerprint": "SHA-256 指纹",
+            "paste": "服务器管理员提供的指纹（可选）",
+            "risk": "如果留空，您将在未经核对的情况下信任所显示的证书。任何能够拦截此连接的人都可能出示另一份证书。",
+            "mismatch": "指纹不匹配。",
+            "trust": "信任并重试",
+            "cancel": "取消",
+            "changedTitle": "证书已更改",
+            "trusted": "您信任的证书",
+            "sent": "服务器发送的证书",
+            "forget": "忘记证书",
+            "forgotten": "证书已忘记。下次登录将使用常规证书检查。",
+            "notReviewable": "此证书已过期或是为其他名称颁发的，因此无法信任。",
+            "failed": "无法完成此步骤：{{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "连接到您的 XMPP 服务器",
         "jidLabel": "JID (Jabber ID)",
@@ -59,7 +82,8 @@
                 "expired": "服务器证书已过期。请联系服务器管理员。如果地址有误，请在下方编辑服务器字段。",
                 "nameMismatch": "服务器证书是为其他主机名颁发的。请检查下方的服务器地址，或联系服务器管理员。",
                 "untrusted": "服务器证书是自签名的，或由未知机构颁发，因此无法信任。请检查服务器地址，或联系服务器管理员。",
-                "generic": "无法验证服务器的安全证书。请检查下方的服务器地址，或联系服务器管理员。"
+                "generic": "无法验证服务器的安全证书。请检查下方的服务器地址，或联系服务器管理员。",
+                "changed": "服务器发送的证书与您为此账户信任的证书不同，因此登录已停止。在信任新证书之前，请先咨询服务器管理员。"
             }
         },
         "advancedMode": "高级模式"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "发生什么事了？",
         "active": "活跃",
         "activeNow": "当前活跃",
-        "idle": "空闲",
+        "idleMinutes": "空闲 {{count}} 分钟",
+        "idleHours": "空闲 {{count}} 小时",
+        "idleDays": "空闲 {{count}} 天",
         "lastSeen": "最后上线：{{time}}",
         "justNow": "刚刚",
         "minutesAgo": "{{count}} 分钟前",
@@ -133,6 +159,7 @@
         "deleteConfirmMessage": "消息历史记录将被永久删除。",
         "draft": "草稿",
         "messageRequestPreview": "消息请求",
+        "messageRequestCapNotice": "正在显示最新的 {{limit}} 条消息。其余消息将在你接受后移到聊天中。",
         "messageRequestsHeading": "消息请求"
     },
     "contacts": {
@@ -683,10 +710,12 @@
         "scrollToBottom": "滚动到底部",
         "edited": "（已编辑）",
         "originalMessage": "原始消息：{{body}}",
+        "originalMessageNotFound": "未找到原始消息",
         "messageWasEdited": "消息已编辑",
         "audioFile": "音频文件",
         "audio": "音频",
         "file": "文件",
+        "fileTypeText": "文本文件",
         "loadingPreview": "正在加载预览…",
         "previewUnavailable": "预览不可用",
         "truncated": "已截断",
@@ -865,6 +894,9 @@
     "oxNotificationPreviewNeedsPassword": "输入密码，以便通知扩展能够获取加密消息。",
     "oxNotificationPreviewKeyUnavailable": "你的 OpenPGP 密钥无法用于预览。请确认 OpenPGP 已解锁，并且密钥包含未过期的加密子密钥。",
     "oxNotificationPreviewServerUnreachable": "无法连接到你的服务器以设置预览。请检查网络连接后重试。",
+    "oxNotificationPreviewPolicyRefused": "你的服务器无法满足所设的最低连接级别，因此未设置预览。通知将保持通用。",
+    "oxNotificationPreviewPolicyUnsupported": "此设备无法提供你设定的最低连接级别，因此未设置预览。通知保持通用。",
+    "oxNotificationPreviewCertificateUntrusted": "服务器证书被拒绝，因此未设置预览。通知保持通用。",
     "oxNotificationPreviewPasswordRefused": "服务器拒绝了此密码。",
     "oxNotificationPreviewPasswordSubmit": "开启预览",
         "title": "设置",
@@ -1071,7 +1103,11 @@
             "indexRebuilt": "已索引 {{count}} 条消息",
             "logs": "日志",
             "logsDescription": "打开包含 Fluux 诊断日志的文件夹。",
-            "openLogs": "打开日志文件夹"
+            "openLogs": "打开日志文件夹",
+            "saveDiagnostics": "保存诊断信息…",
+            "saveDiagnosticsDescription": "保存一个文本文件，包含系统详情和最近 7 天的日志。聊天地址会被替换，不会上传任何内容。房间名称和昵称可能仍会保留。分享前请先检查。",
+            "diagnosticsSaved": "诊断信息已保存",
+            "diagnosticsSaveFailed": "无法保存诊断信息"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1365,6 +1401,7 @@
             "toolLocations": "在哪里找到这些工具",
             "consoleLocation": "启用此模式后，可从命令面板打开控制台。",
             "serverLocation": "自定义服务器字段会显示在登录界面。",
+            "minimumLocation": "最低连接级别显示在登录界面上；登录后显示在“个人资料 › 账号”的“连接”下。",
             "title": "高级",
             "warning": "这些选项面向高级用户。更改它们可能会中断连接或削弱安全性。",
             "empty": "高级选项将显示在此处。",
@@ -1405,6 +1442,7 @@
         "whatsNew": "更新内容",
         "keyboardShortcuts": "键盘快捷键",
         "about": "关于",
+        "helpAndInfo": "帮助与信息",
         "reportIssue": "报告问题",
         "logOut": "退出登录",
         "logoutConfirm": "确定要断开连接吗？",
@@ -1431,6 +1469,8 @@
         "copyVersionInfo": "复制版本信息"
     },
     "profile": {
+        "trustedCertificate": "受信任的证书",
+        "trustedCertificateDescription": "您已信任 {{domain}} 的此服务器证书。SHA-256：{{fingerprint}}",
         "authentication": "身份验证",
         "deviceDetails": "设备详情",
         "sessionId": "会话 ID",
@@ -1460,6 +1500,38 @@
         "priority": "优先级",
         "offlineNotice": "离线时无法编辑个人资料",
         "connection": "连接",
+        "tls": {
+            "level0": "级别 0 · 使用过时算法加密",
+            "level1": "级别 1 · 传统 TLS 1.2",
+            "level2": "级别 2 · 传统 TLS 1.3",
+            "level3": "级别 3 · 混合后量子 TLS 1.3",
+            "unknown": "已加密 · 级别未知",
+            "outside-defined-levels": "已加密 · 不属于已定义的级别",
+            "plaintext": "未加密",
+            "encrypted": "已加密",
+            "identity-unverified": "未验证服务器身份",
+            "checking": "正在检查连接",
+            "disconnected": "未连接",
+            "details": "连接安全性",
+            "unavailable": "不可用",
+            "route": "传输方式",
+            "route_websocket": "由浏览器管理的 WebSocket",
+            "route_direct-tls": "原生 TCP · 直接 TLS",
+            "route_starttls": "原生 TCP · STARTTLS",
+            "version": "TLS 版本",
+            "suite": "密码套件",
+            "group": "密钥交换组",
+            "identity": "服务器身份",
+            "identity_pinned": "您信任的证书",
+            "identity_verified": "已验证",
+            "identity_bypassed": "已绕过",
+            "identity_unknown": "不可用",
+            "identity_browser": "由浏览器管理",
+            "retired-draft": "已弃用的密钥交换草案，不一定已被破解",
+            "prohibited-rc4": "RFC 7465 禁止使用的 RC4 密码套件",
+            "hybridNote": "级别 3 涉及密钥交换，并不代表服务器采用后量子身份认证。",
+            "reportingOnly": "当前连接级别与所选最低级别相互独立。"
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "网页推送",
@@ -1548,6 +1620,18 @@
         "chooseDifferentSource": "选择其他来源",
         "takePhoto": "拍照"
     },
+    "pins": {
+        "group": "已固定的对话",
+        "pinChat": "置顶聊天",
+        "unpinChat": "取消置顶聊天",
+        "pinRoom": "置顶聊天室",
+        "unpinRoom": "取消置顶聊天室",
+        "pinned": "已置顶",
+        "unpin": "取消固定",
+        "moveLeft": "向左移动",
+        "moveRight": "向右移动",
+        "more": "更多已固定的对话"
+    },
     "shortcuts": {
         "title": "键盘快捷键",
         "navigation": "导航",
@@ -1559,12 +1643,15 @@
         "toggleLightDarkMode": "切换浅色/深色模式",
         "javascriptConsole": "JavaScript 控制台（如果已启用）",
         "nextUnread": "下一个未读对话",
+        "openPinned": "打开已固定的对话",
+        "togglePin": "置顶或取消置顶对话",
         "messagesView": "消息视图",
         "roomsView": "房间视图",
         "connectionsView": "联系人视图",
         "archiveView": "归档视图",
         "eventsView": "事件视图",
         "adminView": "管理视图",
+        "closeConversation": "关闭会话",
         "findInConversation": "在对话中查找",
         "nextMatch": "下一个匹配",
         "previousMatch": "上一个匹配",
@@ -1585,6 +1672,9 @@
         "notSupported": "此服务器不支持文件上传",
         "fileTooLarge": "文件太大（最大 {{max}} MB）",
         "failed": "上传失败",
+        "uploadingFile": "正在上传 {{name}}",
+        "cancelUpload": "取消上传",
+        "timedOut": "上传超时",
         "dropToUpload": "将文件拖放到此处上传"
     },
     "admin": {
@@ -1966,6 +2056,7 @@
         "previewBanner": "您正在查看搜索结果的预览",
         "goToMessage": "转到消息",
         "loadingContext": "正在加载消息…",
+        "previewCapNotice": "预览最多显示 {{limit}} 条消息。更早的消息在对话中。",
         "errors": {
             "serverNeedsWords": "服务器存档需要输入搜索词，一对一对话内除外",
             "failed": "搜索失败",
@@ -2030,10 +2121,11 @@
         "reload": "重新加载"
     },
     "readMarkers": {
-        "shareInRoom": "在此群聊中共享我的已读位置",
+        "sharingRequirements": "共享条件",
+        "shareInRoom": "共享我的已读位置",
         "roomDescription": "仅在经过验证、不公开列出、仅限成员且非匿名的群聊中发送；在线成员须少于 20 人，并具有稳定的群聊身份标识。不包含加密消息。",
-        "offHidesReaders": "关闭共享也会隐藏此群聊中其他人的已读位置。",
-        "metadata": "群聊及其中的成员可以看到你的阅读活动。群聊存档可能保留这些元数据。关闭共享只会停止后续更新，不会删除已保存的标记。",
+        "offHidesReaders": "关闭共享后，将隐藏其他人的已读位置并停止发送更新，但不会删除已存档的位置。",
+        "metadata": "群聊会接收你的已读位置，也可能将其存档。群聊中的其他人可以看到它。",
         "readThroughHere": "已读至此：",
         "others_one": "另有{{count}}人",
         "others_other": "另有{{count}}人",
@@ -2043,7 +2135,89 @@
         "readThrough": "已读至此消息",
         "readers": "已读至此消息：{{names}}",
         "saveFailed": "无法在此设备上保存此选择。此处已停止共享，但重新打开应用后可能会恢复。请检查存储访问权限。",
-        "sharedChoice": "此选择会与此帐户下其他已更新的应用同步。旧版应用可能仍使用各自的本地设置。",
+        "sharedChoice": "此设置会在同一帐户下已更新的应用之间同步。旧版应用可能仍使用各自的本地设置。",
         "syncFailed": "此设备已停止共享。无法确认此帐户的选择或最新更改。其他设备可能仍在共享。"
+    },
+    "connectionMinimum": {
+        "label": "最低连接级别",
+        "none": "无最低要求",
+        "atLeast": "级别 {{level}} 或更高",
+        "only": "仅级别 3",
+        "saveReconnect": "保存并重新连接",
+        "description": "适用于此设备上的此账户。",
+        "checkingLevels": "正在检查可用的 TLS 级别…",
+        "levelCheckFailed": "Fluux 无法检查 TLS 级别。选择“无最低要求”会将该选项保存到此账号。",
+        "webSocketChoice": "要通过 WebSocket 登录，请选择“无最低要求”。wss:// 会验证服务器证书；ws:// 未加密。",
+        "storageUnavailable": "Fluux 无法读取本地存储。请重启应用后再试。",
+        "invalid": "保存的最低要求无效或不受支持",
+        "notSaved": "您选择的级别未能保存，之前的级别仍然有效。请重试。",
+        "accountAddress": "无法为此账户地址保存级别。请按 name@example.com 的格式输入，不含端口或路径。",
+        "refusal": {
+            "server": {
+                "title": "服务器未达到您的最低级别",
+                "body": "未发送登录数据。若要保留最低要求，请重新连接或编辑服务器地址。若仍要使用此服务器，请选择更低的级别。"
+            },
+            "unavailable": {
+                "title": "此设备无法提供该最低级别",
+                "body": "此设备无法提供为此账户保存的最低级别，因此未发送登录数据。请选择其他级别，然后连接。"
+            },
+            "endpoint": {
+                "title": "最低级别需要直接连接",
+                "body": "最低级别仅适用于直接的 TLS 或 STARTTLS 连接，不适用于 WebSocket 地址，因此未发送登录数据。请将服务器地址留空、输入 tls:// 或 tcp:// 地址，或选择“无最低要求”。"
+            },
+            "changed": {
+                "title": "登录过程中最低级别已更改",
+                "body": "此次登录在发送任何登录数据之前已停止。请重新连接以使用当前选择的级别。"
+            },
+            "notSaved": {
+                "title": "最低级别未保存",
+                "body": "您对最低级别的上次更改未能保存，之前的级别仍然有效。未发送登录数据。请重新选择级别，或连接以使用之前的级别登录。"
+            },
+            "invalid": {
+                "title": "无法读取您的最低级别",
+                "body": "无法读取为此账户保存的最低级别，因此未发送登录数据。请选择一个级别，然后连接。"
+            },
+            "setup": {
+                "title": "无法准备连接",
+                "body": "应用无法按您的最低级别准备连接，因此未发送登录数据。请重新连接。如果仍然失败，请重启应用。"
+            },
+            "account": {
+                "title": "请检查您的账户地址",
+                "body": "此账户地址无法用于登录，因此未发送登录数据。请按 name@example.com 的格式输入，不含端口或路径，然后连接。"
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "关于 TLS 级别",
+        "minimumTitle": "关于最低级别",
+        "rule": "如果设置了最低级别，Fluux 会在连接不满足要求时阻止登录。",
+        "scope": "这些级别描述的是 Fluux 与服务器之间的 TLS，而非消息的端到端加密或服务器之间的连接。",
+        "requirements": "级别 1–3 要求经过验证的服务器身份、获准的密码套件和获准的密钥交换方法。在桌面应用中，您为该账户信任的证书同样算数，即使您没有核对其指纹。",
+        "requirementsMobile": "级别 1–3 要求经过验证的服务器身份、获准的密码套件和获准的密钥交换方法。核对指纹并确认与服务器管理员提供的一致后，为此账户信任的证书可用于验证服务器身份。连接仍须满足该级别的加密要求。",
+        "level": "级别 {{level}}",
+        "level1": "使用传统密钥交换的 TLS 1.2。",
+        "level2": "使用传统密钥交换的 TLS 1.3。",
+        "level3": "使用混合后量子密钥交换（传统方式与 ML-KEM）的 TLS 1.3。",
+        "level0": "级别 0 警告存在过时算法，不能将其选作最低级别。",
+        "none": "保持正常协商，不添加 TLS 级别要求。",
+        "accept1": "接受级别 1、2 和 3。",
+        "accept2": "接受级别 2 和 3。",
+        "accept3": "仅接受级别 3。",
+        "availability": "新的选项取决于此应用版本能够强制执行的级别，而不是当前连接的级别。"
+    },
+    "preview": {
+        "pollClosed": "投票已关闭：{{title}}",
+        "photo": "照片",
+        "video": "视频",
+        "audio": "音频",
+        "code": "代码",
+        "text": "文本",
+        "pdf": "PDF",
+        "book": "电子书",
+        "spreadsheet": "电子表格",
+        "presentation": "演示文稿",
+        "document": "文档",
+        "archive": "归档文件",
+        "file": "文件"
     }
 }

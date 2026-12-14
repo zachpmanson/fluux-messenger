@@ -23,6 +23,29 @@
         "dismiss": "Atmesti"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Įveskite iš serverio administratoriaus gautą SHA-256 atspaudą, o ne čia rodomą.",
+            "administratorFingerprint": "Serverio administratoriaus pateiktas atspaudas",
+            "review": "Peržiūrėti sertifikatą",
+            "intro": "Fluux nepavyko patikrinti, kas išdavė šį sertifikatą. Jei serverio administratorius davė jums jo SHA-256 kontrolinį kodą, galite jį patikrinti žemiau. Slaptažodis siunčiamas tik jums įsitikinus sertifikatu ir patikrinus ryšį.",
+            "account": "Paskyra",
+            "domain": "Serveris",
+            "address": "Adresas",
+            "validity": "Galioja nuo {{from}} iki {{to}}",
+            "fingerprint": "SHA-256 kontrolinis kodas",
+            "paste": "Kontrolinis kodas iš serverio administratoriaus (neprivaloma)",
+            "risk": "Jei paliksite tuščią, pasitikėsite rodomu sertifikatu jo netikrindami. Bet kas, galintis perimti šį ryšį, galėtų pateikti kitą sertifikatą.",
+            "mismatch": "Kontrolinis kodas nesutampa.",
+            "trust": "Pasitikėti ir bandyti dar kartą",
+            "cancel": "Atšaukti",
+            "changedTitle": "Sertifikatas pasikeitė",
+            "trusted": "Sertifikatas, kuriuo pasitikėjote",
+            "sent": "Serverio atsiųstas sertifikatas",
+            "forget": "Pamiršti sertifikatą",
+            "forgotten": "Sertifikatas pamirštas. Kitas prisijungimas naudos įprastus sertifikatų patikrinimus.",
+            "notReviewable": "Šio sertifikato galiojimas baigėsi arba jis išduotas kitam vardui, todėl juo negalima pasitikėti.",
+            "failed": "Šio veiksmo atlikti nepavyko: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Prisijunkite prie savo XMPP serverio",
         "jidLabel": "JID (Jabber ID)",
@@ -59,7 +82,8 @@
                 "expired": "Serverio sertifikatas baigė galioti. Susisiekite su serverio administratoriumi. Jei adresas neteisingas, redaguokite serverio lauką žemiau.",
                 "nameMismatch": "Serverio sertifikatas išduotas kitam pagrindinio kompiuterio vardui. Patikrinkite serverio adresą žemiau arba susisiekite su serverio administratoriumi.",
                 "untrusted": "Serverio sertifikatas yra pasirašytas paties arba išduotas nežinomos institucijos, todėl jo negalima pasitikėti. Patikrinkite serverio adresą arba susisiekite su serverio administratoriumi.",
-                "generic": "Nepavyko patikrinti serverio saugos sertifikato. Patikrinkite serverio adresą žemiau arba susisiekite su serverio administratoriumi."
+                "generic": "Nepavyko patikrinti serverio saugos sertifikato. Patikrinkite serverio adresą žemiau arba susisiekite su serverio administratoriumi.",
+                "changed": "Serveris atsiuntė kitą sertifikatą nei tas, kuriuo pasitikėjote šiai paskyrai, todėl prisijungimas sustabdytas. Prieš pasitikėdami nauju, pasitarkite su serverio administratoriumi."
             }
         },
         "advancedMode": "Išplėstinis režimas"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Kas vyksta?",
         "active": "Aktyvus",
         "activeNow": "Aktyvus dabar",
-        "idle": "Neaktyvus",
+        "idleMinutes": "Neaktyvus {{count}} min",
+        "idleHours": "Neaktyvus {{count}} val",
+        "idleDays": "Neaktyvus {{count}}d",
         "lastSeen": "Paskutinį kartą matytas {{time}}",
         "justNow": "ką tik",
         "minutesAgo": "prieš {{count}} min",
@@ -133,6 +159,7 @@
         "deleteConfirmMessage": "Žinučių istorija bus visam laikui ištrinta.",
         "draft": "Juodraštis",
         "messageRequestPreview": "Žinutės užklausa",
+        "messageRequestCapNotice": "Rodoma {{limit}} naujausių žinučių. Likusios perkeliamos į pokalbį, kai priimsite.",
         "messageRequestsHeading": "Pranešimų užklausos"
     },
     "contacts": {
@@ -687,10 +714,12 @@
         "scrollToBottom": "Slinkti į apačią",
         "edited": "(redaguota)",
         "originalMessage": "Originalas: {{body}}",
+        "originalMessageNotFound": "Pradinis pranešimas nerastas",
         "messageWasEdited": "Žinutė buvo redaguota",
         "audioFile": "Garso failas",
         "audio": "Garsas",
         "file": "Failas",
+        "fileTypeText": "Tekstinis failas",
         "loadingPreview": "Įkeliama peržiūra...",
         "previewUnavailable": "Peržiūra negalima",
         "truncated": "sutrumpinta",
@@ -869,6 +898,9 @@
     "oxNotificationPreviewNeedsPassword": "Įveskite slaptažodį, kad pranešimų plėtinys galėtų gauti šifruotas žinutes.",
     "oxNotificationPreviewKeyUnavailable": "Jūsų OpenPGP rakto negalima naudoti peržiūroms. Įsitikinkite, kad OpenPGP atrakintas ir rakte yra nepasibaigusio galiojimo šifravimo poraktis.",
     "oxNotificationPreviewServerUnreachable": "Nepavyko susisiekti su serveriu peržiūroms nustatyti. Patikrinkite ryšį ir bandykite dar kartą.",
+    "oxNotificationPreviewPolicyRefused": "Jūsų serveris negalėjo užtikrinti nustatyto mažiausio ryšio lygio, todėl peržiūros nebuvo nustatytos. Pranešimai lieka bendri.",
+    "oxNotificationPreviewPolicyUnsupported": "Šis įrenginys negali pasiūlyti jūsų nustatyto mažiausio ryšio lygio, todėl peržiūros nebuvo nustatytos. Pranešimai lieka bendri.",
+    "oxNotificationPreviewCertificateUntrusted": "Serverio sertifikatas buvo atmestas, todėl peržiūros nebuvo nustatytos. Pranešimai lieka bendri.",
     "oxNotificationPreviewPasswordRefused": "Serveris atmetė šį slaptažodį.",
     "oxNotificationPreviewPasswordSubmit": "Įjungti peržiūras",
         "title": "Nustatymai",
@@ -1075,7 +1107,11 @@
             "indexRebuilt": "{{count}} žinučių indeksuota",
             "logs": "Žurnalai",
             "logsDescription": "Atverti aplanką su Fluux diagnostikos žurnalais.",
-            "openLogs": "Atverti žurnalų aplanką"
+            "openLogs": "Atverti žurnalų aplanką",
+            "saveDiagnostics": "Įrašyti diagnostiką…",
+            "saveDiagnosticsDescription": "Įrašo vieną tekstinį failą su sistemos duomenimis ir paskutinių 7 dienų žurnalu. Pokalbių adresai pakeičiami ir niekas neįkeliama. Kambarių pavadinimai ir slapyvardžiai gali išlikti. Prieš dalindamiesi peržiūrėkite.",
+            "diagnosticsSaved": "Diagnostika įrašyta",
+            "diagnosticsSaveFailed": "Nepavyko įrašyti diagnostikos"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1369,6 +1405,7 @@
             "toolLocations": "Kur rasti šiuos įrankius",
             "consoleLocation": "Įjungę šį režimą, atverkite konsolę iš komandų paletės.",
             "serverLocation": "Pasirinktinio serverio laukas rodomas prisijungimo ekrane.",
+            "minimumLocation": "Mažiausias ryšio lygis rodomas prisijungimo ekrane, o prisijungus – skiltyje Ryšys, esančioje Profilis › Paskyra.",
             "title": "Išplėstiniai",
             "warning": "Šios parinktys skirtos pažengusiems naudotojams. Jas pakeitus gali nutrūkti ryšys arba susilpnėti sauga.",
             "empty": "Išplėstinės parinktys bus rodomos čia.",
@@ -1409,6 +1446,7 @@
         "whatsNew": "Kas naujo",
         "keyboardShortcuts": "Spartieji klavišai",
         "about": "Apie",
+        "helpAndInfo": "Žinynas ir informacija",
         "reportIssue": "Pranešti apie problemą",
         "logOut": "Atsijungti",
         "logoutConfirm": "Ar tikrai norite atsijungti?",
@@ -1435,6 +1473,8 @@
         "copyVersionInfo": "Kopijuoti versijos informaciją"
     },
     "profile": {
+        "trustedCertificate": "Patikimas sertifikatas",
+        "trustedCertificateDescription": "Pasitikėjote šiuo serverio sertifikatu, skirtu {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Tapatybės patvirtinimas",
         "deviceDetails": "Įrenginių informacija",
         "sessionId": "Seanso ID",
@@ -1464,6 +1504,38 @@
         "priority": "Prioritetas",
         "offlineNotice": "Profilio redagavimas nepasiekiamas atsijungus",
         "connection": "Ryšys",
+        "tls": {
+            "level0": "0 lygis · Šifruojama pasenusiu algoritmu",
+            "level1": "1 lygis · Klasikinis TLS 1.2",
+            "level2": "2 lygis · Klasikinis TLS 1.3",
+            "level3": "3 lygis · Hibridinis pokvantinis TLS 1.3",
+            "unknown": "Šifruojama · lygis nežinomas",
+            "outside-defined-levels": "Šifruojama · už apibrėžtų lygių ribų",
+            "plaintext": "Nešifruojama",
+            "encrypted": "Šifruota",
+            "identity-unverified": "Serverio tapatybė nepatvirtinta",
+            "checking": "Tikrinamas ryšys",
+            "disconnected": "Neprisijungta",
+            "details": "Ryšio saugumas",
+            "unavailable": "Nepasiekiama",
+            "route": "Perdavimas",
+            "route_websocket": "Naršyklės valdomas WebSocket",
+            "route_direct-tls": "Savasis TCP · tiesioginis TLS",
+            "route_starttls": "Savasis TCP · STARTTLS",
+            "version": "TLS versija",
+            "suite": "Šifrų rinkinys",
+            "group": "Raktų apsikeitimo grupė",
+            "identity": "Serverio tapatybė",
+            "identity_pinned": "Sertifikatas, kuriuo pasitikėjote",
+            "identity_verified": "Patvirtinta",
+            "identity_bypassed": "Praleistas",
+            "identity_unknown": "Nepasiekiama",
+            "identity_browser": "Valdo naršyklė",
+            "retired-draft": "Atšauktas raktų apsikeitimo projektas; nebūtinai įveiktas",
+            "prohibited-rc4": "RFC 7465 draudžiamas RC4 rinkinys",
+            "hybridNote": "3 lygis apima raktų apsikeitimą, o ne pokvantinį serverio tapatybės patvirtinimą.",
+            "reportingOnly": "Aktyvaus ryšio lygis yra atskiras nuo pasirinkto minimumo."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Žiniatinklio pranešimai",
@@ -1552,6 +1624,18 @@
         "chooseDifferentSource": "Pasirinkti kitą šaltinį",
         "takePhoto": "Fotografuoti"
     },
+    "pins": {
+        "group": "Prisegti pokalbiai",
+        "pinChat": "Prisegti pokalbį",
+        "unpinChat": "Atsegti pokalbį",
+        "pinRoom": "Prisegti kambarį",
+        "unpinRoom": "Atsegti kambarį",
+        "pinned": "Prisegta",
+        "unpin": "Atsegti",
+        "moveLeft": "Perkelti į kairę",
+        "moveRight": "Perkelti į dešinę",
+        "more": "Daugiau prisegtų pokalbių"
+    },
     "shortcuts": {
         "title": "Spartieji klavišai",
         "navigation": "Navigacija",
@@ -1563,12 +1647,15 @@
         "toggleLightDarkMode": "Perjungti šviesų/tamsų režimą",
         "javascriptConsole": "JavaScript konsolė (jei įjungta)",
         "nextUnread": "Kitas neskaitytas pokalbis",
+        "openPinned": "Atidaryti prisegtą pokalbį",
+        "togglePin": "Prisegti arba atsegti pokalbį",
         "messagesView": "Žinutės",
         "roomsView": "Kambariai",
         "connectionsView": "Kontaktai",
         "archiveView": "Archyvas",
         "eventsView": "Įvykiai",
         "adminView": "Administravimas",
+        "closeConversation": "Užverti pokalbį",
         "findInConversation": "Ieškoti pokalbyje",
         "nextMatch": "Kitas atitikmuo",
         "previousMatch": "Ankstesnis atitikmuo",
@@ -1589,6 +1676,9 @@
         "notSupported": "Šis serveris nepalaiko failų įkėlimo",
         "fileTooLarge": "Failas per didelis (maks. {{max}}MB)",
         "failed": "Įkėlimas nepavyko",
+        "uploadingFile": "Įkeliama: {{name}}",
+        "cancelUpload": "Atšaukti įkėlimą",
+        "timedOut": "Baigėsi įkėlimo laikas",
         "dropToUpload": "Įmeskite failą įkelti"
     },
     "admin": {
@@ -1970,6 +2060,7 @@
         "previewBanner": "Peržiūrite paieškos rezultato peržiūrą",
         "goToMessage": "Eiti į žinutę",
         "loadingContext": "Įkeliamos žinutės…",
+        "previewCapNotice": "Peržiūra apribota {{limit}} žinučių. Ankstesnės žinutės yra pokalbyje.",
         "errors": {
             "serverNeedsWords": "Serverio archyvui reikia paieškos žodžių, išskyrus pokalbį dviese",
             "failed": "Paieška nepavyko",
@@ -2034,10 +2125,11 @@
         "reload": "Įkelti iš naujo"
     },
     "readMarkers": {
-        "shareInRoom": "Bendrinti mano skaitymo poziciją šiame kambaryje",
+        "sharingRequirements": "Bendrinimo sąlygos",
+        "shareInRoom": "Bendrinti mano skaitymo poziciją",
         "roomDescription": "Siųsti tik patikrintuose, neskelbiamuose, neanoniminiuose kambariuose tik nariams, kuriuose yra mažiau nei 20 dalyvių su pastoviomis kambario tapatybėmis. Užšifruoti pranešimai neįtraukiami.",
-        "offHidesReaders": "Išjungus bendrinimą, taip pat paslepiamos kitų dalyvių skaitymo pozicijos šiame kambaryje.",
-        "metadata": "Kambarys ir jo dalyviai mato jūsų skaitymo veiklą. Archyvas gali saugoti šiuos metaduomenis. Išjungimas sustabdo būsimus atnaujinimus, bet nepašalina išsaugotų žymų.",
+        "offHidesReaders": "Išjungus bendrinimą, kitų pozicijos paslepiamos ir naujinimai sustabdomi, tačiau archyvuotos pozicijos neištrinamos.",
+        "metadata": "Kambarys gauna jūsų skaitymo poziciją ir gali ją archyvuoti. Kambaryje esantys žmonės gali ją matyti.",
         "readThroughHere": "Perskaityta iki čia:",
         "others_one": "+{{count}} kitas",
         "others_other": "+{{count}} kitų",
@@ -2051,7 +2143,89 @@
         "readThrough": "Perskaityta iki šio pranešimo",
         "readers": "Perskaityta iki šio pranešimo: {{names}}",
         "saveFailed": "Nepavyko išsaugoti pasirinkimo šiame įrenginyje. Bendrinimas čia išjungtas, bet gali būti tęsiamas vėl atidarius programėlę. Patikrinkite prieigą prie saugyklos.",
-        "sharedChoice": "Šis pasirinkimas sinchronizuojamas su kitomis atnaujintomis šios paskyros programėlėmis. Senesnės programėlės vis dar gali naudoti vietinį nustatymą.",
+        "sharedChoice": "Nustatymas sinchronizuojamas tarp atnaujintų šios paskyros programėlių. Senesnės programėlės gali naudoti savo vietinį nustatymą.",
         "syncFailed": "Bendrinimas šiame įrenginyje išjungtas. Nepavyko patvirtinti paskyros pasirinkimo arba paskutinio pakeitimo. Kiti įrenginiai vis dar gali bendrinti."
+    },
+    "connectionMinimum": {
+        "label": "Mažiausias ryšio lygis",
+        "none": "Be minimumo",
+        "atLeast": "{{level}} lygis arba aukštesnis",
+        "only": "Tik 3 lygis",
+        "saveReconnect": "Įrašyti ir prisijungti iš naujo",
+        "description": "Taikoma šiai paskyrai šiame įrenginyje.",
+        "checkingLevels": "Tikrinami galimi TLS lygiai…",
+        "levelCheckFailed": "„Fluux“ nepavyko patikrinti TLS lygių. Pasirinkimas „Be minimumo“ išsaugomas šiai paskyrai.",
+        "webSocketChoice": "Norėdami prisijungti per „WebSocket“, pasirinkite „Be minimumo“. Naudojant wss:// serverio sertifikatas tikrinamas; ws:// nėra šifruojamas.",
+        "storageUnavailable": "„Fluux“ nepavyko perskaityti vietinės saugyklos. Prieš bandydami dar kartą paleiskite programą iš naujo.",
+        "invalid": "Įrašytas minimumas netinkamas arba nepalaikomas",
+        "notSaved": "Pasirinktas lygis neišsaugotas, todėl vis dar taikomas ankstesnis. Bandykite dar kartą.",
+        "accountAddress": "Šiam paskyros adresui negalima išsaugoti lygio. Įveskite jį kaip name@example.com, be prievado ar kelio.",
+        "refusal": {
+            "server": {
+                "title": "Serveris neatitinka jūsų mažiausio lygio",
+                "body": "Prisijungimo duomenys neišsiųsti. Norėdami išlaikyti minimumą, prisijunkite dar kartą arba redaguokite serverio adresą. Norėdami vis tiek naudoti šį serverį, pasirinkite žemesnį lygį."
+            },
+            "unavailable": {
+                "title": "Mažiausias lygis šiame įrenginyje nepasiekiamas",
+                "body": "Šis įrenginys negali pasiūlyti šiai paskyrai išsaugoto mažiausio lygio, todėl prisijungimo duomenys neišsiųsti. Pasirinkite kitą lygį ir prisijunkite."
+            },
+            "endpoint": {
+                "title": "Mažiausiam lygiui reikia tiesioginio ryšio",
+                "body": "Mažiausias lygis veikia tik per tiesioginį TLS arba STARTTLS ryšį, o ne per WebSocket adresą, todėl prisijungimo duomenys neišsiųsti. Palikite serverio adresą tuščią, įveskite tls:// arba tcp:// adresą arba pasirinkite „Be minimumo“."
+            },
+            "changed": {
+                "title": "Mažiausias lygis pasikeitė prisijungiant",
+                "body": "Šis prisijungimas sustabdytas prieš išsiunčiant prisijungimo duomenis. Prisijunkite dar kartą, kad būtų naudojamas dabar pasirinktas lygis."
+            },
+            "notSaved": {
+                "title": "Mažiausias lygis neišsaugotas",
+                "body": "Paskutinio mažiausio lygio pakeitimo nepavyko išsaugoti, todėl vis dar taikomas ankstesnis lygis. Prisijungimo duomenys neišsiųsti. Pasirinkite lygį dar kartą arba prisijunkite su ankstesniu lygiu."
+            },
+            "invalid": {
+                "title": "Nepavyko nuskaityti jūsų mažiausio lygio",
+                "body": "Nepavyko nuskaityti šiai paskyrai išsaugoto mažiausio lygio, todėl prisijungimo duomenys neišsiųsti. Pasirinkite lygį ir prisijunkite."
+            },
+            "setup": {
+                "title": "Nepavyko paruošti ryšio",
+                "body": "Programai nepavyko paruošti ryšio su jūsų mažiausiu lygiu, todėl prisijungimo duomenys neišsiųsti. Prisijunkite dar kartą. Jei vis tiek nepavyksta, paleiskite programą iš naujo."
+            },
+            "account": {
+                "title": "Patikrinkite paskyros adresą",
+                "body": "Su šiuo paskyros adresu prisijungti negalima, todėl prisijungimo duomenys neišsiųsti. Įveskite jį kaip name@example.com, be prievado ar kelio, ir prisijunkite."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "Apie TLS lygius",
+        "minimumTitle": "Apie mažiausius lygius",
+        "rule": "Jei nustatote minimumą, „Fluux“ neleidžia prisijungti, kai ryšys jo neatitinka.",
+        "scope": "Šie lygiai apibūdina TLS tarp „Fluux“ ir jūsų serverio, o ne ištisinį pranešimų šifravimą ar ryšius tarp serverių.",
+        "requirements": "1–3 lygiams reikia patvirtintos serverio tapatybės, patvirtinto šifrų rinkinio ir patvirtinto raktų mainų metodo. Kompiuterio programoje tinka ir sertifikatas, kuriuo pasitikėjote šiai paskyrai, net jei nepalyginote jo kontrolinio kodo.",
+        "requirementsMobile": "1–3 lygiams reikia patvirtintos serverio tapatybės, patvirtinto šifrų rinkinio ir patvirtinto raktų mainų metodo. Sertifikatas, kuriuo pasitikite šioje paskyroje, patvirtina serverio tapatybę, jei jo kontrolinis kodas sutapo su gautu iš serverio administratoriaus. Ryšys vis tiek turi atitikti lygio šifravimo reikalavimus.",
+        "level": "{{level}} lygis",
+        "level1": "TLS 1.2 su klasikiniais raktų mainais.",
+        "level2": "TLS 1.3 su klasikiniais raktų mainais.",
+        "level3": "TLS 1.3 su hibridiniais pokvantiniais raktų mainais (klasikiniais ir ML-KEM).",
+        "level0": "0 lygis įspėja apie pasenusį algoritmą; jo negalima pasirinkti kaip minimumo.",
+        "none": "Išlaiko įprastą derinimą be papildomo TLS lygio reikalavimo.",
+        "accept1": "Priima 1, 2 ir 3 lygius.",
+        "accept2": "Priima 2 ir 3 lygius.",
+        "accept3": "Priima tik 3 lygį.",
+        "availability": "Nauji pasirinkimai priklauso nuo to, ką ši programos versija gali užtikrinti, o ne nuo dabartinio ryšio lygio."
+    },
+    "preview": {
+        "pollClosed": "Apklausa uždaryta: {{title}}",
+        "photo": "Nuotrauka",
+        "video": "Vaizdo įrašas",
+        "audio": "Garsas",
+        "code": "Kodas",
+        "text": "Tekstas",
+        "pdf": "PDF",
+        "book": "Knyga",
+        "spreadsheet": "Skaičiuoklė",
+        "presentation": "Pateiktis",
+        "document": "Dokumentas",
+        "archive": "Archyvas",
+        "file": "Failas"
     }
 }

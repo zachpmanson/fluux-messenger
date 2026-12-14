@@ -15,8 +15,8 @@ and Android are distinct from browsers on those devices. The inventory describes
 required coverage, not successful test results.
 
 The connection family includes differences below the capability flag: desktop
-loads native CA certificates, iOS uses Apple's platform verifier, Android uses
-bundled Mozilla roots, and web delegates WSS trust to the browser. See
+loads native CA certificates, unpinned iOS accounts use Apple's platform verifier, and unpinned Android accounts use
+bundled Mozilla roots. Web delegates WSS trust to the browser. An [account pin](TLS_TRUST_POLICY.md#certificates-you-trust) uses exact-leaf validation in the native proxy on all three platforms and in the iOS notification helper. See
 `apps/fluux/src-tauri/src/xmpp_proxy/mod.rs`. In particular, a private root installed
 on Android is not automatically included in the current native app trust policy.
 Changes to these `cfg` branches require the corresponding native build and `tls`
@@ -30,6 +30,10 @@ scenario even when `nativeXmppProxy` itself is unchanged.
 | iOS | Unsigned simulator build | Real device: trust, lifecycle, keyboard, touch |
 | Android | Debug arm64 APK build | Real device: trust, lifecycle, keyboard, touch |
 | Web | Chromium/WebKit invariants on Linux; shared contracts | Firefox, Safari, mobile browsers, installed PWA |
+
+The [native iOS sidebar runner](../scripts/native-tests/ios-sidebar/README.md)
+checks trusted release behavior for Messages, Archive, and Rooms in the Tauri
+demo app. It does not replace signed-app qualification on a phone.
 
 Optional [Windows heavy-test dispatcher results](WINDOWS_HEAVY_TESTS.md) add
 shared unit/browser evidence only; they do not replace any existing check or
@@ -73,6 +77,10 @@ including a forced failure, with versioned evidence outside the checkout.
 It requires an interactive Windows desktop and matching WebView2/Edge drivers;
 missing prerequisites fail rather than skip. It does not qualify credentials,
 tray behavior, focus after switching windows, installers or releases.
+Committed journeys extend the same session for feature checks; the disposable
+TLS sign-in journey shows the Windows app reaching a WSL-hosted XMPP fixture
+through a disposable CA and refusing an unrelated one, without changing Windows
+certificate stores or firewall settings.
 
 ## Shared application scenarios
 
@@ -153,3 +161,181 @@ it cannot inspect a recording or prove that a human observation is correct. It i
 also separate from release publication; the release workflow does not yet consume
 device evidence automatically. Missing device access remains visible as failed
 qualification and must not be relabeled as successful compilation.
+
+## Connection security reporting
+
+The Account Connection row reports the active upstream socket, not a provider's
+capabilities or the local proxy URL. Alongside the `tls` and `resume` scenarios,
+check the displayed level and measured version, group, suite and identity status
+for direct TLS and STARTTLS. A drop, retired attempt or account switch must clear
+those facts before waiting for a loopback close. Direct browser WebSocket reports
+unknown algorithms rather than an inferred level; plaintext and
+identity-verification bypass remain distinct. Desktop and mobile show these
+readings in Account. The web shows no level and no details: only the transport
+Encrypted over WSS, Not encrypted over WS, and Checking connection while reconnecting.
+
+For direct TLS and STARTTLS, use a disposable endpoint whose address differs from
+the XMPP certificate identity. With verification enabled, a certificate valid for
+that XMPP identity and trusted by the platform's actual native verifier must
+succeed. Where that verifier supports isolated disposable trust, supply the
+fixture root through that mechanism; an app profile alone does not establish
+native trust. Unpinned Android accounts use bundled Mozilla roots, not private roots
+installed on the device: its successful fixture needs a chain trusted by those
+bundled roots, or the successful native-verifier case remains untested. Do not
+change the verifier or bypass verification to count that case as passing. Test a pinned account separately: a private-authority leaf at a routed native endpoint must meet the supported numbered floor after exact fingerprint approval, with no WebSocket fallback.
+
+On each qualified platform, a wrong-identity certificate and an untrusted
+certificate must fail before XMPP authentication, without a ranked report. Test
+the desktop-only debug bypass separately: it must report unverified identity,
+not turn a rejection control into a pass. It is not a mobile qualification step.
+
+For browser WSS, require a successful disposable trusted connection and actual
+browser rejection of wrong-name and untrusted certificates. Keep browser
+certificate checking enabled for these controls; a mocked WebSocket error or an
+insecure-certificate browser override does not prove rejection. Use disposable
+trust stores, accounts and profiles, never a person's existing trust or keys.
+In the desktop and mobile apps, check the details at narrow and short landscape
+sizes, including scrolling to the final note while the heading and close control
+remain reachable.
+
+For the new-account default, use an isolated profile, enter an unfamiliar account
+on a supported native build without Advanced mode, and observe Level 1 before sign-in.
+Sign in over direct TLS and STARTTLS. Quit and cold-launch the same profile without
+reselecting a floor, then check that the just-defaulted account restores Level 1 and
+that the server sees authentication only on a route meeting it. On a physical iPhone,
+refuse the floor's native storage write in the disposable profile; verify the visible
+save refusal and that an independent server sees no authentication. Restore writes
+and retry, then check cold restore. A known account with no preference must keep No
+minimum, and an explicitly saved floor must win. An explicit WebSocket address must show the compatibility choice before Connect
+can submit a numbered attempt. A blocked native route must not reach an available
+WebSocket server until the person selects No minimum and presses Connect. Verify the
+absence and then presence of authentication at that server, not just the form state.
+The web and native builds without Level 1 capability must not acquire the new default.
+
+For desktop minimum enforcement, repeat direct TLS and STARTTLS with each selected
+floor against TLS 1.2 classical, TLS 1.3 classical and both approved hybrid groups.
+Inspect actual ClientHello offers and independent server readings. With Level 3 set,
+force a socket drop and make the server classical-only while its WebSocket remains
+usable. Automatic and manual retries must retain the floor, clear the old Level 3
+report and send no password, token, stream resume request or message. Restoring
+hybrid must let manual retry recover without changing the saved minimum. Also check
+manual login, automatic login, session restore, account switches, invalid preferences,
+disabled proxy, server redirects, and Save and reconnect from Account settings.
+The numbered minimum must reject certificate bypass; No minimum preserves normal
+routing and certificate checks. Keep preference persistence separate from credentials.
+
+For mobile minimum enforcement, qualify an iPhone and an Android phone separately
+with the build's actual provider and verifier (Apple trust on iOS, bundled Mozilla
+roots on Android), each against a disposable server under one valid identity. Repeat
+direct TLS and STARTTLS for Levels 1 and 2 against TLS 1.2 and TLS 1.3 classical
+servers, and confirm Level 3 is not listed. Cover manual sign-in, session restore and
+automatic and manual reconnect, each keeping the saved floor. On the server, observe
+that a below-floor attempt sends no password, token, stream resume request or message;
+for STARTTLS this includes a server that omits or rejects the upgrade. Check trust
+separately: an untrusted or wrong-name certificate is refused with and without a
+floor. Cover startup while the native build has not yet reported its levels (the
+shell and No minimum stay usable, a numbered floor does not start), a failed report,
+and a saved floor the build cannot offer (still visible, explicit change possible),
+and repeat the recovery on the affected desktop path.
+
+For a hybrid-capable candidate, run `tls` and `resume` separately on each
+physical phone. In `tls`, pair the phone's measured identity, version, suite and
+named group with the [independent socket fixture](MOBILE_HYBRID_QUALIFICATION.md):
+both final groups, direct TLS and STARTTLS, with both unpinned and pinned trust.
+Check the second group's HelloRetryRequest, the strict offer, and refusal before
+authentication for classical servers, broken STARTTLS and bad identity.
+In `resume`, drop a verified hybrid socket, leave classical TCP and usable WSS
+available, and check that the old level clears and no credentials, resume request
+or message reaches either fallback. Restore hybrid and check a fresh compliant
+TLS handshake before XMPP resumes. Run a gate-off rollback build without
+rewriting the saved floor. Simulator or emulator results do not qualify a phone.
+
+On the iPhone, change the floor from sign-in and from Account settings while preview
+fetch, provisioning and invalidation are queued and in flight. Include a change that
+lands after the secured stream header, while the server is still sending its features,
+and while it is answering a FAST token (before the password fallback). Repeat with a
+helper endpoint whose certificate has another name or an untrusted issuer, with and
+without a floor, and with a revocation that fails or is queued behind a slow refresh.
+Observe on the server that none of them sends a token or password under the old floor,
+that the snapshot is revoked before the native floor moves, that a floor whose
+revocation failed is not saved, that the snapshot is republished only under the new
+floor, that a refusal, an untrusted certificate, an unsupported floor and an
+unreachable server are each shown apart, and that the generic notification remains.
+Also start the desktop app on Windows and on Apple Silicon macOS with a numbered saved
+floor, once before and once after the native build reports its levels.
+
+Each of these has an adverse and a compliant control. With the native reply withheld,
+choose No minimum from the sign-in screen and from Account during a remembered startup,
+and observe a successful sign-in; cancel a waiting reconnect, sign in as a replacement,
+then deliver the late reply and observe that it changes nothing. Make a floor raise fail
+while a sign-in is being prepared, and observe that no credential is sent until the
+person connects again. Hold an attempt already started (a reconnect waiting for SASL or
+a stream resume request, and a logout invalidation that has chosen its token), let a
+floor raise be refused, then release it: observe on the server no foreground sign-in,
+resume or invalidation, and the local token still deleted on logout. A new Connect or a
+successful save must then sign in. Repeat with the old attempt still held while that
+recovery happens: release it afterwards and observe that only the new authentication
+reaches the server, never the held sign-in, resume or invalidation. Save No minimum
+during a remembered sign-in held at its saved-state read, sign in as its replacement,
+let the held read return, and reload: the replacement's saved session must still sign
+in. On the iPhone, hold a native provisioning and an invalidation before their
+credential write, make the snapshot revocation fail during a floor change, then release
+them: the change is refused and the server must receive neither write. The unchanged
+saved floor does not show this. Also hold a preview refresh before it has called the
+provisioning command, change the floor, then release it: the server must see no sign-in
+from the retired refresh and the extension must keep no token of its, while the refresh
+that follows provisions under the saved floor. Hold the server's reply to a provisioning,
+change the floor, let the following refresh store its token, then answer the held request
+once with success and once with a credential refusal: the stored token stays and no
+password prompt appears, while a refusal of the current request does show the prompt.
+Also hold a provisioning reply while leaving and reopening the conversations view, and
+across a floor change that is still retiring, then answer it with a failure: the setting
+shows no error from it. With No minimum, wake during a stalled handshake and wait past its
+timeout: the replacement alone connects and stays online.
+
+A server cannot hold a reconnect's local setup, because the native proxy answers its start
+before opening any upstream connection. Use a test build, never shipped, whose proxy adapter
+keeps the real `start_xmpp_proxy` reply until released from the web inspector, whose bound on
+that call and reconnect delay are long enough to act in between, and which can send the
+app's wake signal. Set `DEBUG_CONNECTION_TRACE=true` in local storage and keep the inspector
+console beside the server log; `attemptReconnect:` lines give the order of events.
+
+- Floor unchanged, release after a wake and before the replacement starts: `retired during`
+  precedes the next `starting`. Release after it starts: `superseded during` follows it.
+  Both times the replacement alone connects and stays online.
+- Wake, refuse a floor raise in Account settings (on the iPhone by failing the snapshot
+  revocation, elsewhere by rejecting the preference write), then release: the next retry ends
+  at the sign-in screen with the reason. Saving a level before that retry signs in instead.
+- Queued refusal, with an explicit WebSocket server that rejects the reconnect: hold the No
+  minimum proxy fallback, wake, raise the floor with Save and reconnect so a numbered retry
+  queues behind it, wake again, then release before the next retry. `retired during attempt
+  failure` must precede the next `starting`, and that retry must show the reason on the
+  sign-in screen. A run whose next `starting` comes first proves nothing; repeat it.
+
+With the password remembered, drop a connected session after a refused raise and observe
+that reconnection ends at the sign-in screen with the reason, that the screen sends
+nothing by itself, and that Connect then signs in; the same drop with the server merely
+unreachable, or below the saved floor, keeps retrying. Log out while a raise is being saved and observe the local token
+deleted and no invalidation session. On the iPhone, preview a message with an already
+unlocked key for an account signed in under another spelling of its address, and an
+encrypted message whose signed recipient spells that address differently (original case,
+lower case); an envelope naming another account must stay generic. Under No
+minimum, a trusted intentional routing override stays valid, while a numbered floor
+requires the account's own service identity. Raise the floor while a reconnect is
+already waiting to send SASL or a stream resume request, and while a logout invalidation
+has chosen its token but not yet sent it, and observe neither on the server. Save No
+minimum from Account during a remembered sign-in held in each of two places: while it
+reads its saved state, before the connection starts, and while it waits for the native
+reply. Observe the sign-in screen and then a successful sign-in both times. While a
+numbered sign-in waits for a real native reply, save another account's floor and observe
+that the wait continues and then succeeds. Simulator, Swift-harness and extension unit results (the
+mac-mini iOS-target checks of the exact head) are recorded apart from real-device
+results and prove none of the device scenarios above.
+
+The policy crate's tests cover obsolete algorithms that current providers cannot
+negotiate; they are not live obsolete-handshake evidence. See
+[TLS trust policy](TLS_TRUST_POLICY.md) for the reporting-only boundary and
+provider limits. The browser `connection-security` journey covers real rendered
+layout and keyboard interaction with injected readings, not native negotiation.
+It presents the demo as the desktop or Android app for the details, and checks
+the web row on its own.

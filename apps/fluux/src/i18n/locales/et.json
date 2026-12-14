@@ -23,6 +23,29 @@
         "dismiss": "Loobu"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Sisesta serveri haldurilt saadud SHA-256 sõrmejälg, mitte siin kuvatud sõrmejälg.",
+            "administratorFingerprint": "Serveri haldurilt saadud sõrmejälg",
+            "review": "Vaata sertifikaat üle",
+            "intro": "Fluux ei suutnud kontrollida, kes selle sertifikaadi välja andis. Kui serveri administraator andis sulle selle SHA-256 sõrmejälje, saad seda allpool kontrollida. Parool saadetakse alles pärast seda, kui oled sertifikaati usaldanud ja ühendus on kontrollitud.",
+            "account": "Konto",
+            "domain": "Server",
+            "address": "Aadress",
+            "validity": "Kehtib alates {{from}} kuni {{to}}",
+            "fingerprint": "SHA-256 sõrmejälg",
+            "paste": "Sõrmejälg serveri administraatorilt (valikuline)",
+            "risk": "Kui jätad välja tühjaks, usaldad kuvatud sertifikaati seda kontrollimata. Igaüks, kes suudab selle ühenduse vahele võtta, võiks esitada hoopis teise sertifikaadi.",
+            "mismatch": "Sõrmejälg ei ühti.",
+            "trust": "Usalda ja proovi uuesti",
+            "cancel": "Tühista",
+            "changedTitle": "Sertifikaat muutus",
+            "trusted": "Sertifikaat, mida usaldasid",
+            "sent": "Sertifikaat, mille server saatis",
+            "forget": "Unusta sertifikaat",
+            "forgotten": "Sertifikaat unustati. Järgmine sisselogimine kasutab tavalisi sertifikaadikontrolle.",
+            "notReviewable": "See sertifikaat on aegunud või välja antud teisele nimele, seega ei saa seda usaldada.",
+            "failed": "Seda sammu ei õnnestunud lõpule viia: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Ühenda oma XMPP serveriga",
         "jidLabel": "JID (Jabber ID)",
@@ -59,7 +82,8 @@
                 "expired": "Serveri sertifikaat on aegunud. Võta ühendust serveri administraatoriga. Kui aadress on vale, muuda allpool olevat serverivälja.",
                 "nameMismatch": "Serveri sertifikaat on väljastatud teisele hosti nimele. Kontrolli allpool olevat serveri aadressi või võta ühendust serveri administraatoriga.",
                 "untrusted": "Serveri sertifikaat on iseallkirjastatud või väljastatud tundmatu asutuse poolt, seega ei saa seda usaldada. Kontrolli serveri aadressi või võta ühendust serveri administraatoriga.",
-                "generic": "Serveri turvasertifikaati ei õnnestunud kontrollida. Kontrolli allpool olevat serveri aadressi või võta ühendust serveri administraatoriga."
+                "generic": "Serveri turvasertifikaati ei õnnestunud kontrollida. Kontrolli allpool olevat serveri aadressi või võta ühendust serveri administraatoriga.",
+                "changed": "Server saatis teistsuguse sertifikaadi kui see, mida selle konto jaoks usaldasid, seega sisselogimine peatati. Pea enne uue usaldamist nõu serveri administraatoriga."
             }
         },
         "advancedMode": "Täpsem režiim"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Mis toimub?",
         "active": "Aktiivne",
         "activeNow": "Praegu aktiivne",
-        "idle": "Jõude",
+        "idleMinutes": "Jõude {{count}} min",
+        "idleHours": "Jõude {{count}}h",
+        "idleDays": "Jõude {{count}}p",
         "lastSeen": "Viimati nähtud {{time}}",
         "justNow": "just praegu",
         "minutesAgo": "{{count}} min tagasi",
@@ -135,6 +161,7 @@
         "deleteConfirmMessage": "Sõnumite ajalugu kustutatakse jäädavalt.",
         "draft": "Mustand",
         "messageRequestPreview": "Sõnumitaotlus",
+        "messageRequestCapNotice": "Kuvatakse {{limit}} uusimat sõnumit. Ülejäänud liiguvad vestlusesse, kui nõustud.",
         "messageRequestsHeading": "Sõnumitaotlused"
     },
     "contacts": {
@@ -685,10 +712,12 @@
         "scrollToBottom": "Keri alla",
         "edited": "(muudetud)",
         "originalMessage": "Originaal: {{body}}",
+        "originalMessageNotFound": "Algset sõnumit ei leitud",
         "messageWasEdited": "Sõnumit muudeti",
         "audioFile": "Helifail",
         "audio": "Heli",
         "file": "Fail",
+        "fileTypeText": "Tekstifail",
         "loadingPreview": "Eelvaate laadimine...",
         "previewUnavailable": "Eelvaade pole saadaval",
         "truncated": "kärbitud",
@@ -867,6 +896,9 @@
     "oxNotificationPreviewNeedsPassword": "Sisesta parool, et teavituste laiendus saaks krüpteeritud sõnumeid tuua.",
     "oxNotificationPreviewKeyUnavailable": "Sinu OpenPGP võtit ei saa eelvaadete jaoks kasutada. Veendu, et OpenPGP on lukust lahti ja võtmel on aegumata krüpteerimise alamvõti.",
     "oxNotificationPreviewServerUnreachable": "Eelvaadete seadistamiseks ei õnnestunud serveriga ühendust saada. Kontrolli ühendust ja proovi uuesti.",
+    "oxNotificationPreviewPolicyRefused": "Sinu server ei suutnud täita valitud minimaalset ühenduse taset, seetõttu eelvaateid ei seadistatud. Teavitused jäävad üldisteks.",
+    "oxNotificationPreviewPolicyUnsupported": "See seade ei saa pakkuda teie määratud minimaalset ühenduse taset, seega eelvaateid ei seadistatud. Teavitused jäävad üldiseks.",
+    "oxNotificationPreviewCertificateUntrusted": "Serveri sertifikaat lükati tagasi, seega eelvaateid ei seadistatud. Teavitused jäävad üldiseks.",
     "oxNotificationPreviewPasswordRefused": "Server lükkas selle parooli tagasi.",
     "oxNotificationPreviewPasswordSubmit": "Lülita eelvaated sisse",
         "title": "Seaded",
@@ -1073,7 +1105,11 @@
             "indexRebuilt": "{{count}} sõnumit indekseeritud",
             "logs": "Logid",
             "logsDescription": "Ava Fluuxi diagnostikalogide kaust.",
-            "openLogs": "Ava logikaust"
+            "openLogs": "Ava logikaust",
+            "saveDiagnostics": "Salvesta diagnostika…",
+            "saveDiagnosticsDescription": "Salvestab ühe tekstifaili süsteemi andmete ja logi viimase 7 päevaga. Vestlusaadressid asendatakse ja midagi ei laadita üles. Tubade nimed ja hüüdnimed võivad alles jääda. Vaata see enne jagamist üle.",
+            "diagnosticsSaved": "Diagnostika salvestatud",
+            "diagnosticsSaveFailed": "Diagnostikat ei õnnestunud salvestada"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1367,6 +1403,7 @@
             "toolLocations": "Kust need tööriistad leida?",
             "consoleLocation": "Pärast selle režiimi lubamist ava konsool käsupaletist.",
             "serverLocation": "Kohandatud serveri väli ilmub sisselogimiskuvale.",
+            "minimumLocation": "Minimaalne ühenduse tase kuvatakse sisselogimisekraanil ning pärast sisselogimist jaotises Ühendus alajaotuses Profiil › Konto.",
             "title": "Täpsem",
             "warning": "Need valikud on mõeldud kogenud kasutajatele. Nende muutmine võib ühenduse katkestada või turvalisust nõrgendada.",
             "empty": "Täpsemad valikud kuvatakse siin.",
@@ -1407,6 +1444,7 @@
         "whatsNew": "Mis on uut",
         "keyboardShortcuts": "Klaviatuuri otseteed",
         "about": "Teave",
+        "helpAndInfo": "Abi ja teave",
         "reportIssue": "Teata probleemist",
         "logOut": "Logi välja",
         "logoutConfirm": "Kas oled kindel, et soovid ühenduse katkestada?",
@@ -1433,6 +1471,8 @@
         "copyVersionInfo": "Kopeeri versiooni teave"
     },
     "profile": {
+        "trustedCertificate": "Usaldatud sertifikaat",
+        "trustedCertificateDescription": "Usaldasid seda serveri sertifikaati domeenile {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Autentimine",
         "deviceDetails": "Seadmete üksikasjad",
         "sessionId": "Seansi ID",
@@ -1462,6 +1502,38 @@
         "priority": "Prioriteet",
         "offlineNotice": "Profiili muutmine pole võrgust väljas olles saadaval",
         "connection": "Ühendus",
+        "tls": {
+            "level0": "Tase 0 · Krüptitud aegunud algoritmiga",
+            "level1": "Tase 1 · Klassikaline TLS 1.2",
+            "level2": "Tase 2 · Klassikaline TLS 1.3",
+            "level3": "Tase 3 · Hübriidne postkvant-TLS 1.3",
+            "unknown": "Krüptitud · tase teadmata",
+            "outside-defined-levels": "Krüptitud · väljaspool määratud tasemeid",
+            "plaintext": "Krüptimata",
+            "encrypted": "Krüptitud",
+            "identity-unverified": "Serveri identiteet on kontrollimata",
+            "checking": "Ühenduse kontrollimine",
+            "disconnected": "Ühendus puudub",
+            "details": "Ühenduse turvalisus",
+            "unavailable": "Pole saadaval",
+            "route": "Transport",
+            "route_websocket": "Brauseri hallatav WebSocket",
+            "route_direct-tls": "Natiivne TCP · otsene TLS",
+            "route_starttls": "Natiivne TCP · STARTTLS",
+            "version": "TLS-i versioon",
+            "suite": "Šifrikomplekt",
+            "group": "Võtmevahetusrühm",
+            "identity": "Serveri identiteet",
+            "identity_pinned": "Sertifikaat, mida usaldasid",
+            "identity_verified": "Kontrollitud",
+            "identity_bypassed": "Vahele jäetud",
+            "identity_unknown": "Pole saadaval",
+            "identity_browser": "Brauseri hallatav",
+            "retired-draft": "Tagasivõetud võtmevahetuse kavand; mitte tingimata murtud",
+            "prohibited-rc4": "RFC 7465-ga keelatud RC4-komplekt",
+            "hybridNote": "Tase 3 käsitleb võtmevahetust, mitte serveri postkvantautentimist.",
+            "reportingOnly": "Aktiivse ühenduse tase on valitud miinimumist eraldi."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Veebiteavitused",
@@ -1550,6 +1622,18 @@
         "chooseDifferentSource": "Vali teine allikas",
         "takePhoto": "Tee foto"
     },
+    "pins": {
+        "group": "Kinnitatud vestlused",
+        "pinChat": "Kinnita vestlus",
+        "unpinChat": "Eemalda vestluse kinnitus",
+        "pinRoom": "Kinnita jututuba",
+        "unpinRoom": "Eemalda jututoa kinnitus",
+        "pinned": "Kinnitatud",
+        "unpin": "Eemalda kinnitus",
+        "moveLeft": "Liiguta vasakule",
+        "moveRight": "Liiguta paremale",
+        "more": "Veel kinnitatud vestlusi"
+    },
     "shortcuts": {
         "title": "Klaviatuuri otseteed",
         "navigation": "Navigeerimine",
@@ -1561,12 +1645,15 @@
         "toggleLightDarkMode": "Lülita hele/tume režiim",
         "javascriptConsole": "JavaScripti konsool (kui lubatud)",
         "nextUnread": "Järgmine lugemata vestlus",
+        "openPinned": "Ava kinnitatud vestlus",
+        "togglePin": "Kinnita vestlus või eemalda kinnitus",
         "messagesView": "Sõnumid",
         "roomsView": "Toad",
         "connectionsView": "Kontaktid",
         "archiveView": "Arhiiv",
         "eventsView": "Sündmused",
         "adminView": "Haldus",
+        "closeConversation": "Sulge vestlus",
         "findInConversation": "Otsi vestlusest",
         "nextMatch": "Järgmine vaste",
         "previousMatch": "Eelmine vaste",
@@ -1587,6 +1674,9 @@
         "notSupported": "See server ei toeta failide üleslaadimist",
         "fileTooLarge": "Fail on liiga suur (maks {{max}}MB)",
         "failed": "Üleslaadimine ebaõnnestus",
+        "uploadingFile": "Üleslaadimine: {{name}}",
+        "cancelUpload": "Katkesta üleslaadimine",
+        "timedOut": "Üleslaadimine aegus",
         "dropToUpload": "Lohista fail üleslaadimiseks"
     },
     "admin": {
@@ -1968,6 +2058,7 @@
         "previewBanner": "Vaatate otsingutulemuse eelvaadet",
         "goToMessage": "Ava sõnum",
         "loadingContext": "Sõnumite laadimine…",
+        "previewCapNotice": "Eelvaade on piiratud {{limit}} sõnumiga. Varasemad sõnumid on vestluses.",
         "errors": {
             "serverNeedsWords": "Serveri arhiiv vajab otsimiseks sõnu, välja arvatud kahe inimese vestluses",
             "failed": "Otsing ebaõnnestus",
@@ -2032,10 +2123,11 @@
         "reload": "Laadi uuesti"
     },
     "readMarkers": {
-        "shareInRoom": "Jaga minu lugemisjärge selles toas",
+        "sharingRequirements": "Jagamise tingimused",
+        "shareInRoom": "Jaga minu lugemisjärge",
         "roomDescription": "Saada ainult kontrollitud, loendis mitteolevates, mitteanonüümsetes liikmetele mõeldud tubades, kus on alla 20 kohalolija püsivate toaidentiteetidega. Krüptitud sõnumid on välistatud.",
-        "offHidesReaders": "Jagamise väljalülitamine peidab ka teiste lugemisjärje selles toas.",
-        "metadata": "Tuba ja kohalolijad näevad sinu lugemistegevust. Arhiiv võib neid metaandmeid säilitada. Väljalülitamine peatab uued uuendused, kuid ei eemalda salvestatud märgiseid.",
+        "offHidesReaders": "Jagamise väljalülitamine peidab teiste lugemisjärje ja peatab uuendused, kuid ei kustuta arhiivitud andmeid.",
+        "metadata": "Tuba saab sinu lugemisjärje ja võib selle arhiivida. Toas viibijad saavad seda näha.",
         "readThroughHere": "Siiani loetud:",
         "others_one": "+{{count}} teine",
         "others_other": "+{{count}} teist",
@@ -2045,7 +2137,89 @@
         "readThrough": "Loetud selle sõnumini",
         "readers": "Loetud selle sõnumini: {{names}}",
         "saveFailed": "Valikut ei saanud sellesse seadmesse salvestada. Jagamine on siin väljas, kuid võib pärast rakenduse taasavamist jätkuda. Kontrolli juurdepääsu salvestusruumile.",
-        "sharedChoice": "See valik sünkroonitakse selle konto teiste uuendatud rakendustega. Vanemad rakendused võivad endiselt kasutada oma kohalikku seadistust.",
+        "sharedChoice": "Seadistus sünkroonitakse selle konto uuendatud rakenduste vahel. Vanemad rakendused võivad kasutada oma kohalikku seadistust.",
         "syncFailed": "Jagamine on selles seadmes väljas. Konto valikut või viimast muudatust ei saanud kinnitada. Teised seadmed võivad endiselt jagada."
+    },
+    "connectionMinimum": {
+        "label": "Ühenduse miinimumtase",
+        "none": "Miinimum puudub",
+        "atLeast": "Tase {{level}} või kõrgem",
+        "only": "Ainult tase 3",
+        "saveReconnect": "Salvesta ja ühenda uuesti",
+        "description": "Kehtib selle konto kohta selles seadmes.",
+        "checkingLevels": "Saadaolevate TLS-tasemete kontrollimine…",
+        "levelCheckFailed": "Fluux ei saanud TLS-i tasemeid kontrollida. Valik „Miinimum puudub“ salvestatakse selle konto jaoks.",
+        "webSocketChoice": "WebSocketi kaudu sisselogimiseks vali „Miinimum puudub“. Sertifikaati kontrollitakse wss:// puhul; ws:// ei ole krüpteeritud.",
+        "storageUnavailable": "Fluux ei saanud kohalikku salvestusruumi lugeda. Enne uuesti proovimist taaskäivita rakendus.",
+        "invalid": "Salvestatud miinimum on vigane või toetamata",
+        "notSaved": "Valitud taset ei salvestatud, seega kehtib endiselt eelmine. Proovi uuesti.",
+        "accountAddress": "Selle konto aadressi jaoks ei saa taset salvestada. Sisesta see kujul name@example.com, ilma pordi ja teeta.",
+        "refusal": {
+            "server": {
+                "title": "Server ei vasta sinu miinimumtasemele",
+                "body": "Sisselogimisandmeid ei saadetud. Miinimumi säilitamiseks ühenda uuesti või muuda serveri aadressi. Selle serveri kasutamiseks vali madalam tase."
+            },
+            "unavailable": {
+                "title": "Miinimumtase pole selles seadmes saadaval",
+                "body": "See seade ei saa pakkuda sellele kontole salvestatud miinimumtaset, seega sisselogimisandmeid ei saadetud. Vali muu tase ja seejärel ühenda."
+            },
+            "endpoint": {
+                "title": "Miinimumtase nõuab otseühendust",
+                "body": "Miinimumtase toimib ainult otsese TLS- või STARTTLS-ühenduse kaudu, mitte WebSocketi aadressiga, seega sisselogimisandmeid ei saadetud. Jäta serveri aadress tühjaks, sisesta tls:// või tcp:// aadress või vali „Miinimum puudub“."
+            },
+            "changed": {
+                "title": "Miinimumtase muutus sisselogimise ajal",
+                "body": "See sisselogimine peatus enne sisselogimisandmete saatmist. Ühenda uuesti, et kasutada praegu valitud taset."
+            },
+            "notSaved": {
+                "title": "Miinimumtaset ei salvestatud",
+                "body": "Sinu viimast miinimumtaseme muudatust ei saanud salvestada, seega kehtib endiselt eelmine tase. Sisselogimisandmeid ei saadetud. Vali tase uuesti või ühenda, et logida sisse eelmise tasemega."
+            },
+            "invalid": {
+                "title": "Miinimumtaset ei õnnestunud lugeda",
+                "body": "Sellele kontole salvestatud miinimumtaset ei õnnestunud lugeda, seega sisselogimisandmeid ei saadetud. Vali tase ja seejärel ühenda."
+            },
+            "setup": {
+                "title": "Ühendust ei õnnestunud ette valmistada",
+                "body": "Rakendus ei suutnud sinu miinimumtasemega ühendust ette valmistada, seega sisselogimisandmeid ei saadetud. Ühenda uuesti. Kui see ikka ei õnnestu, taaskäivita rakendus."
+            },
+            "account": {
+                "title": "Kontrolli konto aadressi",
+                "body": "Selle konto aadressiga ei saa sisse logida, seega sisselogimisandmeid ei saadetud. Sisesta see kujul name@example.com, ilma pordi ja teeta, ning seejärel ühenda."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "TLS-i tasemetest",
+        "minimumTitle": "Miinimumtasemetest",
+        "rule": "Kui määrad miinimumi, blokeerib Fluux sisselogimise, kui ühendus seda ei täida.",
+        "scope": "Need tasemed kirjeldavad TLS-i Fluuxi ja sinu serveri vahel, mitte sõnumite läbivat krüptimist ega serveritevahelisi ühendusi.",
+        "requirements": "Tasemed 1–3 nõuavad kinnitatud serveri identiteeti, heakskiidetud šifrikomplekti ja heakskiidetud võtmevahetusmeetodit. Arvutirakenduses läheb arvesse ka sertifikaat, mida selle konto jaoks usaldasid, isegi kui sa selle sõrmejälge ei võrrelnud.",
+        "requirementsMobile": "Tasemed 1–3 nõuavad kinnitatud serveri identiteeti, heakskiidetud šifrikomplekti ja heakskiidetud võtmevahetusmeetodit. Selle konto jaoks usaldatud sertifikaat tõendab serveri identiteeti, kui selle sõrmejälg kattus serveri administraatorilt saadud sõrmejäljega. Ühendus peab endiselt täitma taseme krüptimisnõuded.",
+        "level": "Tase {{level}}",
+        "level1": "TLS 1.2 klassikalise võtmevahetusega.",
+        "level2": "TLS 1.3 klassikalise võtmevahetusega.",
+        "level3": "TLS 1.3 hübriidse kvantijärgse võtmevahetusega (klassikaline ja ML-KEM).",
+        "level0": "Tase 0 hoiatab aegunud algoritmi eest; seda ei saa valida miinimumiks.",
+        "none": "Säilitab tavalise läbirääkimise TLS-i tasemenõuet lisamata.",
+        "accept1": "Lubab tasemeid 1, 2 ja 3.",
+        "accept2": "Lubab tasemeid 2 ja 3.",
+        "accept3": "Lubab ainult taset 3.",
+        "availability": "Uued valikud sõltuvad sellest, mida see rakenduse versioon suudab jõustada, mitte praeguse ühenduse tasemest."
+    },
+    "preview": {
+        "pollClosed": "Küsitlus suletud: {{title}}",
+        "photo": "Foto",
+        "video": "Video",
+        "audio": "Heli",
+        "code": "Kood",
+        "text": "Tekst",
+        "pdf": "PDF",
+        "book": "Raamat",
+        "spreadsheet": "Arvutustabel",
+        "presentation": "Esitlus",
+        "document": "Dokument",
+        "archive": "Arhiiv",
+        "file": "Fail"
     }
 }

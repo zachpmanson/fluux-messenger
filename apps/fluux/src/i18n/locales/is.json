@@ -23,6 +23,29 @@
         "dismiss": "Vísa frá"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Sláðu inn SHA-256-fingrafarið frá stjórnanda þjónsins, ekki það sem birtist hér.",
+            "administratorFingerprint": "Fingrafar frá stjórnanda þjónsins",
+            "review": "Fara yfir skírteini",
+            "intro": "Fluux gat ekki athugað hver gaf út þetta skírteini. Ef kerfisstjóri þjónsins gaf þér SHA-256 fingrafar þess geturðu athugað það hér að neðan. Lykilorðið er aðeins sent eftir að þú treystir skírteininu og tengingin hefur verið athuguð.",
+            "account": "Reikningur",
+            "domain": "Þjónn",
+            "address": "Heimilisfang",
+            "validity": "Gilt frá {{from}} til {{to}}",
+            "fingerprint": "SHA-256 fingrafar",
+            "paste": "Fingrafar frá kerfisstjóra þjónsins (valfrjálst)",
+            "risk": "Ef þú skilur þetta eftir autt treystirðu skírteininu sem er sýnt án þess að athuga það. Hver sem getur hlerað þessa tengingu gæti framvísað öðru skírteini.",
+            "mismatch": "Fingrafarið passar ekki.",
+            "trust": "Treysta og reyna aftur",
+            "cancel": "Hætta við",
+            "changedTitle": "Skírteinið breyttist",
+            "trusted": "Skírteini sem þú treystir",
+            "sent": "Skírteini sem þjónninn sendi",
+            "forget": "Gleyma skírteini",
+            "forgotten": "Skírteinið er gleymt. Næsta innskráning notar venjulegar skírteinisathuganir.",
+            "notReviewable": "Þetta skírteini er útrunnið eða gefið út fyrir annað nafn, því er ekki hægt að treysta því.",
+            "failed": "Ekki tókst að ljúka þessu skrefi: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Tengstu við XMPP þjóninn þinn",
         "jidLabel": "JID (Jabber auðkenni)",
@@ -59,7 +82,8 @@
                 "expired": "Vistunarskírteini þjónsins er útrunnið. Hafðu samband við kerfisstjóra þjónsins. Ef heimilisfangið er rangt, breyttu þjónsreitnum hér að neðan.",
                 "nameMismatch": "Vistunarskírteini þjónsins var gefið út fyrir annað hýsilnafn. Athugaðu þjónsföng hér að neðan eða hafðu samband við kerfisstjóra þjónsins.",
                 "untrusted": "Vistunarskírteini þjónsins er sjálfundirritað eða gefið út af óþekktum aðila, þar af leiðandi er ekki hægt að treysta því. Athugaðu þjónsföng eða hafðu samband við kerfisstjóra þjónsins.",
-                "generic": "Ekki tókst að staðfesta öryggisvistunarskírteini þjónsins. Athugaðu þjónsföng hér að neðan eða hafðu samband við kerfisstjóra þjónsins."
+                "generic": "Ekki tókst að staðfesta öryggisvistunarskírteini þjónsins. Athugaðu þjónsföng hér að neðan eða hafðu samband við kerfisstjóra þjónsins.",
+                "changed": "Þjónninn sendi annað skírteini en það sem þú treystir fyrir þennan reikning, því var innskráningu hætt. Athugaðu hjá kerfisstjóra þjónsins áður en þú treystir nýja skírteininu."
             }
         },
         "advancedMode": "Ítarlegur hamur"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Hvað er að gerast?",
         "active": "Virkur",
         "activeNow": "Virkur núna",
-        "idle": "Óvirkur",
+        "idleMinutes": "Óvirkur {{count}} mín",
+        "idleHours": "Óvirkur {{count}} klst",
+        "idleDays": "Óvirkur {{count}} d",
         "lastSeen": "Síðast séð {{time}}",
         "justNow": "rétt í þessu",
         "minutesAgo": "{{count}} mín síðan",
@@ -133,6 +159,7 @@
         "deleteConfirmMessage": "Skilaboðaferillinn verður endanlega eytt.",
         "draft": "Drög",
         "messageRequestPreview": "Skilaboðabeiðni",
+        "messageRequestCapNotice": "Sýni nýjustu {{limit}} skilaboðin. Hin færast í spjallið þegar þú samþykkir.",
         "messageRequestsHeading": "Skilaboðabeiðnir"
     },
     "contacts": {
@@ -683,10 +710,12 @@
         "scrollToBottom": "Skruna niður",
         "edited": "(breytt)",
         "originalMessage": "Upprunalegt: {{body}}",
+        "originalMessageNotFound": "Upprunalegu skilaboðin fundust ekki",
         "messageWasEdited": "Skilaboðum var breytt",
         "audioFile": "Hljóðskrá",
         "audio": "Hljóð",
         "file": "Skrá",
+        "fileTypeText": "Textaskrá",
         "loadingPreview": "Hleð forskoðun...",
         "previewUnavailable": "Forskoðun ekki tiltæk",
         "truncated": "stytt",
@@ -865,6 +894,9 @@
     "oxNotificationPreviewNeedsPassword": "Sláðu inn lykilorðið þitt svo tilkynningaviðbótin geti sótt dulkóðuð skilaboð.",
     "oxNotificationPreviewKeyUnavailable": "Ekki er hægt að nota OpenPGP-lykilinn þinn fyrir forskoðanir. Gakktu úr skugga um að OpenPGP sé ólæst og að lykillinn hafi dulkóðunarundirlykil sem er ekki útrunninn.",
     "oxNotificationPreviewServerUnreachable": "Ekki náðist í netþjóninn þinn til að setja upp forskoðanir. Athugaðu tenginguna og reyndu aftur.",
+    "oxNotificationPreviewPolicyRefused": "Þjónninn þinn gat ekki uppfyllt lágmarksstig tengingar sem þú valdir, því forskoðun var ekki sett upp. Tilkynningar haldast almennar.",
+    "oxNotificationPreviewPolicyUnsupported": "Þetta tæki getur ekki boðið lágmarkstengingarstig þitt, því forskoðun var ekki sett upp. Tilkynningar haldast almennar.",
+    "oxNotificationPreviewCertificateUntrusted": "Vottorði þjónsins var hafnað, því forskoðun var ekki sett upp. Tilkynningar haldast almennar.",
     "oxNotificationPreviewPasswordRefused": "Þjónninn hafnaði þessu lykilorði.",
     "oxNotificationPreviewPasswordSubmit": "Kveikja á forskoðunum",
         "title": "Stillingar",
@@ -1071,7 +1103,11 @@
             "indexRebuilt": "{{count}} skilaboð skráð",
             "logs": "Annálar",
             "logsDescription": "Opna möppuna með greiningarannálum Fluux.",
-            "openLogs": "Opna annálamöppu"
+            "openLogs": "Opna annálamöppu",
+            "saveDiagnostics": "Vista greiningu…",
+            "saveDiagnosticsDescription": "Vistar eina textaskrá með kerfisupplýsingum þínum og annál síðustu 7 daga. Spjallföngum er skipt út og engu er hlaðið upp. Heiti spjallrása og gælunöfn geta orðið eftir. Farðu yfir hana áður en þú deilir henni.",
+            "diagnosticsSaved": "Greining vistuð",
+            "diagnosticsSaveFailed": "Ekki tókst að vista greiningu"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1365,6 +1401,7 @@
             "toolLocations": "Hvar eru þessi verkfæri?",
             "consoleLocation": "Opnaðu stjórnborðið úr skipanavalmyndinni þegar þessi hamur hefur verið virkjaður.",
             "serverLocation": "Reiturinn fyrir sérsniðinn þjón birtist á innskráningarskjánum.",
+            "minimumLocation": "Lágmarkstengingarstigið birtist á innskráningarskjánum og, eftir innskráningu, undir Tenging í Prófíll › Reikningur.",
             "title": "Ítarlegt",
             "warning": "Þessir valkostir eru fyrir lengra komna notendur. Að breyta þeim getur rofið tenginguna eða veikt öryggi.",
             "empty": "Ítarlegir valkostir birtast hér.",
@@ -1405,6 +1442,7 @@
         "whatsNew": "Hvað er nýtt",
         "keyboardShortcuts": "Flýtilyklar",
         "about": "Um",
+        "helpAndInfo": "Hjálp og upplýsingar",
         "reportIssue": "Tilkynna vandamál",
         "logOut": "Útskrá",
         "logoutConfirm": "Ertu viss um að þú viljir aftengja?",
@@ -1431,6 +1469,8 @@
         "copyVersionInfo": "Afrita útgáfuupplýsingar"
     },
     "profile": {
+        "trustedCertificate": "Treyst skírteini",
+        "trustedCertificateDescription": "Þú treystir þessu þjónsskírteini fyrir {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Auðkenning",
         "deviceDetails": "Upplýsingar um tæki",
         "sessionId": "Auðkenni setu",
@@ -1460,6 +1500,38 @@
         "priority": "Forgangur",
         "offlineNotice": "Prófílbreyting er ekki tiltæk þegar þú ert ónettengdur",
         "connection": "Tenging",
+        "tls": {
+            "level0": "Stig 0 · Dulkóðað með úreltu reikniriti",
+            "level1": "Stig 1 · Hefðbundið TLS 1.2",
+            "level2": "Stig 2 · Hefðbundið TLS 1.3",
+            "level3": "Stig 3 · Blandað eftirskammta-TLS 1.3",
+            "unknown": "Dulkóðað · óþekkt stig",
+            "outside-defined-levels": "Dulkóðað · utan skilgreindra stiga",
+            "plaintext": "Ekki dulkóðað",
+            "encrypted": "Dulkóðað",
+            "identity-unverified": "Auðkenni þjóns ekki staðfest",
+            "checking": "Athuga tengingu",
+            "disconnected": "Ekki tengt",
+            "details": "Öryggi tengingar",
+            "unavailable": "Ekki tiltækt",
+            "route": "Flutningur",
+            "route_websocket": "WebSocket í umsjón vafra",
+            "route_direct-tls": "Innbyggt TCP · beint TLS",
+            "route_starttls": "Innbyggt TCP · STARTTLS",
+            "version": "TLS-útgáfa",
+            "suite": "Dulkóðunarsamstæða",
+            "group": "Lyklaskiptahópur",
+            "identity": "Auðkenni þjóns",
+            "identity_pinned": "Skírteini sem þú treystir",
+            "identity_verified": "Staðfest",
+            "identity_bypassed": "Sniðgengin",
+            "identity_unknown": "Ekki tiltækt",
+            "identity_browser": "Í umsjón vafra",
+            "retired-draft": "Afturkölluð drög að lyklaskiptum; ekki endilega brotin",
+            "prohibited-rc4": "RC4-samstæða bönnuð samkvæmt RFC 7465",
+            "hybridNote": "Stig 3 nær yfir lyklaskipti, ekki eftirskammtavottun þjóns.",
+            "reportingOnly": "Stig virkrar tengingar er óháð völdu lágmarki."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Veftilkynningar",
@@ -1548,6 +1620,18 @@
         "chooseDifferentSource": "Veldu annan uppruna",
         "takePhoto": "Taka mynd"
     },
+    "pins": {
+        "group": "Fest samtöl",
+        "pinChat": "Festa spjall",
+        "unpinChat": "Losa spjall",
+        "pinRoom": "Festa herbergi",
+        "unpinRoom": "Losa herbergi",
+        "pinned": "Fest",
+        "unpin": "Losa",
+        "moveLeft": "Færa til vinstri",
+        "moveRight": "Færa til hægri",
+        "more": "Fleiri föst samtöl"
+    },
     "shortcuts": {
         "title": "Flýtilyklar",
         "navigation": "Fletting",
@@ -1559,12 +1643,15 @@
         "toggleLightDarkMode": "Víxla ljósu/dökku stillingu",
         "javascriptConsole": "JavaScript ráðstöð (ef virk)",
         "nextUnread": "Næsta ólesna samtal",
+        "openPinned": "Opna fast samtal",
+        "togglePin": "Festa eða losa samtal",
         "messagesView": "Skilaboð",
         "roomsView": "Herbergi",
         "connectionsView": "Tengiliðir",
         "archiveView": "Skjalasafn",
         "eventsView": "Viðburðir",
         "adminView": "Stjórnun",
+        "closeConversation": "Loka samtali",
         "findInConversation": "Finna í samtali",
         "nextMatch": "Næsta niðurstaða",
         "previousMatch": "Fyrri niðurstaða",
@@ -1585,6 +1672,9 @@
         "notSupported": "Skráaupphleðsla er ekki studd af þessum þjóni",
         "fileTooLarge": "Skráin er of stór (hámark {{max}}MB)",
         "failed": "Upphleðsla mistókst",
+        "uploadingFile": "Hleð upp {{name}}",
+        "cancelUpload": "Hætta við upphleðslu",
+        "timedOut": "Upphleðslan rann út á tíma",
         "dropToUpload": "Slepptu skrá til að hlaða upp"
     },
     "admin": {
@@ -1966,6 +2056,7 @@
         "previewBanner": "Þú ert að skoða forskoðun á leitarniðurstöðu",
         "goToMessage": "Fara í skilaboð",
         "loadingContext": "Hleð skilaboðum…",
+        "previewCapNotice": "Forskoðunin er takmörkuð við {{limit}} skilaboð. Eldri skilaboð eru í samtalinu.",
         "errors": {
             "serverNeedsWords": "Skjalasafn þjónsins þarf orð til að leita að, nema innan samtals milli tveggja",
             "failed": "Leit mistókst",
@@ -2030,10 +2121,11 @@
         "reload": "Endurhlaða"
     },
     "readMarkers": {
-        "shareInRoom": "Deila lestrarstöðu minni í þessu herbergi",
+        "sharingRequirements": "Skilyrði fyrir deilingu",
+        "shareInRoom": "Deila lestrarstöðu minni",
         "roomDescription": "Senda aðeins í staðfestum, óskráðum, ónafnlausum herbergjum sem eru eingöngu fyrir meðlimi, með færri en 20 viðstöddum með stöðug auðkenni í herberginu. Dulkóðuð skilaboð eru undanskilin.",
-        "offHidesReaders": "Þegar slökkt er á deilingu eru lestrarstöður annarra í þessu herbergi einnig faldar.",
-        "metadata": "Herbergið og viðstaddir geta séð lestrarvirkni þína. Safnið kann að geyma þessi lýsigögn. Slökkt er á framtíðaruppfærslum, en vistuð merki eru ekki fjarlægð.",
+        "offHidesReaders": "Ef slökkt er á deilingu felur það stöðu annarra og stöðvar nýjar uppfærslur en eyðir ekki vistuðum lestrarstöðum úr safninu.",
+        "metadata": "Herbergið fær lestrarstöðuna þína og getur vistað hana í safninu. Fólk í herberginu getur séð hana.",
         "readThroughHere": "Lesið hingað:",
         "others_one": "+{{count}} annar",
         "others_other": "+{{count}} aðrir",
@@ -2043,7 +2135,89 @@
         "readThrough": "Lesið að þessum skilaboðum",
         "readers": "Lesið að þessum skilaboðum: {{names}}",
         "saveFailed": "Ekki tókst að vista valið á þessu tæki. Slökkt er á deilingu hér, en hún gæti hafist aftur þegar forritið er opnað á ný. Athugaðu aðgang að geymslu.",
-        "sharedChoice": "Þetta val samstillist við önnur uppfærð forrit á þessum reikningi. Eldri forrit kunna enn að nota staðbundna stillingu sína.",
+        "sharedChoice": "Stillingin samstillist milli uppfærðra forrita á þessum reikningi. Eldri forrit kunna að nota eigin staðbundna stillingu.",
         "syncFailed": "Slökkt er á deilingu á þessu tæki. Ekki tókst að staðfesta val reikningsins eða síðustu breytingu. Önnur tæki gætu enn deilt."
+    },
+    "connectionMinimum": {
+        "label": "Lágmarksöryggisstig tengingar",
+        "none": "Ekkert lágmark",
+        "atLeast": "Stig {{level}} eða hærra",
+        "only": "Aðeins stig 3",
+        "saveReconnect": "Vista og tengjast aftur",
+        "description": "Gildir fyrir þennan reikning á þessu tæki.",
+        "checkingLevels": "Athuga tiltæk TLS-stig…",
+        "levelCheckFailed": "Fluux gat ekki athugað TLS-stigin. Ef þú velur „Ekkert lágmark“ er valið vistað fyrir þennan reikning.",
+        "webSocketChoice": "Veldu „Ekkert lágmark“ til að skrá þig inn um WebSocket. Skilríki netþjónsins eru staðfest með wss://; ws:// er ódulkóðað.",
+        "storageUnavailable": "Fluux gat ekki lesið staðbundna geymslu. Endurræstu forritið áður en þú reynir aftur.",
+        "invalid": "Vistað lágmark er ógilt eða ekki stutt",
+        "notSaved": "Stigið sem þú valdir var ekki vistað, svo fyrra stigið gildir áfram. Reyndu aftur.",
+        "accountAddress": "Ekki er hægt að vista stig fyrir þetta vistfang aðgangs. Sláðu það inn sem name@example.com, án gáttar eða slóðar.",
+        "refusal": {
+            "server": {
+                "title": "Þjónninn uppfyllir ekki lágmarksstigið þitt",
+                "body": "Engin innskráningargögn voru send. Til að halda lágmarkinu skaltu tengjast aftur eða breyta vistfangi þjónsins. Til að nota þennan þjón samt skaltu velja lægra stig."
+            },
+            "unavailable": {
+                "title": "Lágmarksstig er ekki í boði á þessu tæki",
+                "body": "Þetta tæki getur ekki boðið upp á lágmarksstigið sem er vistað fyrir þennan aðgang, svo engin innskráningargögn voru send. Veldu annað stig og tengstu síðan."
+            },
+            "endpoint": {
+                "title": "Lágmarksstig krefst beinnar tengingar",
+                "body": "Lágmarksstig virkar aðeins yfir beina TLS- eða STARTTLS-tengingu, ekki WebSocket-vistfang, svo engin innskráningargögn voru send. Skildu vistfang þjónsins eftir autt, sláðu inn tls://- eða tcp://-vistfang, eða veldu „Ekkert lágmark“."
+            },
+            "changed": {
+                "title": "Lágmarksstigi breytt meðan á innskráningu stóð",
+                "body": "Þessi innskráning stöðvaðist áður en nokkur innskráningargögn voru send. Tengstu aftur til að nota stigið sem nú er valið."
+            },
+            "notSaved": {
+                "title": "Lágmarksstig var ekki vistað",
+                "body": "Ekki tókst að vista síðustu breytingu þína á lágmarksstiginu, svo fyrra stigið gildir áfram. Engin innskráningargögn voru send. Veldu stigið aftur, eða tengstu til að skrá þig inn með fyrra stiginu."
+            },
+            "invalid": {
+                "title": "Ekki tókst að lesa lágmarksstigið þitt",
+                "body": "Ekki tókst að lesa lágmarksstigið sem er vistað fyrir þennan aðgang, svo engin innskráningargögn voru send. Veldu stig og tengstu síðan."
+            },
+            "setup": {
+                "title": "Ekki tókst að undirbúa tenginguna",
+                "body": "Forritið gat ekki undirbúið tengingu á lágmarksstiginu þínu, svo engin innskráningargögn voru send. Tengstu aftur. Ef þetta heldur áfram að mistakast skaltu endurræsa forritið."
+            },
+            "account": {
+                "title": "Athugaðu vistfang aðgangsins",
+                "body": "Ekki er hægt að skrá sig inn með þessu vistfangi aðgangs, svo engin innskráningargögn voru send. Sláðu það inn sem name@example.com, án gáttar eða slóðar, og tengstu síðan."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "Um TLS-stig",
+        "minimumTitle": "Um lágmarksstig",
+        "rule": "Ef þú velur lágmark hindrar Fluux innskráningu þegar tengingin uppfyllir það ekki.",
+        "scope": "Þessi stig lýsa TLS milli Fluux og netþjónsins þíns, ekki enda-í-enda dulritun skilaboða eða tengingum milli netþjóna.",
+        "requirements": "Stig 1–3 krefjast staðfests auðkennis netþjóns, samþykktrar dulmálssvítu og samþykktrar aðferðar við lyklaskipti. Í tölvuforritinu gildir einnig skírteini sem þú treystir fyrir reikninginn, jafnvel þótt þú hafir ekki borið fingrafar þess saman.",
+        "requirementsMobile": "Stig 1–3 krefjast staðfests auðkennis netþjóns, samþykktrar dulmálssvítu og samþykktrar aðferðar við lyklaskipti. Skírteini sem þú treystir fyrir þennan reikning eftir að fingrafar þess passaði við fingrafarið frá stjórnanda netþjónsins telst staðfesta auðkenni hans. Tengingin verður samt að uppfylla dulkóðunarkröfur stigsins.",
+        "level": "Stig {{level}}",
+        "level1": "TLS 1.2 með hefðbundnum lyklaskiptum.",
+        "level2": "TLS 1.3 með hefðbundnum lyklaskiptum.",
+        "level3": "TLS 1.3 með blönduðum lyklaskiptum sem standast skammtatölvur (hefðbundin og ML-KEM).",
+        "level0": "Stig 0 varar við úreltu reikniriti; ekki er hægt að velja það sem lágmark.",
+        "none": "Heldur venjulegu samkomulagsferli án þess að bæta við kröfu um TLS-stig.",
+        "accept1": "Samþykkir stig 1, 2 og 3.",
+        "accept2": "Samþykkir stig 2 og 3.",
+        "accept3": "Samþykkir aðeins stig 3.",
+        "availability": "Nýir valkostir ráðast af því sem þessi útgáfa forritsins getur framfylgt, ekki af núverandi tengingarstigi."
+    },
+    "preview": {
+        "pollClosed": "Könnun lokað: {{title}}",
+        "photo": "Mynd",
+        "video": "Myndskeið",
+        "audio": "Hljóð",
+        "code": "Kóði",
+        "text": "Texti",
+        "pdf": "PDF",
+        "book": "Bók",
+        "spreadsheet": "Töflureiknir",
+        "presentation": "Kynning",
+        "document": "Skjal",
+        "archive": "Safnskrá",
+        "file": "Skrá"
     }
 }

@@ -23,6 +23,29 @@
         "dismiss": "Afvis"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Indtast SHA-256-fingeraftrykket fra serveradministratoren, ikke det viste.",
+            "administratorFingerprint": "Fingeraftryk fra serveradministratoren",
+            "review": "Gennemgå certifikat",
+            "intro": "Fluux kunne ikke kontrollere, hvem der har udstedt dette certifikat. Hvis din serveradministrator har givet dig dets SHA-256-fingeraftryk, kan du kontrollere det nedenfor. Din adgangskode sendes først, når du har valgt at stole på certifikatet, og forbindelsen er kontrolleret.",
+            "account": "Konto",
+            "domain": "Server",
+            "address": "Adresse",
+            "validity": "Gyldigt fra {{from}} til {{to}}",
+            "fingerprint": "SHA-256-fingeraftryk",
+            "paste": "Fingeraftryk fra din serveradministrator (valgfrit)",
+            "risk": "Hvis du lader feltet stå tomt, stoler du på det viste certifikat uden at kontrollere det. Enhver, der kan opfange denne forbindelse, kan præsentere et andet certifikat.",
+            "mismatch": "Fingeraftrykket passer ikke.",
+            "trust": "Stol på det og prøv igen",
+            "cancel": "Annuller",
+            "changedTitle": "Certifikatet er ændret",
+            "trusted": "Certifikat, du stolede på",
+            "sent": "Certifikat, serveren sendte",
+            "forget": "Glem certifikat",
+            "forgotten": "Certifikatet er glemt. Næste login bruger de sædvanlige certifikatkontroller.",
+            "notReviewable": "Dette certifikat er udløbet eller udstedt til et andet navn, så det kan ikke stoles på.",
+            "failed": "Dette trin kunne ikke gennemføres: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Opret forbindelse til din XMPP-server",
         "jidLabel": "JID (Jabber-ID)",
@@ -59,7 +82,8 @@
                 "expired": "Serverens certifikat er udløbet. Kontakt serveradministratoren. Hvis adressen er forkert, skal du redigere serverfeltet nedenfor.",
                 "nameMismatch": "Serverens certifikat er udstedt til et andet værtsnavn. Kontroller serveradressen nedenfor, eller kontakt serveradministratoren.",
                 "untrusted": "Serverens certifikat er selvsigneret eller udstedt af en ukendt myndighed, så det kan ikke stoles på. Kontroller serveradressen, eller kontakt serveradministratoren.",
-                "generic": "Serverens sikkerhedscertifikat kunne ikke bekræftes. Kontroller serveradressen nedenfor, eller kontakt serveradministratoren."
+                "generic": "Serverens sikkerhedscertifikat kunne ikke bekræftes. Kontroller serveradressen nedenfor, eller kontakt serveradministratoren.",
+                "changed": "Serveren sendte et andet certifikat end det, du stolede på for denne konto, så login blev stoppet. Tjek med serveradministratoren, før du stoler på det nye."
             }
         },
         "advancedMode": "Avanceret tilstand"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Hvad sker der?",
         "active": "Aktiv",
         "activeNow": "Aktiv nu",
-        "idle": "Inaktiv",
+        "idleMinutes": "Inaktiv {{count}}m",
+        "idleHours": "Inaktiv {{count}}t",
+        "idleDays": "Inaktiv {{count}}d",
         "lastSeen": "Sidst set {{time}}",
         "justNow": "lige nu",
         "minutesAgo": "{{count}}m siden",
@@ -133,6 +159,7 @@
         "deleteConfirmMessage": "Beskedhistorikken vil blive permanent slettet.",
         "draft": "Kladde",
         "messageRequestPreview": "Beskedanmodning",
+        "messageRequestCapNotice": "Viser de {{limit}} nyeste beskeder. Resten flyttes til chatten, når du accepterer.",
         "messageRequestsHeading": "Beskedsanmodninger"
     },
     "contacts": {
@@ -683,10 +710,12 @@
         "scrollToBottom": "Rul til bunden",
         "edited": "(redigeret)",
         "originalMessage": "Original: {{body}}",
+        "originalMessageNotFound": "Den oprindelige besked blev ikke fundet",
         "messageWasEdited": "Beskeden blev redigeret",
         "audioFile": "Lydfil",
         "audio": "Lyd",
         "file": "Fil",
+        "fileTypeText": "Tekstfil",
         "loadingPreview": "Indlæser forhåndsvisning...",
         "previewUnavailable": "Forhåndsvisning ikke tilgængelig",
         "truncated": "afkortet",
@@ -865,6 +894,9 @@
     "oxNotificationPreviewNeedsPassword": "Indtast din adgangskode, så notifikationsudvidelsen kan hente krypterede beskeder.",
     "oxNotificationPreviewKeyUnavailable": "Din OpenPGP-nøgle kan ikke bruges til forhåndsvisninger. Kontrollér, at OpenPGP er låst op, og at din nøgle har en krypteringsundernøgle, der ikke er udløbet.",
     "oxNotificationPreviewServerUnreachable": "Din server kunne ikke nås for at konfigurere forhåndsvisninger. Kontrollér din forbindelse, og prøv igen.",
+    "oxNotificationPreviewPolicyRefused": "Din server kunne ikke opfylde dit mindsteniveau for forbindelsen, så forhåndsvisninger blev ikke sat op. Notifikationerne forbliver generiske.",
+    "oxNotificationPreviewPolicyUnsupported": "Denne enhed kan ikke tilbyde dit mindste forbindelsesniveau, så forhåndsvisninger blev ikke oprettet. Notifikationer forbliver generiske.",
+    "oxNotificationPreviewCertificateUntrusted": "Serverens certifikat blev afvist, så forhåndsvisninger blev ikke oprettet. Notifikationer forbliver generiske.",
     "oxNotificationPreviewPasswordRefused": "Serveren afviste denne adgangskode.",
     "oxNotificationPreviewPasswordSubmit": "Slå forhåndsvisninger til",
         "title": "Indstillinger",
@@ -1071,7 +1103,11 @@
             "indexRebuilt": "{{count}} beskeder indekseret",
             "logs": "Logfiler",
             "logsDescription": "Åbn mappen med Fluux-diagnoselogfiler.",
-            "openLogs": "Åbn logfilmappe"
+            "openLogs": "Åbn logfilmappe",
+            "saveDiagnostics": "Gem diagnostik…",
+            "saveDiagnosticsDescription": "Gemmer en tekstfil med dine systemoplysninger og de seneste 7 dages log. Chatadresser erstattes, og intet uploades. Rumnavne og kaldenavne kan stadig stå der. Gennemgå den, før du deler den.",
+            "diagnosticsSaved": "Diagnostik gemt",
+            "diagnosticsSaveFailed": "Diagnostikken kunne ikke gemmes"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1365,6 +1401,7 @@
             "toolLocations": "Hvor findes disse værktøjer?",
             "consoleLocation": "Åbn konsollen fra kommandopaletten, når denne tilstand er aktiveret.",
             "serverLocation": "Feltet til en brugerdefineret server vises på loginskærmen.",
+            "minimumLocation": "Det mindste forbindelsesniveau vises på loginskærmen og, efter login, under Forbindelse i Profil › Konto.",
             "title": "Avanceret",
             "warning": "Disse indstillinger er til avancerede brugere. Ændring af dem kan afbryde forbindelsen eller svække sikkerheden.",
             "empty": "Avancerede indstillinger vises her.",
@@ -1405,6 +1442,7 @@
         "whatsNew": "Nyheder",
         "keyboardShortcuts": "Tastaturgenveje",
         "about": "Om",
+        "helpAndInfo": "Hjælp og info",
         "reportIssue": "Rapporter et problem",
         "logOut": "Log ud",
         "logoutConfirm": "Er du sikker på, at du vil afbryde forbindelsen?",
@@ -1431,6 +1469,8 @@
         "copyVersionInfo": "Kopier versionsinformation"
     },
     "profile": {
+        "trustedCertificate": "Betroet certifikat",
+        "trustedCertificateDescription": "Du stolede på dette servercertifikat for {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Godkendelse",
         "deviceDetails": "Enhedsdetaljer",
         "sessionId": "Sessions-id",
@@ -1460,6 +1500,38 @@
         "priority": "Prioritet",
         "offlineNotice": "Profilredigering er utilgængelig offline",
         "connection": "Forbindelse",
+        "tls": {
+            "level0": "Niveau 0 · Krypteret med forældet algoritme",
+            "level1": "Niveau 1 · Klassisk TLS 1.2",
+            "level2": "Niveau 2 · Klassisk TLS 1.3",
+            "level3": "Niveau 3 · Hybrid postkvante-TLS 1.3",
+            "unknown": "Krypteret · ukendt niveau",
+            "outside-defined-levels": "Krypteret · uden for definerede niveauer",
+            "plaintext": "Ikke krypteret",
+            "encrypted": "Krypteret",
+            "identity-unverified": "Serverens identitet er ikke bekræftet",
+            "checking": "Kontrollerer forbindelsen",
+            "disconnected": "Ikke forbundet",
+            "details": "Forbindelsessikkerhed",
+            "unavailable": "Ikke tilgængelig",
+            "route": "Transport",
+            "route_websocket": "Browseradministreret WebSocket",
+            "route_direct-tls": "Indbygget TCP · direkte TLS",
+            "route_starttls": "Indbygget TCP · STARTTLS",
+            "version": "TLS-version",
+            "suite": "Krypteringspakke",
+            "group": "Nøgleudvekslingsgruppe",
+            "identity": "Serverens identitet",
+            "identity_pinned": "Certifikat, du stolede på",
+            "identity_verified": "Bekræftet",
+            "identity_bypassed": "Omgået",
+            "identity_unknown": "Ikke tilgængelig",
+            "identity_browser": "Administreret af browseren",
+            "retired-draft": "Tilbagetrukket udkast til nøgleudveksling; ikke nødvendigvis brudt",
+            "prohibited-rc4": "RC4-pakke forbudt af RFC 7465",
+            "hybridNote": "Niveau 3 dækker nøgleudveksling, ikke postkvantegodkendelse af serveren.",
+            "reportingOnly": "Den aktive forbindelses niveau er adskilt fra det valgte minimum."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Web-notifikationer",
@@ -1548,6 +1620,18 @@
         "chooseDifferentSource": "Vælg anden kilde",
         "takePhoto": "Tag billede"
     },
+    "pins": {
+        "group": "Fastgjorte samtaler",
+        "pinChat": "Fastgør chat",
+        "unpinChat": "Frigør chat",
+        "pinRoom": "Fastgør rum",
+        "unpinRoom": "Frigør rum",
+        "pinned": "Fastgjort",
+        "unpin": "Frigør",
+        "moveLeft": "Flyt til venstre",
+        "moveRight": "Flyt til højre",
+        "more": "Flere fastgjorte samtaler"
+    },
     "shortcuts": {
         "title": "Tastaturgenveje",
         "navigation": "Navigation",
@@ -1559,12 +1643,15 @@
         "toggleLightDarkMode": "Skift lys/mørk tilstand",
         "javascriptConsole": "JavaScript-konsol (hvis aktiveret)",
         "nextUnread": "Næste ulæste samtale",
+        "openPinned": "Åbn fastgjort samtale",
+        "togglePin": "Fastgør eller frigør samtalen",
         "messagesView": "Beskeder",
         "roomsView": "Rum",
         "connectionsView": "Kontakter",
         "archiveView": "Arkiv",
         "eventsView": "Begivenheder",
         "adminView": "Administration",
+        "closeConversation": "Luk samtalen",
         "findInConversation": "Find i samtale",
         "nextMatch": "Næste match",
         "previousMatch": "Forrige match",
@@ -1585,6 +1672,9 @@
         "notSupported": "Filupload understøttes ikke af denne server",
         "fileTooLarge": "Filen er for stor (maks {{max}}MB)",
         "failed": "Upload mislykkedes",
+        "uploadingFile": "Uploader {{name}}",
+        "cancelUpload": "Annuller upload",
+        "timedOut": "Upload fik timeout",
         "dropToUpload": "Slip fil for at uploade"
     },
     "admin": {
@@ -1966,6 +2056,7 @@
         "previewBanner": "Du ser en forhåndsvisning af et søgeresultat",
         "goToMessage": "Gå til besked",
         "loadingContext": "Indlæser beskeder…",
+        "previewCapNotice": "Forhåndsvisningen er begrænset til {{limit}} beskeder. Ældre beskeder findes i samtalen.",
         "errors": {
             "serverNeedsWords": "Serverarkivet skal bruge ord for at søge, undtagen i en samtale mellem to",
             "failed": "Søgningen mislykkedes",
@@ -2030,10 +2121,11 @@
         "reload": "Genindlæs"
     },
     "readMarkers": {
-        "shareInRoom": "Del min læseposition i dette rum",
+        "sharingRequirements": "Betingelser for deling",
+        "shareInRoom": "Del min læseposition",
         "roomDescription": "Send kun i bekræftede, ikke-opførte, ikke-anonyme rum kun for medlemmer med færre end 20 tilstedeværende med stabile rumidentiteter. Krypterede beskeder er udelukket.",
-        "offHidesReaders": "Når deling slås fra, skjules også andres læsepositioner i dette rum.",
-        "metadata": "Rummet og de tilstedeværende kan se din læseaktivitet. Arkivet kan gemme disse metadata. Deaktivering stopper fremtidige opdateringer, men fjerner ikke gemte markører.",
+        "offHidesReaders": "Når deling slås fra, skjules andres positioner, og nye opdateringer stopper. Arkiverede positioner slettes ikke.",
+        "metadata": "Rummet modtager din læseposition og kan gemme den i arkivet. Personerne i rummet kan se den.",
         "readThroughHere": "Læst hertil:",
         "others_one": "+{{count}} anden",
         "others_other": "+{{count}} andre",
@@ -2043,7 +2135,89 @@
         "readThrough": "Læst til og med denne besked",
         "readers": "Læst til og med denne besked: {{names}}",
         "saveFailed": "Valget kunne ikke gemmes på denne enhed. Deling er slået fra her, men kan genoptages, når appen åbnes igen. Kontrollér adgangen til lageret.",
-        "sharedChoice": "Dette valg synkroniseres med dine andre opdaterede apps på denne konto. Ældre apps kan stadig bruge deres lokale indstilling.",
+        "sharedChoice": "Indstillingen synkroniseres mellem opdaterede apps på denne konto. Ældre apps kan bruge deres lokale indstilling.",
         "syncFailed": "Deling er slået fra på denne enhed. Kontoens valg eller den seneste ændring kunne ikke bekræftes. Andre enheder kan stadig dele."
+    },
+    "connectionMinimum": {
+        "label": "Mindste forbindelsesniveau",
+        "none": "Intet minimum",
+        "atLeast": "Niveau {{level}} eller højere",
+        "only": "Kun niveau 3",
+        "saveReconnect": "Gem og forbind igen",
+        "description": "Gælder for denne konto på denne enhed.",
+        "checkingLevels": "Søger efter tilgængelige TLS-niveauer…",
+        "levelCheckFailed": "Fluux kunne ikke kontrollere TLS-niveauerne. Hvis du vælger »Intet minimum«, gemmes valget for denne konto.",
+        "webSocketChoice": "Vælg »Intet minimum« for at logge ind via WebSocket. Certifikatet kontrolleres med wss://; ws:// er ikke krypteret.",
+        "storageUnavailable": "Fluux kunne ikke læse det lokale lager. Genstart appen, før du prøver igen.",
+        "invalid": "Det gemte minimum er ugyldigt eller understøttes ikke",
+        "notSaved": "Det valgte niveau blev ikke gemt, så det tidligere gælder stadig. Prøv igen.",
+        "accountAddress": "Der kan ikke gemmes et niveau for denne kontoadresse. Angiv den som name@example.com uden port eller sti.",
+        "refusal": {
+            "server": {
+                "title": "Serveren opfylder ikke dit minimumsniveau",
+                "body": "Der blev ikke sendt loginoplysninger. Hvis du vil beholde dit minimum, skal du oprette forbindelse igen eller redigere serveradressen. Hvis du vil bruge denne server alligevel, skal du vælge et lavere niveau."
+            },
+            "unavailable": {
+                "title": "Minimumsniveauet er ikke tilgængeligt på denne enhed",
+                "body": "Denne enhed kan ikke tilbyde det minimumsniveau, der er gemt for denne konto, så der blev ikke sendt loginoplysninger. Vælg et andet niveau, og opret derefter forbindelse."
+            },
+            "endpoint": {
+                "title": "Minimumsniveauet kræver en direkte forbindelse",
+                "body": "Et minimumsniveau virker kun via en direkte TLS- eller STARTTLS-forbindelse, ikke via en WebSocket-adresse, så der blev ikke sendt loginoplysninger. Lad serveradressen være tom, angiv en tls://- eller tcp://-adresse, eller vælg »Intet minimum«."
+            },
+            "changed": {
+                "title": "Minimumsniveauet blev ændret under login",
+                "body": "Dette login stoppede, før der blev sendt loginoplysninger. Opret forbindelse igen for at bruge det niveau, der nu er valgt."
+            },
+            "notSaved": {
+                "title": "Minimumsniveauet blev ikke gemt",
+                "body": "Din seneste ændring af minimumsniveauet kunne ikke gemmes, så det tidligere niveau gælder stadig. Der blev ikke sendt loginoplysninger. Vælg niveauet igen, eller opret forbindelse for at logge ind med det tidligere niveau."
+            },
+            "invalid": {
+                "title": "Dit minimumsniveau kunne ikke læses",
+                "body": "Det minimumsniveau, der er gemt for denne konto, kunne ikke læses, så der blev ikke sendt loginoplysninger. Vælg et niveau, og opret derefter forbindelse."
+            },
+            "setup": {
+                "title": "Forbindelsen kunne ikke forberedes",
+                "body": "Appen kunne ikke forberede en forbindelse på dit minimumsniveau, så der blev ikke sendt loginoplysninger. Opret forbindelse igen. Hvis det bliver ved med at mislykkes, skal du genstarte appen."
+            },
+            "account": {
+                "title": "Kontrollér din kontoadresse",
+                "body": "Denne kontoadresse kan ikke bruges til login, så der blev ikke sendt loginoplysninger. Angiv den som name@example.com uden port eller sti, og opret derefter forbindelse."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "Om TLS-niveauer",
+        "minimumTitle": "Om minimumsniveauer",
+        "rule": "Hvis du angiver et minimum, blokerer Fluux login, når forbindelsen ikke opfylder det.",
+        "scope": "Disse niveauer beskriver TLS mellem Fluux og din server, ikke ende-til-ende-kryptering af beskeder eller forbindelser mellem servere.",
+        "requirements": "Niveau 1–3 kræver en bekræftet serveridentitet, en godkendt krypteringspakke og en godkendt metode til nøgleudveksling. I computerappen tæller et certifikat, du har stolet på for kontoen, også med, selvom du ikke har sammenlignet dets fingeraftryk.",
+        "requirementsMobile": "Niveau 1–3 kræver en bekræftet serveridentitet, en godkendt krypteringspakke og en godkendt metode til nøgleudveksling. Et certifikat, du har stolet på for denne konto, efter at dets fingeraftryk matchede det fra serveradministratoren, tæller som bekræftet serveridentitet. Forbindelsen skal stadig opfylde niveauets krypteringskrav.",
+        "level": "Niveau {{level}}",
+        "level1": "TLS 1.2 med klassisk nøgleudveksling.",
+        "level2": "TLS 1.3 med klassisk nøgleudveksling.",
+        "level3": "TLS 1.3 med hybrid postkvante-nøgleudveksling (klassisk og ML-KEM).",
+        "level0": "Niveau 0 advarer om en forældet algoritme; det kan ikke vælges som minimum.",
+        "none": "Bevarer normal forhandling uden at tilføje et krav om TLS-niveau.",
+        "accept1": "Accepterer niveau 1, 2 og 3.",
+        "accept2": "Accepterer niveau 2 og 3.",
+        "accept3": "Accepterer kun niveau 3.",
+        "availability": "Nye valg afhænger af, hvad denne appversion kan håndhæve, ikke af det aktuelle forbindelsesniveau."
+    },
+    "preview": {
+        "pollClosed": "Afstemning lukket: {{title}}",
+        "photo": "Foto",
+        "video": "Video",
+        "audio": "Lyd",
+        "code": "Kode",
+        "text": "Tekst",
+        "pdf": "PDF",
+        "book": "Bog",
+        "spreadsheet": "Regneark",
+        "presentation": "Præsentation",
+        "document": "Dokument",
+        "archive": "Arkiv",
+        "file": "Fil"
     }
 }
