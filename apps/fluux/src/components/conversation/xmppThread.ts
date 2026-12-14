@@ -32,6 +32,7 @@ export function directThreadKey(selection: Extract<ThreadSelection, { type: 'cha
 }
 
 const participantPreviewLimit = 3
+const footerThreadLimit = 5
 
 // Index distinct loaded rows and authors together. Only the avatar preview is capped.
 function threadRows<T extends ThreadMessage, P>(participantOf: (row: T) => { key: string; author: P } | undefined) {
@@ -177,7 +178,7 @@ export interface CollapsedThreadTimeline {
   eligibleRows: readonly ThreadMessage[]
   gapHosts: ReadonlyMap<BaseMessage, readonly number[]>
   trailingGaps: readonly number[]
-  /** Content-free access where no proven visible head can open the pane. */
+  /** All folded threads, newest reply first. Apply the footer cap only after unread priority. */
   openers: ReadonlyMap<string, ThreadSelection>
   /** Don't advance a cumulative main-list read position across an unseen folded reply. */
   canReportSeen(ref: MessageRowRef, readState?: ThreadReadState, measuredTail?: boolean): boolean
@@ -222,6 +223,18 @@ export function unreadThreadKeys(
   return unread.size ? unread : undefined
 }
 
+/** Keep recency within both groups without changing the timeline when the read pointer moves. */
+export function footerThreadOpeners(openers: ReadonlyMap<string, ThreadSelection>, unread?: ReadonlySet<string>) {
+  const first: [string, ThreadSelection][] = []
+  const rest: [string, ThreadSelection][] = []
+  for (const entry of openers) {
+    if (unread?.has(entry[0])) first.push(entry)
+    else if (rest.length < footerThreadLimit) rest.push(entry)
+    if (first.length === footerThreadLimit || (!unread?.size && rest.length === footerThreadLimit)) break
+  }
+  return first.concat(rest.slice(0, footerThreadLimit - first.length))
+}
+
 /** SDK row-lookup ranks, but refuse tied candidates rather than taking the first. */
 function uniqueRow<T extends ThreadMessage>(messages: readonly T[], ref: MessageRowRef, allowWireAlias = false): T | undefined {
   const occupantOf = (row: ThreadMessage) => row.type === 'groupchat' ? row.occupantId : undefined
@@ -245,9 +258,6 @@ export function collapseThreadReplies<T extends ThreadMessage>(
     gaps?: readonly { start: number; end?: number }[]
   } = {},
 ): CollapsedThreadTimeline & { messages: T[] } {
-  const heads = scope.type === 'groupchat'
-    ? indexRoomThreads(messages, scope.jid, scope.suppressDelayedHeads).heads
-    : indexDirectThreads(messages, scope.jid).heads
   const byHandle = new Map<string, T | null>()
   const clientCounts = new Map<string, number>()
   for (const message of messages) {
@@ -261,15 +271,16 @@ export function collapseThreadReplies<T extends ThreadMessage>(
     // Ordinary room visibility filtering may clone a row to remove reactions.
     return row && row.from === canonical?.from && row.timestamp.getTime() === canonical.timestamp.getTime() ? row : undefined
   }
-  const openers = new Map<string, ThreadSelection>()
+  const latestReplies = new Map<string, { selection: ThreadSelection; timestamp: number }>()
   const hidden = new Map<T, { selection: ThreadSelection; rowId: string | undefined }>()
   const timeline = messages.filter(message => {
     const selection = explicitThreadSelection(message)
     if (!selection || selection.type !== scope.type || selection.conversationId !== scope.jid || !eligibleForCollapse(message)) return true
     const key = selection.type === 'chat' ? directThreadKey(selection) : selection.threadId
-    const head = heads.get(key)
-    const headId = head && messageRowId(head)
-    if (!head || !headId || byHandle.get(headId) !== head || !eligibleForCollapse(head)) openers.set(key, selection)
+    const time = message.timestamp.getTime()
+    const timestamp = Number.isFinite(time) ? time : -Infinity
+    const latest = latestReplies.get(key)
+    if (!latest || timestamp > latest.timestamp) latestReplies.set(key, { selection, timestamp })
     let rowId = messageRowId(message)
     if (rowId) {
       const ref = messageRowRefFromRowId(rowId)
@@ -279,6 +290,9 @@ export function collapseThreadReplies<T extends ThreadMessage>(
     hidden.set(message, { selection, rowId })
     return false
   })
+  const openers = new Map([...latestReplies]
+    .sort(([aKey, a], [bKey, b]) => b.timestamp - a.timestamp || (aKey < bKey ? -1 : aKey > bKey ? 1 : 0))
+    .map(([key, { selection }]) => [key, selection]))
   // Keep the unprojected window's gap actions, not the folded hosts' bodies.
   const gapHosts = new Map<T, readonly number[]>()
   let trailingGaps: number[] = []

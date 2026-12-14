@@ -84,7 +84,8 @@ import { useArrivalJump } from './useArrivalJump'
 import { ForwardMessageProvider } from './forwardMessageContext'
 import { CollapsedThreadTimelineContext, FoldedThreadReadContext, ThreadUnderlayCoveredContext } from './threadUnderlayContext'
 import type { ExplicitTargetRedirect } from './explicitTargetBrowserAdapter'
-import { XmppThreadIndicator } from './XmppThreadPanel'
+import { XmppThreadIndicator, XmppThreadUnreadContext } from './XmppThreadPanel'
+import { footerThreadOpeners } from './xmppThread'
 
 // Selection is row-identified; an id-less row falls back to its client id.
 const EMPTY_TYPING_USERS: string[] = []
@@ -165,6 +166,9 @@ export function MessageList<T extends BaseMessage>({
   const threadProjection = useContext(CollapsedThreadTimelineContext)
   const targetContext = staticMode ? null : threadProjection
   const collapsed = targetContext?.projection
+  const unreadThreads = useContext(XmppThreadUnreadContext)
+  const footerThreads = useMemo(() => collapsed ? footerThreadOpeners(collapsed.openers, unreadThreads) : [],
+    [collapsed, unreadThreads])
   const redirectMessageTarget = useMemo<ExplicitTargetRedirect | undefined>(() => collapsed && targetContext ? rowId => {
     const target = collapsed.hiddenTarget(messageRowRefFromRowId(rowId), true)
     if (!target) return undefined
@@ -566,9 +570,9 @@ export function MessageList<T extends BaseMessage>({
   }
   const renderFooterContent = () => <>
     {renderGapMarkers()}
-    {collapsed && collapsed.openers.size > 0 && (
+    {footerThreads.length > 0 && (
       <div className="flex flex-wrap gap-2 py-2" data-collapsed-thread-openers>
-        {[...collapsed.openers].map(([key, selection]) => (
+        {footerThreads.map(([key, selection]) => (
           <XmppThreadIndicator key={key} selection={selection} keyboardSelected />
         ))}
       </div>

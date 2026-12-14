@@ -451,6 +451,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       active.readPointerRow = messageRowRef(row)
     }
     const mainList = () => screen.getByTestId('list')
+    const footer = () => mainList().querySelector<HTMLElement>('[data-collapsed-thread-openers]')
     const scrollerAt = (top: number) => {
       const scroller = mainList().querySelector<HTMLElement>('[data-message-list]')!
       Object.defineProperties(scroller, {
@@ -484,16 +485,20 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       markRead(active, hidden)
       const view = kind.mount()
       expect(listProps().timeline.messages).toBe(loaded)
-      expect(within(screen.getByTestId('list')).getByText(hidden.body)).toBeInTheDocument()
+      expect(within(mainList()).getByText(hidden.body)).toBeInTheDocument()
+      expect(footer()).toBeNull()
       act(() => useSettingsStore.getState().setCollapseThreads(true))
-      expect(within(screen.getByTestId('list')).queryByText(hidden.body)).toBeNull()
+      expect(within(mainList()).queryByText(hidden.body)).toBeNull()
       expect(listProps().readMarkers?.readPointerRow).toEqual(ref)
-      const opener = within(screen.getByTestId('list')).getByRole('button', { name: 'chat.xmppThread.open' })
+      const open = { name: 'chat.xmppThread.open' }
+      expect(within(rowOf(head)).getByRole('button', open)).toHaveTextContent('2')
+      const opener = within(footer()!).getByRole('button', open)
       expect(opener).toHaveTextContent('2')
       fireEvent.click(opener)
       let panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
       expect(panelBodies(panel)).toEqual([head.body, hidden.body])
-      expect((h.previewListProps as MessageListProps<Message>).staticRows?.landOn?.highlight).toBe(false)
+      expect((h.previewListProps as MessageListProps<Message>).staticRows?.landOn)
+        .toMatchObject({ rowId: undefined, bottom: true, highlight: false })
       fireEvent.click(within(panel).getByRole('button', { name: 'common.close' }))
 
       act(() => (listProps().handleRef as { current: import('./conversation/messageListBoundary').MessageListHandle | null }).current?.requestMessageTarget(ref))
@@ -505,7 +510,8 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(sdk.advanceReadPointer).not.toHaveBeenCalledWith(firstId, ref)
       act(() => useSettingsStore.getState().setCollapseThreads(false))
       expect(listProps().timeline.messages).toBe(loaded)
-      expect(within(screen.getByTestId('list')).getByText(hidden.body)).toBeInTheDocument()
+      expect(within(mainList()).getByText(hidden.body)).toBeInTheDocument()
+      expect(footer()).toBeNull()
       view.unmount()
     })
 
@@ -649,7 +655,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(within(mainList()).queryByText(incoming.body)).toBeNull()
       expect(within(mainList()).queryByRole('complementary')).toBeNull()
       expect(sdk.advanceReadPointer).not.toHaveBeenCalled()
-      fireEvent.click(within(mainList()).getByRole('button', { name: 'chat.xmppThread.open' }))
+      fireEvent.click(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.open' }))
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
       expect(panelBodies(panel)).toEqual([head.body, incoming.body])
       active.activeMessages = [head, incoming, outgoing]
@@ -677,7 +683,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const active = (kind.name === 'chat' ? h.chat : h.room)!
       active.historyFloor = incoming.timestamp
       kind.mount()
-      const host = placement === 'inline' ? rowOf(head) : mainList().querySelector<HTMLElement>('[data-collapsed-thread-openers]')!
+      const host = placement === 'inline' ? rowOf(head) : footer()!
       const badge = within(host).getByRole('button', { name: 'chat.xmppThread.open' })
       const dot = () => badge.querySelector('[data-xmpp-thread-unread]')
       const description = badge.getAttribute('aria-description')
@@ -694,6 +700,31 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(dot()).toBeNull()
       expect(badge).toHaveAccessibleDescription(description!.replace(' · New messages', ''))
       expect(count()?.textContent).toBe(placement === 'inline' ? '3' : '2')
+    })
+
+    it('promotes an older unread thread before the footer cap and drops it when read', () => {
+      h.realTimeline = true
+      useSettingsStore.setState({ collapseThreads: true })
+      const { hidden: incoming } = collapseFixture()
+      const own = Array.from({ length: 5 }, (_, i) => ({
+        ...incoming, id: `own-${i}`, stanzaId: `own-${i}`, threadId: `newer-${i}`,
+        timestamp: new Date(+incoming.timestamp + i + 1), isOutgoing: true,
+      }))
+      kind.activate(firstId, [incoming, ...own])
+      const active = (kind.name === 'chat' ? h.chat : h.room)!
+      active.historyFloor = incoming.timestamp
+      kind.mount()
+      const badges = () => within(footer()!).getAllByRole('button', { name: 'chat.xmppThread.open' })
+      expect(badges()).toHaveLength(5)
+      const promoted = badges()[0]
+      expect(promoted).toHaveAccessibleDescription(/New messages/)
+      act(() => {
+        active.readPointer = makeReadPointer(incoming, kind.name)
+        h.readListeners.forEach(listener => listener())
+      })
+      expect(badges()).toHaveLength(5)
+      expect(promoted).not.toBeInTheDocument()
+      expect(footer()!.querySelector('[data-xmpp-thread-unread]')).toBeNull()
     })
 
     it('uses a focusable content-free opener for a missing head, excluded from bulk copy', () => {
@@ -795,7 +826,7 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const view = kind.mount()
       if (!inferredRoot) expect(screen.queryByText(poll.title)).toBeNull()
       expect(listProps().timeline.messages).toEqual([rows[0]])
-      fireEvent.click(within(mainList()).getByRole('button', { name: 'chat.xmppThread.open' }))
+      fireEvent.click(within(footer()!).getByRole('button', { name: 'chat.xmppThread.open' }))
       const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
       fireEvent.click(within(panel).getByRole('button', { name: /Now/ }))
       expect(h.votePoll).toHaveBeenCalledWith(firstId, pollRow.stanzaId, '1️⃣', [], poll, false)
@@ -1984,16 +2015,21 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       const securityContext = { protocolId: 'openpgp', trust: 'verified' } as const
       kind.activate(firstId, [
         head, chatMessage('clear-reply', { threadId, from: `${firstId}/phone` }),
-        chatMessage('encrypted-reply', { threadId, threadIsProtected: true, securityContext, isOutgoing: true, from: ME }),
+        chatMessage('encrypted-reply', { threadId, threadIsProtected: true, securityContext, isOutgoing: true, from: ME,
+          timestamp: new Date(+head.timestamp + 1000) }),
         chatMessage('forged-outer-thread', { threadId, securityContext }),
       ])
       const i18n = await threadBadgeTranslations()
       render(<I18nextProvider i18n={i18n}><ChatView /></I18nextProvider>)
-      const cleartext = within(rowOf(head)).getByRole('button', { name: 'Open thread' })
-      const footer = document.querySelector<HTMLElement>('[data-collapsed-thread-openers]')!
-      const encrypted = within(footer).getByRole('button', { name: 'Open thread' })
-      expect(cleartext).toHaveAccessibleDescription(/Thread messages: 2.*Participants: 1.*Alice in roster/)
-      expect(cleartext.querySelector('[data-xmpp-thread-participants] img')).toHaveAttribute('src', 'blob:direct-alice')
+      const open = { name: 'Open thread' }
+      const cleartext = within(rowOf(head)).getByRole('button', open)
+      const badges = within(footer()!).getAllByRole('button', open)
+      expect(badges).toHaveLength(2)
+      const [encrypted, footerCleartext] = badges
+      for (const badge of [cleartext, footerCleartext]) {
+        expect(badge).toHaveAccessibleDescription(/Thread messages: 2.*Participants: 1.*Alice in roster/)
+        expect(badge.querySelector('[data-xmpp-thread-participants] img')).toHaveAttribute('src', 'blob:direct-alice')
+      }
       expect(encrypted).toHaveAccessibleDescription(/Thread messages: 1.*Participants: 1.*Me/)
       expect(encrypted).not.toHaveAccessibleDescription(/Alice/)
       expect(encrypted.querySelector('[data-xmpp-thread-participants]')).toHaveTextContent('M')
