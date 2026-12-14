@@ -74,7 +74,9 @@ export default {
           // Status (semantic purpose, not color)
           'green': alphaVar('--fluux-status-success'),
           'yellow': alphaVar('--fluux-status-warning'),
+          'presence-online': alphaVar('--fluux-presence-online'),
           'presence-away': alphaVar('--fluux-presence-away'),
+          'presence-xa': alphaVar('--fluux-presence-xa'),
           'presence-dnd': alphaVar('--fluux-presence-dnd'),
           'red': alphaVar('--fluux-status-error'),
           // Error AS TEXT/icon. Split from `red` (status-error): that token is the
