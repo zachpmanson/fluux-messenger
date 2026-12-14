@@ -20,6 +20,7 @@ import type {
   SystemState,
   ClientState,
   ArchivingPreferences,
+  Room,
 } from './types'
 import {
   presenceMachine,
@@ -50,6 +51,7 @@ import { isDeadSocketError } from './modules/connectionUtils'
 import { reportRawStanzasSent } from './modules/smPatches'
 import { RequestTimeoutError } from './errors'
 import { getBareJid, getDomain } from './jid'
+import { getRoomThreadSendBlockReason, type RoomThreadSendBlockReason } from './roomThreadPolicy'
 import { routeStanza } from './stanzaRouting'
 import { createE2EEDiagnosticLogger } from './e2eeDiagnosticLogger'
 import { captureStorageScope, getStorageScopeJid, setStorageScopeJid } from '../utils/storageScope'
@@ -312,6 +314,7 @@ export class XMPPClient {
    * flow in cleartext until the app opts in by calling `e2ee.register()`.
    */
   public e2ee: E2EEManager | null = null
+  private roomThreadPolicyManager?: E2EEManager
 
   /**
    * Roster management module.
@@ -763,6 +766,9 @@ export class XMPPClient {
 
     const moduleDeps = {
       getRoomReadMarkers: () => this.roomReadMarkers,
+      hasRoomThreadTransport: () => this.hasRoomThreadTransport(),
+      isRoomLeaveWritePending: (roomJid: string) => this.rooms.isLeaveWritePending(roomJid),
+      onRoomLeaveWriteStarted: (roomJid: string) => this.messages.interruptRoomThreadSends(roomJid),
       lookUpRoomArchiveAnchor: (roomJid: string, archiveId: string) => this.#internal.mam.lookUpArchivedMessage(roomJid, true, archiveId),
       stores: this.stores,
       flushRoomOccupants: (roomJid?: string) => this.storeBindings?.flushOccupants(roomJid),
@@ -870,7 +876,7 @@ export class XMPPClient {
     // arrival. ensureE2EEManager rebuilds it if the next session is for
     // another identity.
     this.connection.setSessionEndedHandler(() => {
-      this.rooms.resetThreadDiscovery()
+      this.rooms.resetRoomCapabilityRecovery()
       this.messages.interruptRoomThreadSends()
       void this.roomReadMarkers.invalidateSession()
       void this.tearDownE2EEManager()
@@ -882,7 +888,7 @@ export class XMPPClient {
     // refreshed may be out of date. A manager for another account is left
     // alone; ensureE2EEManager replaces it.
     this.connection.setSessionStartedHandler((isResumption) => {
-      if (!isResumption) this.rooms.resetThreadDiscovery()
+      if (!isResumption) this.rooms.resetRoomCapabilityRecovery()
       void this.roomReadMarkers.invalidateSession()
       const manager = this.e2ee
       if (!manager || !this.currentJid || manager.getAccountJid() !== getBareJid(this.currentJid)) return
@@ -906,7 +912,7 @@ export class XMPPClient {
       routeStanza(
         stanza,
         [this.#internal.pubsub, this.blocking, this.poll, this.messages, this.rooms, this.contacts],
-        [this.#internal.lastActivity, this.rooms],
+        [this.#internal.lastActivity],
       )
     })
 
@@ -1001,7 +1007,7 @@ export class XMPPClient {
       })
       this.subscribe('connection:status', ({ status }) => {
         if (status === 'offline' || status === 'reconnecting' || status === 'error') {
-          this.rooms.resetThreadDiscovery()
+          this.rooms.resetRoomCapabilityRecovery()
           this.messages.interruptRoomThreadSends()
         }
       })
@@ -1257,6 +1263,7 @@ export class XMPPClient {
     options = { ...options, jid: options.jid.trim() }
     const minimumRevision = this.getMinimumConnectionRevision?.(options.jid)
     const scopedJid = getBareJid(options.jid)
+    if (this.currentJid !== options.jid) this.messages.interruptRoomThreadSends()
     rosterStore.getState().switchAccount(scopedJid)
     const previousScope = getStorageScopeJid()
     if (previousScope !== scopedJid) {
@@ -1323,6 +1330,7 @@ export class XMPPClient {
   async disconnect(options: { invalidateFastToken?: boolean } = {}): Promise<void> {
     const accountJid = this.currentJid ? getBareJid(this.currentJid) : null
     this.currentJid = null
+    this.messages.interruptRoomThreadSends()
     // Clear session-scoped tracking data
     this.pendingContactAvatarChecks.clear()
     this.#internal.entityTime.clearCache()
@@ -2092,7 +2100,10 @@ export class XMPPClient {
       this.notifyE2EEKeyUnlocked()
     })
     e2eeLogger.info('E2EE manager ready')
+    const manager = this.e2ee
     this.emitSDK('e2ee:manager-ready', { accountJid: bareJid })
+    // Synchronous manager-ready listeners install the account's send policy and pins.
+    if (this.e2ee === manager) this.roomThreadPolicyManager = manager
   }
 
   /**
@@ -2126,6 +2137,7 @@ export class XMPPClient {
     const manager = this.e2ee
     if (!manager) return
     this.e2ee = null
+    this.roomThreadPolicyManager = undefined
     await manager.shutdown().catch(() => {})
   }
 
@@ -2174,6 +2186,18 @@ export class XMPPClient {
     }
   }
 
+  /** Current plaintext XMPP thread eligibility in the ordinary room state. */
+  getRoomThreadSendBlockReason(room: Room | undefined): RoomThreadSendBlockReason | null {
+    return getRoomThreadSendBlockReason(room, this.e2ee)
+  }
+
+  protected hasRoomThreadTransport(): boolean {
+    // getXmpp only returns a transport after auth or SM resume; use the bound account.
+    const account = getBareJid(this.currentJid ?? '')
+    return !!account && !!this.e2ee && this.e2ee === this.roomThreadPolicyManager && this.e2ee.getAccountJid() === account &&
+      getBareJid(this.getXmpp()?.jid?.toString() ?? '').toLowerCase() === account.toLowerCase()
+  }
+
   private async waitForReplayIngested(timeoutMs: number): Promise<void> {
     // SM retransmissions need not carry a delay tag. Mark reception until the
     // ping answer, so Chat can attach slow integration to known peers only.
@@ -2184,7 +2208,8 @@ export class XMPPClient {
     await new Promise((resolve) => setTimeout(resolve, 0))
     try {
       // No 'to': the server answers for the account (RFC 6120 §8.1.1.1).
-      await this.sendIQ(xml('iq', { type: 'get' }, xml('ping', { xmlns: NS_PING })), timeoutMs)
+      const ping = xml('iq', { type: 'get' }, xml('ping', { xmlns: NS_PING }))
+      await this.sendIQ(ping, timeoutMs)
     } catch {
       // An error reply is still an answer; a timeout or a lost socket ends the wait.
     } finally {
@@ -2197,7 +2222,7 @@ export class XMPPClient {
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
       this.messages.whenLiveDecryptsSettled(),
-      new Promise((resolve) => { timer = setTimeout(resolve, remaining) }),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, remaining) }),
     ])
     clearTimeout(timer)
   }

@@ -56,8 +56,14 @@ export type ReplyTarget =
  * @category Chat
  */
 export interface SendMessageOptions {
+  /** Exact XMPP thread token, independent of an ordinary reply. */
+  threadId?: string
+  /** Required for a direct thread send, and refused for any other send. */
+  threadProtection?: 'cleartext' | 'encrypted'
   /** Reply to an earlier message (XEP-0461). */
   replyTo?: ReplyTarget
+  /** For room-thread replies only: synchronously confirm the quote is still valid immediately before writing. */
+  validateRoomThreadQuoteBeforeWrite?: () => boolean
   /** Mention or resource references (XEP-0372); pasted room links are added automatically. */
   references?: MessageReference[]
   /** File to attach (XEP-0066, XEP-0363). */
