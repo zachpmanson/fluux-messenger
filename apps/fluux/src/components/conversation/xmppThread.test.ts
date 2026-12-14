@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { makeReadPointer, messageRowRef, type Message, type RoomMessage } from '@fluux/sdk'
 import { messageRowId } from './messageRowIdentity'
-import { collapseThreadReplies, directThreadHead, directThreadKey, explicitThreadSelection, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadHeadId } from './xmppThread'
+import { collapseThreadReplies, directThreadHead, directThreadKey, explicitThreadSelection, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadHeadId, unreadThreadKeys } from './xmppThread'
 
 const alice = 'alice@example.org'
 const bob = 'bob@example.org'
@@ -81,6 +81,36 @@ describe('direct XMPP head lookup', () => {
     expect(index.participants(key)).toMatchObject({ count: 2, preview: [
       { key: 'self', author: 'self' }, { key: 'peer', author: 'peer' },
     ] })
+  })
+})
+
+describe('thread unread keys', () => {
+  const scope = { type: 'chat', jid: bob } as const
+  const head = row({ isOutgoing: false, from: bob })
+  const selection = directThreadHead(head, bob)!
+  const threadId = selection.threadId
+  const reply = row({ id: 'reply', from: `${bob}/phone`, threadId, isOutgoing: false })
+  const key = directThreadKey(selection)
+
+  it('uses the conversation boundary, including an inclusive history floor and exact same-ms ordering', () => {
+    const rows = [head, reply]
+    const orderOf = (message: Message) => makeReadPointer(message, 'chat').order
+    expect(unreadThreadKeys(rows, scope, undefined)).toBeUndefined()
+    expect(unreadThreadKeys(rows, scope, new Date(+reply.timestamp + 1))).toBeUndefined()
+    expect(unreadThreadKeys(rows, scope, reply.timestamp)?.has(key)).toBe(true)
+    expect(unreadThreadKeys(rows, scope, orderOf({ ...reply, id: 'earlier' }))?.has(key)).toBe(true)
+    expect(unreadThreadKeys(rows, scope, orderOf(reply))).toBeUndefined()
+  })
+
+  it('excludes roots, own replies, out-of-scope rows and unauthenticated thread metadata', () => {
+    const securityContext = { protocolId: 'openpgp', trust: 'verified' } as const
+    const protectedReply = { ...reply, threadIsProtected: true, securityContext }
+    const rows = [head, { ...reply, isOutgoing: true }, { ...reply, conversationId: alice },
+      { ...reply, from: alice }, { ...reply, securityContext },
+    ]
+    expect(unreadThreadKeys(rows, scope, reply.timestamp)).toBeUndefined()
+    const unread = unreadThreadKeys([...rows, protectedReply], scope, reply.timestamp)
+    expect(unread).toEqual(new Set([directThreadKey({ ...selection, protection: 'encrypted' })]))
   })
 })
 

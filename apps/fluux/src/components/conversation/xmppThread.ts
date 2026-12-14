@@ -198,6 +198,30 @@ function eligibleForCollapse(row: ThreadMessage) {
     (row.type === 'chat' || (!row.systemEvent && !isSpamModerated(row)))
 }
 
+/** One pass over visible resident rows, shared by all indicators in the conversation. */
+export function unreadThreadKeys(
+  messages: readonly ThreadMessage[] | undefined,
+  scope: { type: ThreadSelection['type']; jid: string },
+  readPosition: PointerOrder | Date | undefined,
+): ReadonlySet<string> | undefined {
+  const boundary = readPosition instanceof Date ? readBoundary(undefined, readPosition) : readPosition
+  if (!messages || !boundary) return undefined
+  const unread = new Set<string>()
+  const kind = scope.type === 'chat' ? 'chat' : 'room'
+  for (const row of messages) {
+    // A root is not an explicit reply; ignored rows are already filtered by the view.
+    if (!row.threadId || row.type !== scope.type || row.isOutgoing || !eligibleForCollapse(row)) continue
+    if (row.type === 'chat' && getBareJid(row.from) !== scope.jid) continue
+    const selection = explicitThreadSelection(row)
+    if (!selection || selection.conversationId !== scope.jid) continue
+    const key = selection.type === 'chat' ? directThreadKey(selection) : selection.threadId
+    if (unread.has(key)) continue
+    const order = makeReadPointer(row, kind).order
+    if (order.role === 'exact' && isAfterBoundary(order, boundary)) unread.add(key)
+  }
+  return unread.size ? unread : undefined
+}
+
 /** SDK row-lookup ranks, but refuse tied candidates rather than taking the first. */
 function uniqueRow<T extends ThreadMessage>(messages: readonly T[], ref: MessageRowRef, allowWireAlias = false): T | undefined {
   const occupantOf = (row: ThreadMessage) => row.type === 'groupchat' ? row.occupantId : undefined

@@ -13,8 +13,8 @@ import { EasterEggAnimation } from '../easter-eggs/EasterEggAnimation'
 import { JumpToDateDialog } from './JumpToDateDialog'
 import { focusConversationActions, isDatePillVisible, observeDatePillsCoveredByFind } from './datePillFocus'
 import { threadDraftKey, type RoomThreadDrafts } from './roomThreadDrafts'
-import { OpenXmppThreadContext, XmppThreadAvatarsContext, XmppThreadPanel, type ThreadParticipantAvatar } from './XmppThreadPanel'
-import { directThreadKey, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadReplyTarget, type CollapsedThreadTimeline, type RoomThreadReplyTarget, type RoomThreadSelection, type ThreadProtection, type ThreadSelection } from './xmppThread'
+import { OpenXmppThreadContext, XmppThreadAvatarsContext, XmppThreadPanel, XmppThreadUnreadContext, type ThreadParticipantAvatar } from './XmppThreadPanel'
+import { directThreadKey, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadReplyTarget, unreadThreadKeys, type CollapsedThreadTimeline, type RoomThreadReplyTarget, type RoomThreadSelection, type ThreadProtection, type ThreadSelection } from './xmppThread'
 import { CollapsedThreadTimelineContext, FoldedThreadReadContext, ThreadUnderlayCoveredContext } from './threadUnderlayContext'
 import { ResizableRightPanel } from './ResizableRightPanel'
 import { messageTargetRowId } from './messageRowIdentity'
@@ -173,6 +173,17 @@ export function ConversationThread({
   const directThreads = useMemo(() => directJid && xmppMessages
     ? { ...indexDirectThreads(xmppMessages, directJid), sendProtection } : undefined, [directJid, xmppMessages, sendProtection])
   const threadContext = useMemo(() => ({ open: openXmppThread, room: roomThreads, direct: directThreads }), [openXmppThread, roomThreads, directThreads])
+  // Subscribe to the order itself: a pointer can refine without changing its named row.
+  const readPosition = useSyncExternalStore(xmppRoomJid ? roomStore.subscribe : chatStore.subscribe, () => {
+    if (storageScope !== getStorageScopeJid()) return undefined
+    const meta = xmppRoomJid ? roomStore.getState().roomMeta.get(xmppRoomJid)
+      : directJid ? chatStore.getState().conversationMeta.get(directJid) : undefined
+    return meta?.readPointer?.order ?? meta?.historyFloor
+  }, () => undefined)
+  const unreadThreads = useMemo(() => xmppRoomJid
+    ? unreadThreadKeys(xmppMessages, { type: 'groupchat', jid: xmppRoomJid }, readPosition)
+    : directJid ? unreadThreadKeys(xmppMessages, { type: 'chat', jid: directJid }, readPosition) : undefined,
+  [xmppMessages, xmppRoomJid, directJid, readPosition])
   const selection = selected?.selection
   const isRoomThread = selection?.type === 'groupchat' && selection.conversationId === xmppRoomJid
   const directSelection = selection?.type === 'chat' && selection.conversationId === directJid ? selection : undefined
@@ -278,11 +289,13 @@ export function ConversationThread({
           />
         )}
         <OpenXmppThreadContext.Provider value={xmppMessages ? threadContext : null}>
-          <XmppThreadAvatarsContext.Provider value={participantAvatars}>
-            <CollapsedThreadTimelineContext.Provider value={targetContext}>
-              <MediaAutoloadProvider autoLoad={mediaAutoLoad}>{list}</MediaAutoloadProvider>
-            </CollapsedThreadTimelineContext.Provider>
-          </XmppThreadAvatarsContext.Provider>
+          <XmppThreadUnreadContext.Provider value={unreadThreads}>
+            <XmppThreadAvatarsContext.Provider value={participantAvatars}>
+              <CollapsedThreadTimelineContext.Provider value={targetContext}>
+                <MediaAutoloadProvider autoLoad={mediaAutoLoad}>{list}</MediaAutoloadProvider>
+              </CollapsedThreadTimelineContext.Provider>
+            </XmppThreadAvatarsContext.Provider>
+          </XmppThreadUnreadContext.Provider>
         </OpenXmppThreadContext.Provider>
       </div>}
         composer={<>
