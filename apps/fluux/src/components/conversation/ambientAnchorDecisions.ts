@@ -20,6 +20,7 @@ export interface ResidentTrackingState {
   firstMessageId: string | undefined
   lastMessageId: string | undefined
   interiorPlacementVersion: number
+  hiddenRowsKey?: string
 }
 
 export interface ScrollGeometrySample {
@@ -84,7 +85,8 @@ export function residentArrayUnchanged(
     tracked.messageCount === next.messageCount &&
     tracked.firstMessageId === next.firstMessageId &&
     tracked.lastMessageId === next.lastMessageId &&
-    tracked.interiorPlacementVersion === next.interiorPlacementVersion
+    tracked.interiorPlacementVersion === next.interiorPlacementVersion &&
+    tracked.hiddenRowsKey === next.hiddenRowsKey
   )
 }
 
@@ -159,7 +161,8 @@ export function decideInsertionMutation(input: {
 
   const inserted =
     !input.directionalLoadLanding &&
-    (interiorPlacementAdvanced || rowsLandedAboveFirst || (residentChanged && !bottomMoved))
+    (interiorPlacementAdvanced || tracked.hiddenRowsKey !== next.hiddenRowsKey ||
+      rowsLandedAboveFirst || (residentChanged && !bottomMoved))
 
   return inserted && input.hasAnchor ? { kind: 'preserve' } : { kind: 'retrack' }
 }

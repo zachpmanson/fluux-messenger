@@ -1720,11 +1720,14 @@ export class Chat extends BaseModule {
       await this.deps.sendStanza(message)
     }
 
-    // SDK events only - bindings call store methods
-    // Use the original messageId for local store updates (store matches by both id and stanzaId)
+    // SDK events only - bindings call store methods.
     if (type === 'groupchat') {
       const room = this.deps.stores?.room.getRoom(to)
-      if (room) this.deps.emitSDK('room:reactions', { roomJid: to, messageId, ...(isWhisper && { whisper: true as const }), reactorNick: room.nickname, emojis, isLive: true })
+      if (room) {
+        // A public archived reaction must name the same exact row locally and on the wire.
+        const localTarget = !isWhisper && room.supportsMAM ? referenceId : messageId
+        this.deps.emitSDK('room:reactions', { roomJid: to, messageId: localTarget, ...(isWhisper && { whisper: true as const }), reactorNick: room.nickname, emojis, isLive: true })
+      }
     } else {
       const myBareJid = getBareJid(this.deps.getCurrentJid() ?? '')
       if (myBareJid) this.deps.emitSDK('chat:reactions', { conversationId: to, messageId, ...(typeof target !== 'string' && { target }), reactorJid: myBareJid, emojis, isLive: true })
@@ -2995,7 +2998,8 @@ export class Chat extends BaseModule {
       isOutgoing,
       ...(parsed.isDelayed && { isDelayed: true }),
       ...(parsed.noStyling && { noStyling: true }),
-      ...(parsed.threadId && { threadId: parsed.threadId }),
+      // A standalone correction fallback has no original thread membership to preserve.
+      ...(!isCorrection && parsed.threadId && { threadId: parsed.threadId }),
       ...(parsed.replyTo && { replyTo: parsed.replyTo }),
       ...(parsed.attachment && { attachment: parsed.attachment }),
       ...(isCorrection && this.correctionReceipts.withOrder(stanza, correctionMarks(parsed))),

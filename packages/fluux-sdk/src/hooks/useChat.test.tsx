@@ -1,7 +1,7 @@
 /**
  * @vitest-environment happy-dom
  */
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { useChat } from './useChat'
@@ -37,6 +37,17 @@ describe('useChat hook', () => {
       const hook = result.current as unknown as Record<string, unknown>
       const missing = composedActions.filter((name) => typeof hook[name] !== 'function')
       expect(missing).toEqual([])
+    })
+
+    it('forwards a measured read-through witness to the chat store', () => {
+      const { result } = renderHook(() => useChat(), { wrapper })
+      const advance = vi.spyOn(chatStore.getState(), 'advanceReadPointer').mockImplementation(() => {})
+      try {
+        result.current.advanceReadPointer('alice@example.com', { id: 'tail' }, true)
+        expect(advance).toHaveBeenCalledWith('alice@example.com', { id: 'tail' }, true)
+      } finally {
+        advance.mockRestore()
+      }
     })
 
     it('still exposes chat state alongside the actions', () => {

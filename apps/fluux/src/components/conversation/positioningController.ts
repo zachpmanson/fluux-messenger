@@ -645,6 +645,14 @@ export class PositioningController {
     return run !== null && (generation === undefined || run.request.generation === generation) && !run.applied
   }
 
+  /** A resident divider lost its row, not its meaning. Drop its placement without a live-edge fallback. */
+  dropUnreadMarkerPlacement(conversationId: string): void {
+    const run = this.runner.currentRun('unread-marker', conversationId)
+    if (!run) return
+    this.runner.cancel('unread-marker', undefined)
+    this.model = advancePhaseIfCurrent(this.model, conversationId, run.request.generation, { kind: 'settled' })
+  }
+
   beginUnreadMarkerEntry(input: {
     conversationId: string
     entryFacts: EntryPositionFacts
@@ -742,6 +750,12 @@ export class PositioningController {
     run.executor = input.executor
     driveExplicitTarget(this.runner, run)
     return true
+  }
+
+  /** Recheck a pending local or store target after the projection commits, even at equal counts. */
+  refreshExplicitTargetProjection(): void {
+    const run = this.runner.slot('explicit-target')
+    if (run?.purpose === 'navigation') driveExplicitTarget(this.runner, run)
   }
 
   /** Reapply a settled target when viewport geometry changes, without acquiring follow-live. */

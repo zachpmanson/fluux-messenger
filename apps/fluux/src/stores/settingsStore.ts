@@ -63,6 +63,8 @@ interface SettingsState {
   setKeepInSystemTray: (enabled: boolean) => void
   collapseLongMessages: boolean
   setCollapseLongMessages: (enabled: boolean) => void
+  collapseThreads: boolean
+  setCollapseThreads: (enabled: boolean) => void
   /**
    * Legacy per-account archiving overrides, retained without migrating or deleting data.
    * These values are inert: only freshly confirmed server preferences govern archiving.
@@ -99,6 +101,7 @@ const READING_WIDTH_ENABLED_KEY = 'fluux-reading-width-enabled'
 const KEEP_IN_TRAY_KEY = 'fluux-keep-in-tray'
 const ARCHIVE_OVERRIDES_KEY = 'fluux-archive-overrides'
 const COLLAPSE_LONG_KEY = 'fluux-collapse-long'
+const COLLAPSE_THREADS_KEY = 'fluux-collapse-threads'
 const QUICK_REACTIONS_KEY = 'fluux-quick-reactions'
 
 function getInitialQuickReactions(): QuickReactions {
@@ -528,6 +531,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setCollapseLongMessages: (enabled) => {
     try { localStorage.setItem(COLLAPSE_LONG_KEY, String(enabled)) } catch { /* localStorage not available */ }
     set({ collapseLongMessages: enabled })
+  },
+
+  collapseThreads: (() => {
+    try { return localStorage.getItem(COLLAPSE_THREADS_KEY) === 'true' } catch { return false }
+  })(),
+
+  setCollapseThreads: (enabled) => {
+    try { localStorage.setItem(COLLAPSE_THREADS_KEY, String(enabled)) } catch { /* storage unavailable */ }
+    set({ collapseThreads: enabled })
   },
 
   showStatusMessage: getInitialShowStatusMessage(),

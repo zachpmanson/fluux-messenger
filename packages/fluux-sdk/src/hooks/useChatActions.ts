@@ -130,8 +130,10 @@ export function useChatActions() {
     chatStore.getState().resyncDividerToReadPointer(conversationId)
   }, [])
 
-  const advanceReadPointer = useCallback((conversationId: string, row: MessageRowRef) => {
-    chatStore.getState().advanceReadPointer(conversationId, row)
+  const advanceReadPointer = useCallback((conversationId: string, row: MessageRowRef, measuredTail?: boolean) => {
+    const advance = chatStore.getState().advanceReadPointer
+    if (measuredTail) advance(conversationId, row, true)
+    else advance(conversationId, row)
   }, [])
 
   const fetchHistory = useCallback(

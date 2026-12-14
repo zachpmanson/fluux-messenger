@@ -37,6 +37,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { computeMediaAutoload } from '@/utils/mediaAutoload'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { auroraSenderColor } from '@/utils/senderColor'
+import { collapseThreadReplies } from './conversation/xmppThread'
 import type { MessageListHandle } from './conversation/messageListBoundary'
 import type { StaticContextLanding } from './conversation/useStaticContextLanding'
 import { donateIOSConversation } from '@/platform/ios/shareSuggestions'
@@ -106,10 +107,19 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
   const readActiveMessages = useCallback(() => activeMessagesRef.current, [])
   const archiveAvailable = useConnectionStore(connectionSelectors.archiveSupport)
 
+  const collapseThreads = useSettingsStore(s => s.collapseThreads)
+  const projectionJid = activeConversation?.type === 'chat' ? activeConversation.id : undefined
+  const collapseGaps = activeHistoryState?.gaps
+  const collapsedTimeline = useMemo(() => collapseThreads && projectionJid
+    ? collapseThreadReplies(activeMessages, { type: 'chat', jid: projectionJid }, { gaps: collapseGaps }) : undefined,
+    [collapseThreads, projectionJid, activeMessages, collapseGaps])
+  const timelineMessages = collapsedTimeline?.messages ?? activeMessages
+
   const thread = useConversationThread<Message>({
     kind: 'chat',
+    supportsThreadCollapse: !!projectionJid,
     id: activeConversation?.id,
-    displayMessages: activeMessages,
+    displayMessages: timelineMessages,
     allMessages: activeMessages,
     readAllMessages: readActiveMessages,
     fetchOlderHistory,
@@ -263,6 +273,9 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
       mediaAutoLoad={mediaAutoLoad}
       rootClassName="flex h-full min-h-0 relative"
       xmppMessages={activeMessages}
+      collapsedTimeline={collapsedTimeline}
+      onXmppMessageSeen={thread.listProps.onMessageSeen}
+      xmppReadRevision={readPointerRow}
       xmppDirect={activeConversation.type === 'chat' ? {
         jid: threadPeer,
         account: threadAccount,
@@ -365,7 +378,7 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
       list={
         <ChatMessageList
           {...thread.listProps}
-          messages={activeMessages}
+          messages={timelineMessages}
           messageIngressVersion={activeMessageIngressVersion}
           interiorPlacementVersion={interiorPlacementVersion}
           contactsByJid={contactsByJid}
@@ -529,7 +542,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   targetMessageId?: string | MessageRowRef | null
   clearTargetMessageId?: () => void
   clearFirstNewMessageId?: () => void
-  onMessageSeen?: (messageId: string) => void
+  onMessageSeen?: (messageId: string, measuredTail?: boolean) => void
   isDarkMode?: boolean
   onScrollToTop?: () => void
   onLoadAround?: (anchorRow: MessageRowRef, signal?: AbortSignal) => Promise<unknown> | void

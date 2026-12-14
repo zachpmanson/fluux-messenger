@@ -80,6 +80,7 @@ export interface UseAmbientAnchorPreservationInput {
   firstMessageId: string | undefined
   lastMessageId: string | undefined
   interiorPlacementVersion: number
+  hiddenRowsKey?: string
   /** Identity churns with the live window; kept in the effect dependency arrays deliberately. */
   createAnchorPreservationExecutor: (
     loopLabel: AmbientLoopLabel,
@@ -107,6 +108,7 @@ export function useAmbientAnchorPreservation({
   firstMessageId,
   lastMessageId,
   interiorPlacementVersion,
+  hiddenRowsKey,
   createAnchorPreservationExecutor,
 }: UseAmbientAnchorPreservationInput): AmbientAnchorPreservation {
   const portsRef = useRef(ports)
@@ -128,6 +130,7 @@ export function useAmbientAnchorPreservation({
     firstMessageId,
     lastMessageId,
     interiorPlacementVersion,
+    hiddenRowsKey,
   })
 
   // This render's resident facts, read by the scroll-event path, which runs outside a commit.
@@ -137,6 +140,7 @@ export function useAmbientAnchorPreservation({
     firstMessageId,
     lastMessageId,
     interiorPlacementVersion,
+    hiddenRowsKey,
   })
   residentRef.current = {
     conversationId,
@@ -144,6 +148,7 @@ export function useAmbientAnchorPreservation({
     firstMessageId,
     lastMessageId,
     interiorPlacementVersion,
+    hiddenRowsKey,
   }
 
   const readGeometry = (scroller: HTMLElement): ScrollGeometrySample => ({
@@ -290,6 +295,7 @@ export function useAmbientAnchorPreservation({
       firstMessageId,
       lastMessageId,
       interiorPlacementVersion,
+      hiddenRowsKey,
     }
     // Declared before the directional restore effect, so an in-flight snapshot is still unrestored
     // here when its load genuinely lands.
@@ -326,6 +332,7 @@ export function useAmbientAnchorPreservation({
     createAnchorPreservationExecutor,
     firstMessageId,
     interiorPlacementVersion,
+    hiddenRowsKey,
     lastMessageId,
     messageCount,
     submitPreservation,

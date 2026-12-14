@@ -22,6 +22,7 @@ import { registerViewportScroller } from '@/utils/viewportScroller'
 export function useMessageListHandle(
   kind: ViewportKind,
   id: string | undefined,
+  blockFocusRead?: () => boolean,
 ): RefObject<MessageListHandle | null> {
   const handleRef = useRef<MessageListHandle | null>(null)
 
@@ -29,10 +30,11 @@ export function useMessageListHandle(
   // than the handle ref itself, so the boolean answer is computed at read time.
   const bottomRef = useMemo(() => ({
     get current(): boolean {
+      if (blockFocusRead?.()) return false
       const handle = handleRef.current
       return !!handle && !handle.isReadEvidenceSuspended?.() && handle.isAtBottom()
     },
-  }), [])
+  }), [blockFocusRead])
 
   useEffect(() => {
     if (!id) return

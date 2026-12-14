@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Message, RoomMessage } from '@fluux/sdk'
-import { directThreadHead, directThreadKey, explicitThreadSelection, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadHeadId } from './xmppThread'
+import { makeReadPointer, messageRowRef, type Message, type RoomMessage } from '@fluux/sdk'
+import { messageRowId } from './messageRowIdentity'
+import { collapseThreadReplies, directThreadHead, directThreadKey, explicitThreadSelection, indexDirectThreads, indexRoomThreads, loadedThreadMessages, roomThreadHeadId } from './xmppThread'
 
 const alice = 'alice@example.org'
 const bob = 'bob@example.org'
@@ -63,6 +64,226 @@ describe('direct XMPP head lookup', () => {
     expect(lookup(rows, bob, selection)).toEqual([protectedHead, protectedReply])
     expect(lookup(rows, bob, directThreadHead(plainHead, bob)!)).toEqual([plainHead, cleartext])
     expect(explicitThreadSelection(forgedOuter)).toBeUndefined()
+  })
+})
+
+describe('collapsed thread timeline', () => {
+  it('retains the real head even when a loaded reply sorts before it', () => {
+    const head = row()
+    const selection = directThreadHead(head, bob)!
+    const first = row({ id: 'first', threadId: selection.threadId })
+    const second = row({ id: 'second', threadId: selection.threadId })
+    const quoted = row({ id: 'quote', replyTo: { id: head.id } })
+    const rows = [first, quoted, head, second]
+    const scope = { type: 'chat', jid: bob } as const
+    expect(collapseThreadReplies(rows, scope).messages).toEqual([quoted, head])
+    expect(lookup(rows, bob, selection)).toEqual([head, first, second])
+    const continuation = [quoted, first, second]
+    const projection = collapseThreadReplies(continuation, scope)
+    expect(projection.messages).toEqual([quoted])
+    expect([...projection.openers.values()]).toEqual([selection])
+  })
+
+  it('keeps protection scopes separate and provides openers for missing or colliding heads', () => {
+    const head = row()
+    const token = directThreadHead(head, bob)!.threadId
+    const plain = row({ id: 'plain', threadId: token })
+    const encrypted = row({ id: 'encrypted', threadId: token, threadIsProtected: true,
+      securityContext: { protocolId: 'openpgp', trust: 'verified' } })
+    const other = row({ id: 'different-peer', conversationId: alice, threadId: token })
+    const rows = [head, plain, encrypted, other]
+    const scope = { type: 'chat', jid: bob } as const
+    const projection = collapseThreadReplies(rows, scope)
+    expect(projection.messages).toEqual([head, other])
+    expect([...projection.openers.values()]).toEqual([explicitThreadSelection(encrypted)])
+    const ambiguous = [...rows, { ...head, stanzaId: 'second-archive-id' }]
+    expect([...collapseThreadReplies(ambiguous, scope).openers.values()]).toEqual([
+      explicitThreadSelection(plain), explicitThreadSelection(encrypted),
+    ])
+    const failed = [head, { ...plain, deliveryError: { condition: 'service-unavailable' } } as Message]
+    expect(collapseThreadReplies(failed, scope).messages).toBe(failed)
+  })
+})
+
+describe('collapsed room projection identities', () => {
+  const jid = 'studio@conference.example.org'
+  const roomRow = (fields: Partial<RoomMessage> = {}): RoomMessage => ({
+    type: 'groupchat', roomJid: jid, from: jid + '/nick', nick: 'nick', id: 'head', stanzaId: 'server-head', originId: undefined, occupantId: undefined,
+    body: 'body', timestamp: new Date(100), isOutgoing: false, ...fields,
+  })
+  const scope = { type: 'groupchat', jid, suppressDelayedHeads: false } as const
+
+  it('routes exact occupant-qualified targets, not a reused raw id; preserves whispers', () => {
+    const head = roomRow()
+    const hidden = roomRow({ id: 'reply', occupantId: 'alice', stanzaId: 'alice-reply', threadId: head.stanzaId })
+    const visible = roomRow({ id: 'reply', occupantId: 'bob', stanzaId: 'bob-reply', isPrivate: true, threadId: head.stanzaId })
+    const nonThread = roomRow({ id: 'nearby', stanzaId: 'nearby-stanza' })
+    const result = collapseThreadReplies([head, visible, nonThread, hidden], scope)
+    expect(result.messages).toEqual([head, visible, nonThread])
+    expect(result.hiddenTarget({ id: hidden.id }, true)).toBeUndefined()
+    expect(result.hiddenTarget(messageRowRef(visible), true)).toBeUndefined()
+    expect(result.hiddenTarget(messageRowRef(hidden), true)).toEqual({
+      rowId: messageRowId(hidden), selection: { type: 'groupchat', conversationId: jid, threadId: head.stanzaId },
+    })
+    expect(result.savedAnchor(messageRowId(hidden)!)).toBe(messageRowId(nonThread))
+  })
+
+  it('retains hidden-jump and saved-anchor identity across a display-only clone', () => {
+    const head = roomRow()
+    const reply = roomRow({ id: 'reply', occupantId: 'alice', stanzaId: 'alice-reply', threadId: head.stanzaId })
+    const clone = { ...reply, reactions: undefined }
+    const canonicalRows = [head, reply]
+    const displayed = [head, clone]
+    const projection = collapseThreadReplies(displayed, scope, { canonicalRows })
+    expect(projection.messages).toEqual([head])
+    expect(projection.hiddenTarget(messageRowRef(reply))?.rowId).toBe(messageRowId(reply))
+    expect(projection.savedAnchor(messageRowId(reply)!)).toBe(messageRowId(head))
+  })
+
+  it('keeps a bounded gap on its original host when its earlier reply is folded', () => {
+    const head = roomRow({ timestamp: new Date(50) })
+    const reply = roomRow({ id: 'reply', stanzaId: 'reply-stanza', threadId: head.stanzaId, timestamp: new Date(10) })
+    const projection = collapseThreadReplies([reply, head], scope, { gaps: [{ start: 10, end: 30 }] })
+    expect(projection.messages).toEqual([head])
+    expect([...projection.gapHosts]).toEqual([[head, [10]]])
+  })
+
+  it('prefers the qualified occupant across archive backfill, but does not guess among ties', () => {
+    const head = roomRow()
+    const reply = roomRow({ id: 'reply', occupantId: 'alice', stanzaId: undefined, threadId: head.stanzaId })
+    const unknown = roomRow({ id: reply.id, stanzaId: undefined })
+    const ref = messageRowRef(reply)
+    const enriched = { ...reply, stanzaId: 'backfilled' }
+    expect(collapseThreadReplies([head, unknown, reply], scope).hiddenTarget(ref)?.rowId).toBe(messageRowId(reply))
+    const projection = collapseThreadReplies([head, unknown, enriched], scope)
+    expect(projection.hiddenTarget(ref)?.rowId).toBe(messageRowId(enriched))
+    expect(projection.hiddenTarget({ id: reply.id })).toBeUndefined()
+    const twin = { ...enriched, stanzaId: 'other' }
+    expect(collapseThreadReplies([head, unknown, enriched, twin], scope).hiddenTarget(ref)).toBeUndefined()
+  })
+
+  it('does not read through a hidden incoming reply but can acknowledge it from a pane witness', () => {
+    const head = roomRow()
+    const reply = roomRow({ id: 'reply', stanzaId: 'reply-id', threadId: head.stanzaId, timestamp: new Date(200) })
+    const other = roomRow({ id: 'tail', stanzaId: 'tail-id', timestamp: new Date(300) })
+    const laterReply = roomRow({ ...reply, id: 'later-reply', stanzaId: 'later-reply-id', timestamp: new Date(400) })
+    const result = collapseThreadReplies([head, reply, other, laterReply], scope)
+    const selection = explicitThreadSelection(reply)!
+    const before = { readPointer: makeReadPointer(head, 'room') }
+    const after = { readPointer: makeReadPointer(reply, 'room') }
+    const visibleIds = [messageRowId(reply)!, messageRowId(laterReply)!]
+    expect(result.messages).toEqual([head, other])
+    expect(result.canReportSeen(messageRowRef(head), undefined)).toBe(true)
+    expect(result.canReportSeen(messageRowRef(reply), before)).toBe(false)
+    expect(result.canReportSeen(messageRowRef(other), before)).toBe(false)
+    expect(result.canReportSeen(messageRowRef(other), after)).toBe(true)
+    expect(result.paneReadTarget(selection, visibleIds, undefined)).toBeUndefined()
+    expect(result.paneReadTarget(selection, visibleIds.slice(1), before)).toBeUndefined()
+    expect(result.paneReadTarget(selection, visibleIds, before)).toBe(messageRowId(reply))
+    expect(result.paneReadTarget(selection, visibleIds, after)).toBeUndefined()
+  })
+
+  it('does not count an occupant-less folded reply as read behind a qualified same-ms boundary', () => {
+    const head = roomRow()
+    const legacy = roomRow({ id: 'shared', stanzaId: undefined, threadId: head.stanzaId })
+    const qualified = roomRow({ id: 'shared', stanzaId: 'occupant-stanza', occupantId: 'occupant' })
+    const later = roomRow({ id: 'later', stanzaId: 'later-stanza', timestamp: new Date(200) })
+    const projection = collapseThreadReplies([head, legacy, qualified, later], scope)
+    expect(projection.canReportSeen(messageRowRef(later), { readPointer: makeReadPointer(qualified, 'room') })).toBe(false)
+  })
+
+  it('ignores folded history before a pointerless history floor, but counts rows at the floor', () => {
+    const main = roomRow({ timestamp: new Date(250) })
+    const old = roomRow({ id: 'old', stanzaId: 'old-id', threadId: 'thread-a', timestamp: new Date(150) })
+    const fresh = roomRow({ id: 'fresh', stanzaId: 'fresh-id', threadId: 'thread-b', timestamp: new Date(300) })
+    const projection = collapseThreadReplies([old, main, fresh], scope)
+    const selection = explicitThreadSelection(fresh)!
+    const visible = [messageRowId(fresh)!]
+    const afterOld = { historyFloor: new Date(275) }
+    expect(projection.paneReadTarget(selection, visible, afterOld)).toBe(messageRowId(fresh))
+    expect(projection.canReportSeen(messageRowRef(main), afterOld)).toBe(true)
+    expect(projection.paneReadTarget(selection, visible, { historyFloor: old.timestamp })).toBeUndefined()
+    expect(projection.canReportSeen(messageRowRef(main), { historyFloor: old.timestamp })).toBe(false)
+    expect(projection.paneReadTarget(selection, visible, { historyFloor: fresh.timestamp })).toBe(messageRowId(fresh))
+    expect(projection.paneReadTarget(selection, visible, {
+      ...afterOld, readPointer: makeReadPointer(roomRow(), 'room'),
+    })).toBeUndefined()
+  })
+
+  it('allows the named floor to refine without blocking on already filtered rows', () => {
+    const head = roomRow()
+    const suppressed = roomRow({ id: 'filtered', stanzaId: 'filtered-stanza', timestamp: new Date(150) })
+    const reply = roomRow({ id: 'reply', stanzaId: 'reply-id', threadId: head.stanzaId, timestamp: new Date(200) })
+    const rows = [head, reply]
+    const projection = collapseThreadReplies(rows, scope, { canonicalRows: [head, suppressed, reply] })
+    const selection = explicitThreadSelection(reply)!
+    const visible = [messageRowId(reply)!]
+    const exact = makeReadPointer(reply, 'room')
+    const floor = { ...exact, order: { role: 'floor' as const, timestamp: +reply.timestamp } }
+    expect(projection.paneReadTarget(selection, visible, { readPointer: makeReadPointer(head, 'room') })).toBe(messageRowId(reply))
+    expect(projection.paneReadTarget(selection, visible, { readPointer: floor })).toBe(messageRowId(reply))
+    expect(projection.paneReadTarget(selection, visible, { readPointer: exact })).toBeUndefined()
+  })
+
+  it('refines the named same-ms row before the scan, without overtaking a later unseen sibling', () => {
+    const earlier = roomRow({ id: 'a', stanzaId: 'a-id', threadId: 'other' })
+    const named = roomRow({ id: 'b', stanzaId: 'b-id', threadId: 'selected' })
+    const later = roomRow({ id: 'c', stanzaId: 'c-id', threadId: 'other' })
+    const next = roomRow({ id: 'd', stanzaId: 'd-id', threadId: named.threadId, timestamp: new Date(200) })
+    const selection = explicitThreadSelection(named)!
+    const exact = makeReadPointer(named, 'room')
+    const floor = { ...exact, order: { role: 'floor' as const, timestamp: +named.timestamp } }
+    const projection = collapseThreadReplies([earlier, named, later, next], scope)
+    const visible = [messageRowId(named)!, messageRowId(next)!]
+    expect(projection.paneReadTarget(selection, visible, { readPointer: floor })).toBe(messageRowId(named))
+    expect(projection.paneReadTarget(selection, visible.slice(1), { readPointer: floor })).toBeUndefined()
+    expect(projection.paneReadTarget(selection, visible, { readPointer: exact })).toBeUndefined()
+    expect(projection.paneReadTarget(selection, visible, { readPointer: makeReadPointer(later, 'room') })).toBe(messageRowId(next))
+  })
+
+  it('does not submit a local room floor for refinement without SDK evidence', () => {
+    const named = roomRow({ id: 'named', stanzaId: undefined, threadId: 'selected' })
+    const floor = { ...makeReadPointer(named, 'room'), order: { role: 'floor' as const, timestamp: +named.timestamp } }
+    const projection = collapseThreadReplies([named], scope)
+    expect(projection.paneReadTarget(explicitThreadSelection(named)!, [messageRowId(named)!], { readPointer: floor })).toBeUndefined()
+  })
+
+  it('keeps a corrected reply folded under its preserved token, without inferring an edited head', () => {
+    const head = roomRow()
+    const editedHead = { ...head, isEdited: true }
+    const reply = roomRow({ id: 'reply', stanzaId: 'reply-id', threadId: head.stanzaId, isEdited: true, body: 'Edited reply' })
+    const projection = collapseThreadReplies([editedHead, reply], scope)
+    const selection = explicitThreadSelection(reply)!
+    expect(roomThreadHeadId(editedHead, jid, false)).toBeUndefined()
+    expect(projection.messages).toEqual([editedHead])
+    expect([...projection.openers.values()]).toEqual([selection])
+    expect(loadedThreadMessages([editedHead, reply], selection)).toEqual([reply])
+  })
+
+  it('folds explicit poll replies into the pane', () => {
+    const head = roomRow()
+    const threadId = head.stanzaId!
+    const reply = roomRow({ id: 'ordinary-reply', stanzaId: 'reply-stanza', threadId })
+    const poll = roomRow({ id: 'poll', stanzaId: 'poll-stanza', threadId, poll: {
+      title: 'Pick a time', options: [{ emoji: '1️⃣', label: 'Now' }, { emoji: '2️⃣', label: 'Later' }],
+      settings: { allowMultiple: false, hideResultsBeforeVote: false },
+    } })
+    const rows = [head, reply, poll]
+    expect(collapseThreadReplies(rows, scope).messages).toEqual([head])
+    expect(loadedThreadMessages(rows, { type: 'groupchat', conversationId: jid, threadId }, head)).toEqual(rows)
+  })
+
+  it('folds ambiguous replies without aliases or exposing a withheld delayed head', () => {
+    const head = roomRow({ isDelayed: true })
+    const reply = roomRow({ id: 'reply', stanzaId: undefined, threadId: head.stanzaId })
+    const ambiguous = [head, reply, { ...reply, timestamp: new Date(200) }]
+    const ambiguousProjection = collapseThreadReplies(ambiguous, scope)
+    expect(ambiguousProjection.messages).toEqual([head])
+    expect(ambiguousProjection.hiddenTarget(messageRowRef(reply))).toBeUndefined()
+    const delayed = [head, reply]
+    const privateProjection = collapseThreadReplies(delayed, { ...scope, suppressDelayedHeads: true })
+    expect(privateProjection.messages).toEqual([head])
+    expect([...privateProjection.openers.values()]).toEqual([explicitThreadSelection(reply)])
   })
 })
 

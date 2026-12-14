@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useMemo, useImperativeHandle, type RefObject } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useImperativeHandle, type RefObject } from 'react'
 import type { GapInterval, Message, MessageRowRef, RoomMessage, ViewportEvidenceKey } from '@fluux/sdk'
 import { currentViewportGeneration, getStorageScopeJid, reportViewport } from '@fluux/sdk'
 import { useFileUpload, useLinkPreview, useTypeToFocus, useMode, useMessageSelection, useDragAndDrop } from '@/hooks'
@@ -11,6 +11,7 @@ import type { MessageComposerHandle } from '@/components/MessageComposer'
 import { findLastEditableMessage } from '@/utils/messageUtils'
 import { useExpandedMessagesStore } from '@/stores/expandedMessagesStore'
 import { easterEggMentionStore } from '@/stores/easterEggMentionStore'
+import { useSettingsStore } from '@/stores/settingsStore'
 
 type ThreadMessage = Message | RoomMessage
 
@@ -20,6 +21,7 @@ export interface ConversationThreadSource<M extends ThreadMessage> {
   kind: 'chat' | 'room'
   /** The conversation id (the room's address for a room); undefined while none is open. */
   id: string | undefined
+  supportsThreadCollapse: boolean
   /** Keyboard selection and find on page must follow displayed rows, not hidden messages. */
   displayMessages: M[]
   /** Every loaded message, including rows a view hides: the last editable message comes from here. */
@@ -34,7 +36,7 @@ export interface ConversationThreadSource<M extends ThreadMessage> {
   windowAtLiveEdge?: boolean
   recenterToLatest?: () => Promise<unknown> | void
   clearFirstNewMessageId: (id: string) => void
-  advanceReadPointer: (id: string, row: MessageRowRef) => void
+  advanceReadPointer: (id: string, row: MessageRowRef, measuredTail?: boolean) => void
   /** Jumps the list to a message. Must keep one identity across renders. */
   setTargetMessageId: (target: string | MessageRowRef) => void
   /** Starts an easter egg animation in a conversation. Must keep one identity across renders. */
@@ -59,7 +61,7 @@ const VIEWPORT_LIST_KIND = { chat: 'conversation', room: 'room' } as const
  */
 export function useConversationThread<M extends ThreadMessage>(source: ConversationThreadSource<M>) {
   const {
-    kind, id, displayMessages, allMessages, readAllMessages, fetchOlderHistory, isLoadingOlder, isHistoryComplete, historyGaps, archiveAvailable, windowAtLiveEdge, recenterToLatest,
+    kind, id, supportsThreadCollapse, displayMessages, allMessages, readAllMessages, fetchOlderHistory, isLoadingOlder, isHistoryComplete, historyGaps, archiveAvailable, windowAtLiveEdge, recenterToLatest,
     clearFirstNewMessageId, advanceReadPointer, setTargetMessageId, triggerAnimation, activeAnimation, clearAnimation,
     onSearchInConversation, onShowSavedInConversation, findOnPageRef,
   } = source
@@ -107,9 +109,9 @@ export function useConversationThread<M extends ThreadMessage>(source: Conversat
   const handleEditLastMessage = useCallback(() => {
     const message = findLastEditableMessage(readAllMessages())
     if (message) setEditingMessage(message)
-  }, [readAllMessages])
-  const handleCancelReply = useCallback(() => setReplyingTo(null), [])
-  const handleCancelEdit = useCallback(() => setEditingMessage(null), [])
+  }, [readAllMessages, setEditingMessage])
+  const handleCancelReply = useCallback(() => setReplyingTo(null), [setReplyingTo])
+  const handleCancelEdit = useCallback(() => setEditingMessage(null), [setEditingMessage])
   const handleReactionPickerChange = useCallback((messageId: string, isOpen: boolean) => {
     setActiveReactionPickerMessageId(isOpen ? messageId : null)
   }, [])
@@ -137,7 +139,9 @@ export function useConversationThread<M extends ThreadMessage>(source: Conversat
   // The list's command handle (keyboard navigation, hover scoping). The hook also publishes
   // whether the viewport shows the newest message, so the global focus handler can tell a
   // reader looking at it from a view merely parked at the live edge.
-  const listHandleRef = useMessageListHandle(VIEWPORT_LIST_KIND[kind], id)
+  // Focus may fire before the first hidden arrival (or the preference toggle) commits a render.
+  const blockFocusRead = useCallback(() => supportsThreadCollapse && useSettingsStore.getState().collapseThreads, [supportsThreadCollapse])
+  const listHandleRef = useMessageListHandle(VIEWPORT_LIST_KIND[kind], id, blockFocusRead)
 
   // Clears the send highlight 400 ms after a send
   const handleMessageIdSent = useCallback((messageId: string) => {
@@ -189,7 +193,7 @@ export function useConversationThread<M extends ThreadMessage>(source: Conversat
     // Releases the preview URL and any photo preparation of the previous conversation
     clearPendingAttachment()
     clearSelection()
-  }, [id, clearSelection, clearPendingAttachment])
+  }, [id, clearSelection, clearPendingAttachment, setReplyingTo, setEditingMessage])
 
   // A dropped file is staged for preview only: nothing uploads before Send (privacy protection)
   const hasConversation = Boolean(id)
@@ -205,31 +209,49 @@ export function useConversationThread<M extends ThreadMessage>(source: Conversat
     if (id) clearFirstNewMessageId(id)
   }, [id, clearFirstNewMessageId])
 
-  // The read pointer follows the viewport. The observer reports a ROW HANDLE; decoding it keeps
-  // the occupant attached across the SDK boundary instead of collapsing to a client id.
-  const handleMessageSeen = useCallback((rowId: string) => {
-    if (id) advanceReadPointer(id, messageRowRefFromRowId(rowId))
-  }, [id, advanceReadPointer])
-
   // The on-arrival read-pointer advance waits for a real viewport-at-live-edge signal. The SDK's
   // activation is the sole caller of beginViewportGeneration: this view only reads the current
   // generation and reports measured geometry. The key has no time-varying data, so it keeps one
   // identity per conversation; the generation is an activation value, read on EVERY render so a
   // same-conversation reactivation is picked up instead of echoing a stale token forever.
+  const accountScope = getStorageScopeJid() ?? ''
   const viewportEvidenceKey: ViewportEvidenceKey | null = useMemo(
-    () => (id ? { kind, entityId: id, accountScope: getStorageScopeJid() ?? '' } : null),
-    [kind, id],
+    () => (id ? { kind, entityId: id, accountScope } : null),
+    [kind, id, accountScope],
   )
   const viewportGeneration = viewportEvidenceKey ? currentViewportGeneration(viewportEvidenceKey) : 0
+
+  // Keep occupant identity across the boundary. The one-shot tail witness is stronger than a
+  // normal row report, so never accept it from a retiring account or list activation.
+  const handleMessageSeen = useCallback((rowId: string, measuredTail?: boolean) => {
+    if (!id || accountScope !== (getStorageScopeJid() ?? '')) return
+    const row = messageRowRefFromRowId(rowId)
+    if (measuredTail && viewportEvidenceKey && viewportGeneration === currentViewportGeneration(viewportEvidenceKey)) {
+      advanceReadPointer(id, row, true)
+    } else {
+      advanceReadPointer(id, row)
+    }
+  }, [id, accountScope, advanceReadPointer, viewportEvidenceKey, viewportGeneration])
+
   // Never read the generation INSIDE this callback: closing over this render's token is what
   // makes a delayed callback from a previous activation carry the old, correctly rejected one.
   const reportLiveEdge = useCallback(
     (atEdge: boolean) => {
       if (!viewportEvidenceKey) return
-      reportViewport(viewportEvidenceKey, viewportGeneration, atEdge ? 'at-edge' : 'away')
+      reportViewport(viewportEvidenceKey, viewportGeneration, atEdge && !blockFocusRead() ? 'at-edge' : 'away')
     },
-    [viewportEvidenceKey, viewportGeneration],
+    [viewportEvidenceKey, viewportGeneration, blockFocusRead],
   )
+
+  // The SDK uses the *previous* edge report synchronously on ingress. A hidden reply can arrive
+  // before React renders its projection, so opt-in timelines never offer speculative edge evidence.
+  useLayoutEffect(() => {
+    if (!viewportEvidenceKey || !supportsThreadCollapse) return
+    if (blockFocusRead()) reportLiveEdge(false)
+    return useSettingsStore.subscribe((state, previous) => {
+      if (state.collapseThreads && !previous.collapseThreads) reportLiveEdge(false)
+    })
+  }, [reportLiveEdge, viewportEvidenceKey, supportsThreadCollapse, blockFocusRead])
 
   const handleReplayEasterEgg = useCallback(
     (animation: string, senderName: string) => { if (id) triggerAnimation(id, animation, senderName) },

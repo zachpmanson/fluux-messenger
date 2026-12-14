@@ -22,6 +22,7 @@ export interface SavedPositionBrowserAdapterOptions {
   getWindowFacts: () => SavedPositionWindowFacts
   beginLoop: (lease: SavedPositionExecutionLease) => PositionFrameLoop | null
   anchorAdapter: BottomFractionAnchorBrowserAdapter
+  projectAnchor?: (rowId: string) => string | undefined
 }
 
 export interface SavedPositionBrowserPorts {
@@ -54,7 +55,7 @@ export class SavedPositionBrowserAdapter {
             ),
           )
         return deriveReachabilityForDesired({
-          desired,
+          desired: desired.kind === 'anchor' ? { ...desired, messageId: this.anchorId(desired.messageId) } : desired,
           hasRows: facts.hasRows,
           windowAtLiveEdge: facts.windowAtLiveEdge,
           virtualizer,
@@ -73,6 +74,10 @@ export class SavedPositionBrowserAdapter {
     }
   }
 
+  private anchorId(rowId: string): string {
+    return this.options.projectAnchor?.(rowId) ?? rowId
+  }
+
   positionFrame(
     request: SavedPositionRequest,
     lease: SavedPositionExecutionLease,
@@ -84,7 +89,7 @@ export class SavedPositionBrowserAdapter {
     let result: ReturnType<SavedPositionExecutor['positionFrame']>
     if (request.desired.kind === 'anchor') {
       result = this.options.anchorAdapter.position({
-        messageId: request.desired.messageId,
+        messageId: this.anchorId(request.desired.messageId),
         fraction: request.desired.placement.fraction,
       }, lease.owner)
     } else if (request.desired.kind === 'legacy-offset') {
