@@ -8,14 +8,16 @@ import { isSpamModerated } from '@/utils/spamModeration'
  * The message list is read-only (no composer, no toolbar actions).
  *
  * The user can navigate to the real conversation via:
- * - A "Go to message" button in the header
+ * - A "Go to message" button in the bottom banner
+ * - The "Go to message" button of the notice shown once the preview reaches
+ *   its message limit (earlier messages are only in the conversation)
  * - Clicking the highlighted message itself
  */
 import { useState, useEffect, useCallback, useMemo, memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  CHAT_SCOPE,
-  archiveIdentityConflict,
+  chatArchivePair,
+  sameChatMessage,
   useSearch,
   useRoomMessageSnapshots,
   useReferencedMessage,
@@ -41,6 +43,7 @@ import { MessageBubble, MessageList, shouldShowAvatar, buildReplyContext } from 
 import { messageRowId, messageRowKey } from './conversation/messageRowIdentity'
 import type { StaticRows } from './conversation/messageListBoundary'
 import { resolveRoomAvatar } from './conversation/roomSenderResolution'
+import { PREVIEW_MESSAGE_LIMIT } from '@/utils/previewMessageLimit'
 import { useNavigateToTarget } from '@/hooks/useNavigateToTarget'
 import { useWindowDrag, useTimeFormat, useMode } from '@/hooks'
 import { auroraSenderColor, nickColorSeed } from '@/utils/senderColor'
@@ -49,7 +52,9 @@ import { ArrowLeft, ExternalLink, Search } from 'lucide-react'
 /** Number of messages to load on each side of the target */
 const CONTEXT_BATCH_SIZE = 50
 
-export function chatSearchContextRowId(message: Pick<BaseMessage, 'id' | 'from'> & Partial<Pick<BaseMessage, 'stanzaId' | 'originId'>>): string {
+export function chatSearchContextRowId(message: Parameters<typeof messageRowRef>[0] & { from: string }): string {
+  const archive = chatArchivePair(message)
+  if (archive) return JSON.stringify([message.from, 'account-archive', archive.by, archive.id])
   return JSON.stringify([message.from, message.stanzaId ? 'stanza' : message.originId ? 'origin' : 'client',
     message.stanzaId || message.originId || message.id])
 }
@@ -61,12 +66,12 @@ export function mergeContextMessages(
   conversationJid: string,
   isRoom: boolean,
 ): (Message | RoomMessage)[] {
-  const scope = isRoom ? roomScope(conversationJid) : CHAT_SCOPE
+  const scope = roomScope(conversationJid)
   const merged: (Message | RoomMessage)[] = []
   for (const msg of [...before, ...after]) {
-    if (!merged.some(existing => sameLogicalMessage(scope, existing, msg) &&
-      (isRoom || !archiveIdentityConflict(existing, msg)) &&
-      (existing.type !== 'groupchat' || msg.type !== 'groupchat' || roomStanzaIdsMergeable(existing, msg)))) {
+    if (!merged.some(existing => isRoom
+      ? existing.type === 'groupchat' && msg.type === 'groupchat' && roomStanzaIdsMergeable(existing, msg) && sameLogicalMessage(scope, existing, msg)
+      : sameChatMessage(existing, msg))) {
       merged.push(msg)
     }
   }
@@ -100,17 +105,21 @@ export function SearchContextView({ onBack }: { onBack?: () => void }) {
   const [isLoading, setIsLoading] = useState(true)
   const [isLoadingOlder, setIsLoadingOlder] = useState(false)
   const [isHistoryComplete, setIsHistoryComplete] = useState(false)
+  // The first render after switching results still holds the previous result's messages and flags.
+  const [loadedResult, setLoadedResult] = useState<typeof previewResult>(null)
 
   const highlightedMessage = useMemo(() => {
     if (!previewResult) return null
     const identity = searchResultMessageIdentity(previewResult)
     if (previewResult.isRoom) return identity
     const candidates = messages.filter(message => message.type === 'chat' &&
-      message.conversationId === previewResult.conversationId && message.from === identity.from &&
-      !archiveIdentityConflict(message, identity) && sameLogicalMessage(CHAT_SCOPE, message, identity))
-    const authoritative = candidates.filter(message =>
+      message.conversationId === previewResult.conversationId && message.from === identity.from)
+    const archive = chatArchivePair(identity)
+    if (archive) return candidates.find(message => message.ownArchiveId === archive.id && message.ownArchiveBy === archive.by) ?? identity
+    const compatible = candidates.filter(message => sameChatMessage(message, identity))
+    const authoritative = compatible.filter(message =>
       identity.stanzaId && message.stanzaId === identity.stanzaId || identity.originId && message.originId === identity.originId)
-    const matches = authoritative.length ? authoritative : candidates
+    const matches = authoritative.length ? authoritative : compatible
     return (matches.length === 1 ? matches[0] : matches.find(message => +message.timestamp === previewResult.timestamp)) ?? identity
   }, [messages, previewResult])
   const previewRowId = highlightedMessage
@@ -192,7 +201,10 @@ export function SearchContextView({ onBack }: { onBack?: () => void }) {
         console.warn('Failed to load search context messages:', err)
         if (!cancelled) setMessages([])
       } finally {
-        if (!cancelled) setIsLoading(false)
+        if (!cancelled) {
+          setIsLoading(false)
+          setLoadedResult(previewResult)
+        }
       }
     }
 
@@ -204,6 +216,8 @@ export function SearchContextView({ onBack }: { onBack?: () => void }) {
   // Load older messages on scroll to top
   const handleScrollToTop = useCallback(async () => {
     if (!previewResult || isLoadingOlder || isHistoryComplete || messages.length === 0) return
+    const limit = Math.min(CONTEXT_BATCH_SIZE, PREVIEW_MESSAGE_LIMIT - messages.length)
+    if (limit <= 0) return
 
     setIsLoadingOlder(true)
     try {
@@ -213,16 +227,16 @@ export function SearchContextView({ onBack }: { onBack?: () => void }) {
       if (previewResult.isRoom) {
         older = await getMessages('room', previewResult.conversationId, {
           before: oldestTimestamp,
-          limit: CONTEXT_BATCH_SIZE,
+          limit,
         })
       } else {
         older = await getMessages('chat', previewResult.conversationId, {
           before: oldestTimestamp,
-          limit: CONTEXT_BATCH_SIZE,
+          limit,
         })
       }
 
-      if (older.length < CONTEXT_BATCH_SIZE) {
+      if (older.length < limit) {
         setIsHistoryComplete(true)
       }
 
@@ -243,7 +257,7 @@ export function SearchContextView({ onBack }: { onBack?: () => void }) {
     if (previewResult.isRoom) {
       navigateToRoom(previewResult.conversationId, messageRowRef(searchResultMessageIdentity(previewResult)))
     } else {
-      navigateToConversation(previewResult.conversationId, highlightedMessage.id)
+      navigateToConversation(previewResult.conversationId, chatArchivePair(highlightedMessage) ? messageRowRef(highlightedMessage) : highlightedMessage.id)
     }
   }, [previewResult, highlightedMessage, setPreviewResult, navigateToConversation, navigateToRoom])
 
@@ -260,19 +274,21 @@ export function SearchContextView({ onBack }: { onBack?: () => void }) {
 
   if (!previewResult || !highlightedMessage) return null
 
+  const isAtMessageLimit = !isLoading && loadedResult === previewResult && messages.length >= PREVIEW_MESSAGE_LIMIT && !isHistoryComplete
+
   // Resolve conversation name
   const conversationName = previewResult.conversationName
 
   return (
     <div className="flex flex-col h-full bg-fluux-surface/50">
       {/* Header */}
-      <header className="h-14 px-4 flex items-center border-b border-fluux-bg shadow-sm gap-3" {...dragRegionProps}>
+      <header className="pane-header px-4 flex items-center border-b border-fluux-bg shadow-sm gap-3" {...dragRegionProps}>
         {/* Back button - mobile */}
         {onBack && (
           <button
             type="button"
             onClick={handleBack}
-            className="p-1 -ms-1 rounded hover:bg-fluux-hover md:hidden tap-target"
+            className="p-1 -ms-1 rounded hover:bg-fluux-hover multi-pane:hidden tap-target"
             aria-label={t('common.back', 'Back')}
           >
             <ArrowLeft className="size-5 text-fluux-muted rtl-mirror" />
@@ -297,6 +313,18 @@ export function SearchContextView({ onBack }: { onBack?: () => void }) {
       </header>
 
       {/* Message list (read-only) */}
+      {isAtMessageLimit && (
+        <div className="px-4 py-2 border-b border-fluux-hover flex items-center justify-between gap-3 text-xs text-fluux-muted">
+          <span>{t('search.previewCapNotice', { limit: PREVIEW_MESSAGE_LIMIT })}</span>
+          <button
+            type="button"
+            onClick={handleGoToMessage}
+            className="px-2 py-1 font-medium rounded-md bg-fluux-brand/10 text-fluux-brand-on-tint hover:bg-fluux-brand/20 transition-colors flex-shrink-0"
+          >
+            {t('search.goToMessage')}
+          </button>
+        </div>
+      )}
       <div className="flex-1 flex flex-col min-h-0 p-1">
         <SearchContextMessageList
           messages={messages}
@@ -312,7 +340,7 @@ export function SearchContextView({ onBack }: { onBack?: () => void }) {
           isDarkMode={isDarkMode}
           highlightTerms={highlightTerms}
           landOn={{ rowId: previewRowId, key: previewResult, holding: isLoading }}
-          onScrollToTop={handleScrollToTop}
+          onScrollToTop={messages.length >= PREVIEW_MESSAGE_LIMIT ? undefined : handleScrollToTop}
           isLoadingOlder={isLoadingOlder}
           isHistoryComplete={isHistoryComplete}
           isLoading={isLoading}
@@ -471,7 +499,7 @@ export const SearchContextMessageList = memo(function SearchContextMessageList({
           if (originalMsg?.isOutgoing) return ownNickname || getLocalPart(originalMsg.from)
           if (isRoom && originalMsg?.type === 'groupchat') return (originalMsg as RoomMessage).nick
           if (originalMsg) return contactsByJid.get(getBareJid(originalMsg.from))?.name || getLocalPart(originalMsg.from)
-          return fallbackId ? getLocalPart(fallbackId) : 'Unknown'
+          return fallbackId ? getLocalPart(fallbackId) : t('contacts.unknown')
         },
         (originalMsg, fallbackId, dark) => {
           if (originalMsg?.isOutgoing) return 'var(--fluux-text-self)'
@@ -504,6 +532,7 @@ export const SearchContextMessageList = memo(function SearchContextMessageList({
           const contact = senderId ? contactsByJid.get(senderId) : undefined
           return { avatarUrl: contact?.avatar, avatarIdentifier: senderId || 'unknown' }
         },
+        t,
         isDarkMode
       )
 
@@ -528,7 +557,6 @@ export const SearchContextMessageList = memo(function SearchContextMessageList({
             showAvatar={shouldShowAvatar(groupMessages, idx)}
             isGroupEnd={idx === groupMessages.length - 1 || shouldShowAvatar(groupMessages, idx + 1)}
             isLastOutgoing={false}
-            isLastMessage={false}
             hideToolbar
             senderName={senderName}
             senderColor={senderColor}

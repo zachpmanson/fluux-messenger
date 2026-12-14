@@ -15,6 +15,8 @@ import { setupBackgroundSyncSideEffects } from './backgroundSync'
 import { setupConversationSyncSideEffects } from './conversationSyncSideEffects'
 import { setupMdsSideEffects } from './mdsSideEffects'
 import { setupSavedMessagesSideEffects } from './savedMessagesSideEffects'
+import { setupPinnedConversationsSideEffects } from './pinnedConversationsSideEffects'
+import { setupIgnoreSideEffects } from './ignoreSideEffects'
 
 // Re-export individual setup functions and types
 export { setupChatSideEffects } from './chatSideEffects'
@@ -23,6 +25,8 @@ export { setupRoomSideEffects } from './roomSideEffects'
 export { setupConversationSyncSideEffects } from './conversationSyncSideEffects'
 export { setupMdsSideEffects } from './mdsSideEffects'
 export { setupSavedMessagesSideEffects } from './savedMessagesSideEffects'
+export { setupPinnedConversationsSideEffects } from './pinnedConversationsSideEffects'
+export { setupIgnoreSideEffects } from './ignoreSideEffects'
 
 /**
  * Sets up all store-based side effects for the SDK.
@@ -47,6 +51,8 @@ export function setupStoreSideEffects(
   const unsubscribeConversationSync = setupConversationSyncSideEffects(client, options)
   const unsubscribeMds = setupMdsSideEffects(client, options)
   const unsubscribeSaved = setupSavedMessagesSideEffects(client, options)
+  const unsubscribePinned = setupPinnedConversationsSideEffects(client, options)
+  const unsubscribeIgnore = setupIgnoreSideEffects(client, options)
 
   return () => {
     unsubscribeChat()
@@ -55,5 +61,7 @@ export function setupStoreSideEffects(
     unsubscribeConversationSync()
     unsubscribeMds()
     unsubscribeSaved()
+    unsubscribePinned()
+    unsubscribeIgnore()
   }
 }

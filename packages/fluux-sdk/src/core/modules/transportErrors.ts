@@ -16,6 +16,7 @@
 
 /** Coarse connection-error kind the UI maps to localized error UX. */
 export type ConnectionErrorKind =
+  | 'connection-policy'
   | 'tls-certificate'
   | 'tls-other'
   | 'connection-refused'
@@ -23,14 +24,40 @@ export type ConnectionErrorKind =
   | 'auth'
   | 'unknown'
 
+const CONNECTION_ERROR_KINDS = new Set<unknown>([
+  'connection-policy', 'tls-certificate', 'tls-other', 'connection-refused', 'timeout', 'auth', 'unknown',
+])
+
+function isConnectionErrorKind(value: unknown): value is ConnectionErrorKind {
+  return CONNECTION_ERROR_KINDS.has(value)
+}
+
+/** Connection failure whose category does not depend on its display message. */
+export class ConnectionError extends Error {
+  /**
+   * Only the person can change the outcome, so reconnection ends rather than repeating it. Read as a
+   * property, never by class: each SDK entry point bundles its own class and a minifier renames it.
+   */
+  readonly settled: boolean
+
+  constructor(message: string, readonly kind: ConnectionErrorKind, options?: ErrorOptions & { settled?: boolean }) {
+    super(message, options)
+    this.name = 'ConnectionError'
+    this.settled = options?.settled === true
+  }
+}
+
 /** Clear, actionable wording for each transport class we expect to relay. */
 const TRANSPORT_ERROR_MESSAGES: Record<string, string> = {
+  'minimum-level': 'Minimum connection level was not met. No sign-in data was sent. Retry or edit the endpoint without lowering your minimum.',
   'certificate-expired':
     "The server's security certificate has expired. (certificate-expired)",
   'certificate-name-mismatch':
     "The server's security certificate was issued for a different host. (certificate-name-mismatch)",
   'certificate-untrusted':
     "The server's security certificate is not trusted (self-signed or unknown issuer). (certificate-untrusted)",
+  'certificate-changed':
+    "The server's security certificate is not the one you trusted for this account. (certificate-changed)",
   certificate:
     "The server's security certificate could not be verified. (certificate)",
   timeout: 'The server did not respond in time. (timeout)',
@@ -67,11 +94,15 @@ function isAuthErrorText(text: string): boolean {
 }
 
 /**
- * Classify a connection error string into a coarse kind the UI maps to localized
- * error UX. Single source of truth for parsing connection errors.
+ * Prefer a structured category. Text parsing supports unstructured errors from
+ * xmpp.js, native bridge close reasons, and older SDK consumers.
  */
-export function classifyConnectionError(error: string): ConnectionErrorKind {
+export function classifyConnectionError(value: unknown): ConnectionErrorKind {
+  // SDK entry points are separate bundles, so their Error constructors can differ.
+  if (value && typeof value === 'object' && 'kind' in value && isConnectionErrorKind(value.kind)) return value.kind
+  const error = value instanceof Error ? value.message : typeof value === 'string' ? value : ''
   if (!error) return 'unknown'
+  if (error.toLowerCase().includes('minimum connection level') || extractTransportErrorClass(error) === 'minimum-level') return 'connection-policy'
   const cls = extractTransportErrorClass(error)
   if (cls) {
     if (cls.startsWith('certificate')) return 'tls-certificate'

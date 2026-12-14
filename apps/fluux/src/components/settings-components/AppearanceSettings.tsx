@@ -220,8 +220,6 @@ export function AppearanceSettings() {
   const setSlashCommandsEnabled = useSettingsStore((s) => s.setSlashCommandsEnabled)
   const avatarShape = useSettingsStore((s) => s.avatarShape)
   const setAvatarShape = useSettingsStore((s) => s.setAvatarShape)
-  const replyToLatest = useSettingsStore((s) => s.replyToLatest)
-  const setReplyToLatest = useSettingsStore((s) => s.setReplyToLatest)
 
   const activeThemeId = useThemeStore((s) => s.activeThemeId)
   const setActiveTheme = useThemeStore((s) => s.setActiveTheme)
@@ -496,9 +494,6 @@ export function AppearanceSettings() {
 
       <div className="mt-6 space-y-3">
         <SettingsGroup>
-          <SettingsRow label={t('settings.replyToLatest')} description={t('settings.replyToLatestDescription')}>
-            <Toggle checked={replyToLatest} onChange={setReplyToLatest} aria-label={t('settings.replyToLatest')} />
-          </SettingsRow>
           <QuickReactionSettings />
         </SettingsGroup>
         <SettingsDisclosure title={t('settings.advancedCustomization')}>

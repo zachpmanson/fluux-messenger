@@ -23,6 +23,29 @@
         "dismiss": "Odbaci"
     },
     "login": {
+        "certificate": {
+            "mobileIntro": "Unesite SHA-256 otisak koji ste dobili od administratora poslužitelja, a ne onaj prikazan ovdje.",
+            "administratorFingerprint": "Otisak od administratora poslužitelja",
+            "review": "Pregledaj certifikat",
+            "intro": "Fluux nije mogao provjeriti tko je izdao ovaj certifikat. Ako vam je administrator poslužitelja dao njegov SHA-256 otisak, možete ga provjeriti u nastavku. Lozinka se šalje tek nakon što certifikatu date povjerenje i veza se provjeri.",
+            "account": "Račun",
+            "domain": "Poslužitelj",
+            "address": "Adresa",
+            "validity": "Vrijedi od {{from}} do {{to}}",
+            "fingerprint": "SHA-256 otisak",
+            "paste": "Otisak od administratora poslužitelja (neobavezno)",
+            "risk": "Ako ovo ostavite prazno, vjerujete prikazanom certifikatu bez provjere. Svatko tko može presresti ovu vezu mogao bi predstaviti drukčiji certifikat.",
+            "mismatch": "Otisak se ne podudara.",
+            "trust": "Vjeruj i pokušaj ponovno",
+            "cancel": "Odustani",
+            "changedTitle": "Certifikat je promijenjen",
+            "trusted": "Certifikat kojem ste vjerovali",
+            "sent": "Certifikat koji je poslao poslužitelj",
+            "forget": "Zaboravi certifikat",
+            "forgotten": "Certifikat je zaboravljen. Sljedeća prijava koristit će uobičajene provjere certifikata.",
+            "notReviewable": "Ovaj certifikat je istekao ili je izdan za drugo ime, pa mu se ne može vjerovati.",
+            "failed": "Ovaj korak nije bilo moguće dovršiti: {{error}}"
+        },
         "title": "Fluux Messenger",
         "subtitle": "Povežite se s vašim XMPP poslužiteljem",
         "jidLabel": "JID (Jabber ID)",
@@ -59,7 +82,8 @@
                 "expired": "Certifikat poslužitelja je istekao. Kontaktirajte administratora poslužitelja. Ako je adresa pogrešna, uredite polje poslužitelja ispod.",
                 "nameMismatch": "Certifikat poslužitelja izdan je za drugi naziv hosta. Provjerite adresu poslužitelja ispod ili kontaktirajte administratora poslužitelja.",
                 "untrusted": "Certifikat poslužitelja je samopotpisan ili izdan od nepoznatog tijela, pa mu se ne može vjerovati. Provjerite adresu poslužitelja ili kontaktirajte administratora poslužitelja.",
-                "generic": "Nije moguće provjeriti sigurnosni certifikat poslužitelja. Provjerite adresu poslužitelja ispod ili kontaktirajte administratora poslužitelja."
+                "generic": "Nije moguće provjeriti sigurnosni certifikat poslužitelja. Provjerite adresu poslužitelja ispod ili kontaktirajte administratora poslužitelja.",
+                "changed": "Poslužitelj je poslao drugačiji certifikat od onoga kojem ste vjerovali za ovaj račun, pa je prijava zaustavljena. Provjerite s administratorom poslužitelja prije nego što povjerujete novome."
             }
         },
         "advancedMode": "Napredni način"
@@ -98,7 +122,9 @@
         "statusPlaceholder": "Što se događa?",
         "active": "Aktivan",
         "activeNow": "Trenutno aktivan",
-        "idle": "Neaktivan",
+        "idleMinutes": "Neaktivan {{count}}m",
+        "idleHours": "Neaktivan {{count}}h",
+        "idleDays": "Neaktivan {{count}}d",
         "lastSeen": "Zadnji put viđen {{time}}",
         "justNow": "upravo sada",
         "minutesAgo": "prije {{count}}m",
@@ -133,6 +159,7 @@
         "deleteConfirmMessage": "Povijest poruka bit će trajno obrisana.",
         "draft": "Skica",
         "messageRequestPreview": "Zahtjev za poruku",
+        "messageRequestCapNotice": "Prikazano je {{limit}} najnovijih poruka. Ostale se premještaju u chat kad prihvatite.",
         "messageRequestsHeading": "Zahtjevi za poruke"
     },
     "contacts": {
@@ -699,10 +726,12 @@
         "scrollToBottom": "Pomakni se do dna",
         "edited": "(uređeno)",
         "originalMessage": "Izvornik: {{body}}",
+        "originalMessageNotFound": "Izvorna poruka nije pronađena",
         "messageWasEdited": "Poruka je uređena",
         "audioFile": "Audio datoteka",
         "audio": "Zvuk",
         "file": "Datoteka",
+        "fileTypeText": "Tekstna datoteka",
         "loadingPreview": "Učitavanje pregleda...",
         "previewUnavailable": "Pregled nije dostupan",
         "truncated": "skraćeno",
@@ -883,6 +912,9 @@
     "oxNotificationPreviewNeedsPassword": "Unesite lozinku kako bi proširenje obavijesti moglo dohvaćati šifrirane poruke.",
     "oxNotificationPreviewKeyUnavailable": "Vaš OpenPGP ključ ne može se koristiti za preglede. Provjerite je li OpenPGP otključan i ima li ključ potključ za šifriranje koji nije istekao.",
     "oxNotificationPreviewServerUnreachable": "Nije moguće povezati se s poslužiteljem radi postavljanja pregleda. Provjerite vezu i pokušajte ponovno.",
+    "oxNotificationPreviewPolicyRefused": "Vaš poslužitelj nije mogao ispuniti minimalnu razinu veze koju ste odabrali, pa pregledi nisu postavljeni. Obavijesti ostaju opće.",
+    "oxNotificationPreviewPolicyUnsupported": "Ovaj uređaj ne može ponuditi vašu minimalnu razinu veze pa pregledi nisu postavljeni. Obavijesti ostaju opće.",
+    "oxNotificationPreviewCertificateUntrusted": "Certifikat poslužitelja odbijen je pa pregledi nisu postavljeni. Obavijesti ostaju opće.",
     "oxNotificationPreviewPasswordRefused": "Poslužitelj je odbio ovu lozinku.",
     "oxNotificationPreviewPasswordSubmit": "Uključi preglede",
         "title": "Postavke",
@@ -945,8 +977,6 @@
         "transparencySystemDescription": "Prati sistemsku postavku smanjene prozirnosti.",
         "theme": "Tema",
         "themeDefault": "Zadana tema",
-        "replyToLatest": "Reply to the newest message",
-        "replyToLatestDescription": "Show Reply on the newest message and keep the link to it when sending.",
         "advancedCustomization": "Napredna prilagodba",
         "activeCss": "Aktivni CSS: {{count}}",
         "importTheme": "Uvezi temu",
@@ -1098,7 +1128,11 @@
             "indexRebuilt": "{{count}} poruka indeksirano",
             "logs": "Zapisi",
             "logsDescription": "Otvori mapu s dijagnostičkim zapisima Fluuxa.",
-            "openLogs": "Otvori mapu zapisa"
+            "openLogs": "Otvori mapu zapisa",
+            "saveDiagnostics": "Spremi dijagnostiku…",
+            "saveDiagnosticsDescription": "Sprema jednu tekstualnu datoteku s podacima o sustavu i zapisnikom posljednjih 7 dana. Adrese razgovora su zamijenjene i ništa se ne šalje. Nazivi soba i nadimci mogu ostati. Pregledajte je prije dijeljenja.",
+            "diagnosticsSaved": "Dijagnostika spremljena",
+            "diagnosticsSaveFailed": "Dijagnostiku nije moguće spremiti"
         },
         "encryption": {
             "openpgpName": "OpenPGP",
@@ -1392,6 +1426,7 @@
             "toolLocations": "Gdje pronaći ove alate",
             "consoleLocation": "Nakon uključivanja ovog načina otvorite konzolu iz palete naredbi.",
             "serverLocation": "Polje prilagođenog poslužitelja prikazuje se na zaslonu za prijavu.",
+            "minimumLocation": "Najniža razina veze prikazuje se na zaslonu za prijavu, a nakon prijave u odjeljku Veza u Profil › Račun.",
             "title": "Napredno",
             "warning": "Ove su opcije namijenjene naprednim korisnicima. Njihova promjena može narušiti vezu ili oslabiti sigurnost.",
             "empty": "Napredne će se opcije pojaviti ovdje.",
@@ -1434,6 +1469,7 @@
         "whatsNew": "Što je novo",
         "keyboardShortcuts": "Tipkovnički prečaci",
         "about": "O aplikaciji",
+        "helpAndInfo": "Pomoć i informacije",
         "reportIssue": "Prijavi problem",
         "logOut": "Odjava",
         "logoutConfirm": "Jeste li sigurni da se želite odspojiti?",
@@ -1460,6 +1496,8 @@
         "copyVersionInfo": "Kopiraj informacije o verziji"
     },
     "profile": {
+        "trustedCertificate": "Pouzdani certifikat",
+        "trustedCertificateDescription": "Vjerovali ste ovom certifikatu poslužitelja za {{domain}}. SHA-256: {{fingerprint}}",
         "authentication": "Autentifikacija",
         "deviceDetails": "Pojedinosti uređaja",
         "sessionId": "Identifikator sesije",
@@ -1489,6 +1527,38 @@
         "priority": "Prioritet",
         "offlineNotice": "Uređivanje profila nije dostupno izvan mreže",
         "connection": "Veza",
+        "tls": {
+            "level0": "Razina 0 · Šifrirano zastarjelim algoritmom",
+            "level1": "Razina 1 · Klasični TLS 1.2",
+            "level2": "Razina 2 · Klasični TLS 1.3",
+            "level3": "Razina 3 · Hibridni postkvantni TLS 1.3",
+            "unknown": "Šifrirano · nepoznata razina",
+            "outside-defined-levels": "Šifrirano · izvan definiranih razina",
+            "plaintext": "Nije šifrirano",
+            "encrypted": "Šifrirano",
+            "identity-unverified": "Identitet poslužitelja nije potvrđen",
+            "checking": "Provjera veze",
+            "disconnected": "Nije povezano",
+            "details": "Sigurnost veze",
+            "unavailable": "Nije dostupno",
+            "route": "Prijenos",
+            "route_websocket": "WebSocket kojim upravlja preglednik",
+            "route_direct-tls": "Izvorni TCP · izravni TLS",
+            "route_starttls": "Izvorni TCP · STARTTLS",
+            "version": "Verzija TLS-a",
+            "suite": "Skup šifri",
+            "group": "Grupa za razmjenu ključeva",
+            "identity": "Identitet poslužitelja",
+            "identity_pinned": "Certifikat kojem ste vjerovali",
+            "identity_verified": "Potvrđen",
+            "identity_bypassed": "Zaobiđena",
+            "identity_unknown": "Nije dostupno",
+            "identity_browser": "Upravlja preglednik",
+            "retired-draft": "Povučeni nacrt razmjene ključeva; nije nužno probijen",
+            "prohibited-rc4": "Skup RC4 zabranjen RFC-om 7465",
+            "hybridNote": "Razina 3 obuhvaća razmjenu ključeva, ne postkvantnu autentifikaciju poslužitelja.",
+            "reportingOnly": "Razina aktivne veze odvojena je od odabranog minimuma."
+        },
         "connectionMethod_proxy": "TCP/TLS",
         "connectionMethod_websocket": "WebSocket",
         "webPush": "Web obavijesti",
@@ -1577,6 +1647,18 @@
         "chooseDifferentSource": "Odaberi drugi izvor",
         "takePhoto": "Snimi fotografiju"
     },
+    "pins": {
+        "group": "Prikvačeni razgovori",
+        "pinChat": "Prikvači razgovor",
+        "unpinChat": "Otkvači razgovor",
+        "pinRoom": "Prikvači sobu",
+        "unpinRoom": "Otkvači sobu",
+        "pinned": "Prikvačeno",
+        "unpin": "Otkvači",
+        "moveLeft": "Pomakni ulijevo",
+        "moveRight": "Pomakni udesno",
+        "more": "Više prikvačenih razgovora"
+    },
     "shortcuts": {
         "title": "Tipkovnički prečaci",
         "navigation": "Navigacija",
@@ -1588,12 +1670,15 @@
         "toggleLightDarkMode": "Prebaci svijetli/tamni način",
         "javascriptConsole": "JavaScript konzola (ako je dostupna)",
         "nextUnread": "Sljedeći nepročitani razgovor",
+        "openPinned": "Otvori prikvačeni razgovor",
+        "togglePin": "Prikvači ili otkvači razgovor",
         "messagesView": "Poruke",
         "roomsView": "Sobe",
         "connectionsView": "Kontakti",
         "archiveView": "Arhiva",
         "eventsView": "Događaji",
         "adminView": "Administracija",
+        "closeConversation": "Zatvori razgovor",
         "findInConversation": "Traži u razgovoru",
         "nextMatch": "Sljedeći rezultat",
         "previousMatch": "Prethodni rezultat",
@@ -1614,6 +1699,9 @@
         "notSupported": "Prijenos datoteka nije podržan od ovog poslužitelja",
         "fileTooLarge": "Datoteka je prevelika (maks. {{max}}MB)",
         "failed": "Prijenos nije uspio",
+        "uploadingFile": "Prijenos datoteke {{name}}",
+        "cancelUpload": "Otkaži prijenos",
+        "timedOut": "Isteklo je vrijeme za prijenos",
         "dropToUpload": "Ispustite datoteku za prijenos"
     },
     "admin": {
@@ -1995,6 +2083,7 @@
         "previewBanner": "Pregledavate pregled rezultata pretrage",
         "goToMessage": "Idi na poruku",
         "loadingContext": "Učitavanje poruka…",
+        "previewCapNotice": "Pregled je ograničen na {{limit}} poruka. Starije poruke nalaze se u razgovoru.",
         "errors": {
             "serverNeedsWords": "Arhiva poslužitelja treba riječi za pretragu, osim unutar razgovora jedan na jedan",
             "failed": "Pretraga nije uspjela",
@@ -2059,10 +2148,11 @@
         "reload": "Ponovno učitaj"
     },
     "readMarkers": {
-        "shareInRoom": "Dijeli moj položaj čitanja u ovoj sobi",
+        "sharingRequirements": "Uvjeti dijeljenja",
+        "shareInRoom": "Dijeli moj položaj čitanja",
         "roomDescription": "Šalji samo u provjerenim, neuvrštenim, neanonimnim sobama samo za članove, s manje od 20 prisutnih sa stalnim identitetima u sobi. Šifrirane poruke su isključene.",
-        "offHidesReaders": "Isključivanje dijeljenja skriva i položaje čitanja drugih u ovoj sobi.",
-        "metadata": "Soba i prisutni mogu vidjeti vašu aktivnost čitanja. Arhiva može zadržati te metapodatke. Isključivanje zaustavlja buduća ažuriranja, ali ne uklanja pohranjene oznake.",
+        "offHidesReaders": "Isključivanje dijeljenja skriva položaje čitanja drugih i zaustavlja ažuriranja, ali ne briše arhivirane položaje.",
+        "metadata": "Soba prima tvoj položaj čitanja i može ga arhivirati. Prisutni u sobi mogu ga vidjeti.",
         "readThroughHere": "Pročitano dovde:",
         "others_one": "+{{count}} druga osoba",
         "others_other": "+{{count}} drugih osoba",
@@ -2074,7 +2164,89 @@
         "readThrough": "Pročitano do ove poruke",
         "readers": "Pročitano do ove poruke: {{names}}",
         "saveFailed": "Odabir nije moguće spremiti na ovom uređaju. Dijeljenje je ovdje isključeno, ali se može nastaviti nakon ponovnog otvaranja aplikacije. Provjerite pristup pohrani.",
-        "sharedChoice": "Ovaj se odabir sinkronizira s drugim ažuriranim aplikacijama na ovom računu. Starije aplikacije možda još koriste svoju lokalnu postavku.",
+        "sharedChoice": "Postavka se sinkronizira među ažuriranim aplikacijama na ovom računu. Starije aplikacije mogu koristiti svoju lokalnu postavku.",
         "syncFailed": "Dijeljenje je isključeno na ovom uređaju. Nije moguće potvrditi odabir računa ili posljednju promjenu. Drugi uređaji možda još dijele."
+    },
+    "connectionMinimum": {
+        "label": "Minimalna razina veze",
+        "none": "Bez minimuma",
+        "atLeast": "Razina {{level}} ili viša",
+        "only": "Samo razina 3",
+        "saveReconnect": "Spremi i ponovno poveži",
+        "description": "Vrijedi za ovaj račun na ovom uređaju.",
+        "checkingLevels": "Provjeravaju se dostupne razine TLS-a…",
+        "levelCheckFailed": "Fluux nije mogao provjeriti razine TLS-a. Odabir „Bez minimuma” sprema se za ovaj račun.",
+        "webSocketChoice": "Za prijavu putem WebSocketa odaberite „Bez minimuma”. Certifikat se provjerava uz wss://; ws:// nije šifriran.",
+        "storageUnavailable": "Fluux nije mogao čitati lokalnu pohranu. Ponovno pokrenite aplikaciju prije novog pokušaja.",
+        "invalid": "Spremljeni minimum nije valjan ili nije podržan",
+        "notSaved": "Odabrana razina nije spremljena, pa i dalje vrijedi prethodna. Pokušajte ponovno.",
+        "accountAddress": "Za ovu adresu računa nije moguće spremiti razinu. Unesite je u obliku name@example.com, bez porta ili putanje.",
+        "refusal": {
+            "server": {
+                "title": "Poslužitelj ne zadovoljava vašu minimalnu razinu",
+                "body": "Podaci za prijavu nisu poslani. Da biste zadržali minimum, ponovno se povežite ili uredite adresu poslužitelja. Da biste ipak koristili ovaj poslužitelj, odaberite nižu razinu."
+            },
+            "unavailable": {
+                "title": "Minimalna razina nije dostupna na ovom uređaju",
+                "body": "Ovaj uređaj ne može ponuditi minimalnu razinu spremljenu za ovaj račun, pa podaci za prijavu nisu poslani. Odaberite drugu razinu, a zatim se povežite."
+            },
+            "endpoint": {
+                "title": "Minimalna razina zahtijeva izravnu vezu",
+                "body": "Minimalna razina radi samo preko izravne TLS ili STARTTLS veze, ne preko WebSocket adrese, pa podaci za prijavu nisu poslani. Ostavite adresu poslužitelja praznom, unesite tls:// ili tcp:// adresu ili odaberite „Bez minimuma”."
+            },
+            "changed": {
+                "title": "Minimalna razina promijenjena je tijekom prijave",
+                "body": "Ova se prijava zaustavila prije slanja ikakvih podataka za prijavu. Ponovno se povežite da biste koristili sada odabranu razinu."
+            },
+            "notSaved": {
+                "title": "Minimalna razina nije spremljena",
+                "body": "Vaša posljednja promjena minimalne razine nije se mogla spremiti, pa i dalje vrijedi prethodna razina. Podaci za prijavu nisu poslani. Ponovno odaberite razinu ili se povežite da biste se prijavili s prethodnom razinom."
+            },
+            "invalid": {
+                "title": "Nije moguće pročitati minimalnu razinu",
+                "body": "Minimalnu razinu spremljenu za ovaj račun nije moguće pročitati, pa podaci za prijavu nisu poslani. Odaberite razinu, a zatim se povežite."
+            },
+            "setup": {
+                "title": "Nije moguće pripremiti vezu",
+                "body": "Aplikacija nije mogla pripremiti vezu na vašoj minimalnoj razini, pa podaci za prijavu nisu poslani. Ponovno se povežite. Ako i dalje ne uspijeva, ponovno pokrenite aplikaciju."
+            },
+            "account": {
+                "title": "Provjerite adresu računa",
+                "body": "Ova adresa računa ne može se koristiti za prijavu, pa podaci za prijavu nisu poslani. Unesite je u obliku name@example.com, bez porta ili putanje, a zatim se povežite."
+            }
+        }
+    },
+    "tlsHelp": {
+        "liveTitle": "O TLS razinama",
+        "minimumTitle": "O minimalnim razinama",
+        "rule": "Ako postavite minimum, Fluux blokira prijavu kada ga veza ne zadovoljava.",
+        "scope": "Ove razine opisuju TLS između Fluuxa i vašeg poslužitelja, a ne šifriranje poruka s kraja na kraj ili veze između poslužitelja.",
+        "requirements": "Razine 1–3 zahtijevaju potvrđen identitet poslužitelja, odobren skup šifri i odobrenu metodu razmjene ključeva. U aplikaciji za računalo računa se i certifikat kojem ste vjerovali za taj račun, čak i ako niste usporedili njegov otisak.",
+        "requirementsMobile": "Razine 1–3 zahtijevaju potvrđen identitet poslužitelja, odobren skup šifri i odobrenu metodu razmjene ključeva. Certifikat kojem vjerujete za ovaj račun nakon što se njegov otisak podudario s onim koji ste dobili od administratora poslužitelja potvrđuje identitet poslužitelja. Veza i dalje mora zadovoljiti zahtjeve šifriranja te razine.",
+        "level": "Razina {{level}}",
+        "level1": "TLS 1.2 s klasičnom razmjenom ključeva.",
+        "level2": "TLS 1.3 s klasičnom razmjenom ključeva.",
+        "level3": "TLS 1.3 s hibridnom postkvantnom razmjenom ključeva (klasičnom i ML-KEM).",
+        "level0": "Razina 0 upozorava na zastarjeli algoritam; ne može se odabrati kao minimum.",
+        "none": "Zadržava uobičajeno pregovaranje bez dodavanja zahtjeva za TLS razinu.",
+        "accept1": "Prihvaća razine 1, 2 i 3.",
+        "accept2": "Prihvaća razine 2 i 3.",
+        "accept3": "Prihvaća samo razinu 3.",
+        "availability": "Novi izbori ovise o tome što ova verzija aplikacije može nametnuti, a ne o razini trenutačne veze."
+    },
+    "preview": {
+        "pollClosed": "Anketa zatvorena: {{title}}",
+        "photo": "Fotografija",
+        "video": "Video",
+        "audio": "Zvuk",
+        "code": "Kôd",
+        "text": "Tekst",
+        "pdf": "PDF",
+        "book": "Knjiga",
+        "spreadsheet": "Proračunska tablica",
+        "presentation": "Prezentacija",
+        "document": "Dokument",
+        "archive": "Arhiva",
+        "file": "Datoteka"
     }
 }

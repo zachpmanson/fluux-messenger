@@ -28,9 +28,11 @@ describe('useChatActive retryMessage', () => {
     expect(chatStore.getState().getMessage('bob@example.com', 'm1')?.deliveryError).toBeUndefined()
   })
 
-  it.each(['same row copy', 'account generation', 'row identity', 'newer retry'] as const)('scopes retry failure restoration across %s', async change => {
+  it.each(['same row copy', 'account generation', 'row identity', 'account archive pair', 'newer retry'] as const)('scopes retry failure restoration across %s', async change => {
     const peer = `${change.replaceAll(' ', '-')}-retry@example.com`
-    const original = createMessage(peer, 'Original', { id: 'message-id', stanzaId: 'original-archive-id', isOutgoing: true })
+    const original = createMessage(peer, 'Original', { id: 'message-id', stanzaId: 'original-archive-id', isOutgoing: true,
+      ...(change === 'account archive pair' && { ownArchiveId: 'first-entry', ownArchiveBy: 'original@example.com' }),
+    })
     const previousScope = getStorageScopeJid()
     setStorageScopeJid('original@example.com')
     try {
@@ -58,6 +60,9 @@ describe('useChatActive retryMessage', () => {
         } else if (change === 'row identity') {
           chatStore.getState().removeMessage(peer, original)
           chatStore.getState().addMessage({ ...original, stanzaId: 'different-archive-id', body: 'Different message' })
+        } else if (change === 'account archive pair') {
+          chatStore.getState().removeMessage(peer, original)
+          chatStore.getState().addMessage({ ...original, ownArchiveId: 'second-entry', body: 'Different archive occurrence' })
         } else {
           chatStore.getState().updateMessage(peer, original, { deliveryError: UNCONFIRMED_DELIVERY_ERROR })
         }

@@ -7,9 +7,11 @@ Nothing is uploaded automatically. Cancelling the sheet sends nothing.
 The local App Group journal keeps at most 200 entries for a 48-hour window. One
 notification can produce several entries. It records only the exact app/extension
 version and build, Unix time in seconds, an allowlisted decision, elapsed
-milliseconds when available, and a fresh random UUID correlating that processing
-run. App and extension runs get independent markers; these are not message or
-notification request identifiers. There are no message bodies, correspondents,
+milliseconds when available, an allowlisted lookup outcome when Rust returns one,
+an allowlisted transport category on preview
+decisions (see [Transport category](#transport-category)), and a fresh random UUID
+correlating that processing run. App and extension runs get independent markers;
+these are not message or notification request identifiers. There are no message bodies, correspondents,
 message identifiers, push payloads, tokens, keys or arbitrary error text.
 The same export includes widget decisions; see [Unread conversations widget](IOS_DEVELOPMENT.md#unread-conversations-widget) for their meaning and proof limits.
 
@@ -19,8 +21,22 @@ for competing work before returning a best-effort storage failure; diagnostic
 content never controls notification presentation. Automatic cleanup samples
 the current time after acquiring the transaction, so waiting writers do not
 mistake newer concurrent entries for a clock rollback. Logout/account changes
-clear it and rotate its random session marker, so a finishing old extension cannot
-restore it.
+clear it and rotate its random session marker once the new account names are
+published, so a finishing old extension cannot restore it.
+
+Recording and sharing have separate checks. A session records only while the app's
+confirmation names the published owner, with a random identifier that changes with
+the account. The confirmation is withdrawn before the names change and written after
+they are published, so a failed publication normally stops recording. If the
+confirmation cannot be removed either and the journal cannot be cleared, the
+extension can keep recording on the phone under the last published account.
+
+The app shares the journal only with the signed-in account, and only after it has
+published that account's names since it started. Otherwise the export is empty, also
+after a failed publication, and the app opens no session. A later successful switch
+to another account discards the earlier account's entries. After updating from a
+version without the confirmation, nothing is recorded until the app has published
+the names once.
 An export also removes expired entries. Notification processing and the running
 app perform automatic cleanup; iOS does not guarantee any code execution while an
 app is suspended or the phone is off. Expired entries are removed on the next
@@ -51,6 +67,54 @@ skips before that step (`groupChat`, `notEncrypted`, `noSender`, `previewsOff`,
 that one preview decision only, never a trailing `noEngineResult`. Widget decisions
 recorded for the same push are separate and share its correlation.
 
+## Lookup outcome
+
+When Rust returns a lookup result that still belongs to the current preview
+attempt, the decision carries an optional `lookup` object with `stage`, `reason`,
+and monotonic `elapsedMs`. This is the time spent in Rust, not the end-to-end
+`durationMs`, which also covers Swift preparation and handoff. Older entries,
+Swift skips, revoked attempts and expirations that receive no current Rust
+result do not have `lookup`.
+
+| Stage | Reasons |
+| --- | --- |
+| `complete` | `finished` (the scan completed; not necessarily a readable preview) |
+| `preparation` | `invalidRequest` |
+| `connect` | `connectionFailed` |
+| `tls` | `negotiationFailed`, `certificateRejected`, `policyRefused`, `policyUnsupported` |
+| `authentication` | `capabilityRetired`, `exchangeFailed`, `credentialsRefused`, `fastUnavailable` |
+| `mamQuery` | `responseFailed`, `archiveUnavailable` |
+| `mamPagination` | `cursorStalled` |
+| `mamLimit` | `pageCount`, `pageSize`, `unhandledCount`, `stanzaCount`, `wireSize` |
+| `deadline` | `budgetExpired`, `cancelled` |
+
+These are the terminal outcome of the lookup, not a record of each endpoint or
+retry. `deadline / budgetExpired` identifies Rust's existing lookup budget, not
+a per-address TCP timeout or Swift's separate `deadline` decision. The export
+includes no account, message, server error text or credentials.
+
+## Transport category
+
+Each preview decision of a push whose body went through the
+[transport fallback](NOTIFICATION_CONTENT.md#transport-fallback-and-privacy) also
+carries `transport`, which says what that step did with the pushed body:
+
+- `encryptedFlag`: the push was marked `encrypted`, so the fallback replaced the body.
+- `blankBody`: the body was empty or whitespace, so the fallback replaced it.
+- `legacyPlaceholder`: the body was a recognized encryption placeholder with no
+  `encrypted` flag, so the fallback replaced it.
+- `preservedFallbackText`: the push's own text was kept and reads the same as the
+  fallback wording used for that push. The alert looks like a fallback, but the
+  text came from the server.
+- `preservedText`: the push's own text was kept (quoted lines dropped) and differs
+  from that wording.
+
+With a `preview` decision, the archive text then replaced that body. A server's
+generic wording in another language than the one used for the push counts as
+`preservedText`. `received`, `wrongAccount`, `ownRoomMessage` and widget entries
+carry no category: no fallback applies to them. Entries recorded by an earlier
+version have none either, so past alerts stay unexplained.
+
 ## Widget refusal categories and current observations
 
 Historical `widgetAccountMismatch` remains available. Future refusals also record
@@ -62,7 +126,7 @@ entries retroactively.
 
 The existing voluntary export also adds a current-observation group to its
 **temporary share copy**, not to another persistent log or the stored journal.
-The existing five fields are unchanged. `widgetSnapshotBegin` and
+Its entries use the existing fields. `widgetSnapshotBegin` and
 `widgetSnapshotEnd` delimit the group under one fresh random `correlation`.
 Each intervening entry contains one closed `decision` and its observation `time`.
 There is no `snapshot` field, account value, identity hash or free-text error.
@@ -115,9 +179,12 @@ source revision. Physical iPhone qualification remains separate.
   The same family exercises shared-file app deduplication, same-total membership reconciliation,
   concurrent badge increments, late reads, rejected stale app frames and refused writer locks.
 - `FLUUX_DIAGNOSTIC_RESULTS=/absolute/path/outside/project npm run test:ios-diagnostic`:
-  creates a disposable unsigned simulator, presents the production native share
-  helper, cancels without sending, and verifies temporary-copy deletion. This
-  isolated native fixture is not the full Fluux application or a real APNs burst.
+  creates a disposable unsigned iPhone 17 Pro simulator, presents the production
+  native share helper, and checks that cancelling without a destination removes
+  the temporary copy it created. By default it uses iOS 26.5. To run on iOS 27.2,
+  also set `FLUUX_DIAGNOSTIC_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS-27-2`.
+  The chosen runtime must be installed and support iPhone 17 Pro. This isolated
+  fixture is not the full Fluux application or a real APNs burst.
 - `npm exec -w @xmpp/fluux -- vitest run src/components/settings-components/IosNotificationsCard.test.tsx`:
   voluntary native command, offline/permission-denied availability, disabled busy
   state and generic retryable failure. No device account is needed.

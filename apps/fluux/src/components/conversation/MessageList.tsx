@@ -81,6 +81,7 @@ import { Tooltip } from '../Tooltip'
 import { MessageSelectionBar } from './MessageSelectionBar'
 import { findResidentRowIndex, lastVisibleRowId, messageRowId, messageRowKey, messageRowKeys, messageRowReceipt, messageRowRefFromRowId } from './messageRowIdentity'
 import { useArrivalJump } from './useArrivalJump'
+import { useArrivalOverlap } from './useArrivalOverlap'
 import { ForwardMessageProvider } from './forwardMessageContext'
 import { CollapsedThreadTimelineContext, FoldedThreadReadContext, ThreadUnderlayCoveredContext } from './threadUnderlayContext'
 import type { ExplicitTargetRedirect } from './explicitTargetBrowserAdapter'
@@ -152,6 +153,7 @@ export function MessageList<T extends BaseMessage>({
     firstNewIsProvisional: firstNewMessageIsProvisional = false,
     firstNewCount: firstNewMessageCount,
     readPointerRow,
+    openingReadAnchor,
     unreadCount,
     onSeen: onMessageSeen,
     onFocusedVisibleRows,
@@ -178,6 +180,7 @@ export function MessageList<T extends BaseMessage>({
   const isLoading = !!loadingState
   // Detect render loops before they freeze the UI
   detectRenderLoop('MessageList', messageIngressVersion)
+  useArrivalOverlap(conversationId)
 
   // The numerator of the render rates, counted in the render body rather than an
   // effect. An effect with no dependency array would survive dead-code elimination
@@ -201,7 +204,8 @@ export function MessageList<T extends BaseMessage>({
   // splits the cost into React commit vs browser layout/paint in fluux.log.
   useRenderCostProbe('MessageList', () => `rows=${messages.length}, conversation=${conversationId}`)
 
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const copyLocale = i18n?.resolvedLanguage || 'en'
 
   // --------------------------------------------------------------------------
   // MESSAGE PROCESSING
@@ -265,6 +269,14 @@ export function MessageList<T extends BaseMessage>({
     const index = findMessageRowIndex(canonicalRows, readPointerRow)
     return messageRowId(index === -1 ? readPointerRow : canonicalRows[index])
   }, [canonicalRows, readPointerRow])
+  // Keep the canonical handle for read arbitration; a folded anchor can be projected for
+  // placement without equating the displayed row with the synced read pointer.
+  const syncedAnchor = useMemo(() => {
+    if (!openingReadAnchor) return undefined
+    const index = findMessageRowIndex(canonicalRows, openingReadAnchor.row)
+    if (index === -1) return undefined
+    return { conversationId: openingReadAnchor.conversationId, messageId: getMessageId(canonicalRows[index]) }
+  }, [canonicalRows, openingReadAnchor])
   // Signature of every in-place row-height change across the window — a reaction, a link-preview or
   // attachment fastening, a correction, a retraction. Drives an instant bottom re-pin while the
   // reader is sticked to the bottom, so the growth is absorbed above (previous messages scroll up)
@@ -519,9 +531,8 @@ export function MessageList<T extends BaseMessage>({
     }
   }, [virtualized])
 
-  // Ref-backed so FloatingDateHeader subscribes once. Reads the live virtualizer
-  // window + scrollTop each call; returns null to suppress (separator at top / no
-  // date above). MessageList itself does not re-render on scroll.
+  // Read the live virtualizer window from a stable callback so changes to the
+  // rows do not restart the date listener. A separator at the top hides the pill.
   const getTopVisibleDateRef = useRef<() => string | null>(() => null)
   useLayoutEffect(() => {
     getTopVisibleDateRef.current = () => {
@@ -532,6 +543,8 @@ export function MessageList<T extends BaseMessage>({
     }
   }, [activeVirtualizer, virtualItems])
   const getTopDate = useCallback(() => getTopVisibleDateRef.current(), [])
+  const unreadDividerLabelRef = useRef<HTMLSpanElement>(null)
+  const refreshUnreadOverlapRef = useRef<(() => void) | null>(null)
 
   // Expose virtualizer offset lookup for Playwright test assertions (invariant-1).
   // Allows tests to check anchor position without requiring the row to be in the DOM window.
@@ -582,6 +595,7 @@ export function MessageList<T extends BaseMessage>({
   const cancelInteractionRef = useRef<() => void>(() => {})
   const {
     beginInteractionHold,
+    activateInteractionQuickReaction,
     releaseInteractionHold,
     setInteractionMenuOpen,
     interactionMenuOpen,
@@ -619,6 +633,7 @@ export function MessageList<T extends BaseMessage>({
       hiddenRowsKey: collapsed.hiddenRowsKey,
     } : undefined,
     readPointerId,
+    syncedAnchor,
     clearFirstNewMessageId,
     targetMessageId,
     onTargetMessageConsumed,
@@ -650,6 +665,7 @@ export function MessageList<T extends BaseMessage>({
     conversationId,
     enabled: !staticMode,
     begin: beginInteractionHold,
+    activateQuickReaction: activateInteractionQuickReaction,
     release: releaseInteractionHold,
     menuChanged: setInteractionMenuOpen,
   })
@@ -817,11 +833,11 @@ export function MessageList<T extends BaseMessage>({
 
   // Store-backed copy is virtualized-only: when off-screen rows are unmounted, a
   // spanning selection is reconstructed from `deduplicatedMessages` via the caller's
-  // faithful formatter. Passing `undefined` on the flag-OFF path keeps the legacy
-  // pure-DOM copy behavior byte-for-byte unchanged.
+  // faithful formatter. The non-virtualized list collects the same metadata from the DOM.
   useMessageCopyFormatter({
     containerRef: scrollContainerRef,
-    enabled: !isolated, // Thread previews keep the exact browser selection.
+    locale: copyLocale,
+    enabled: !staticMode, // Previews keep the exact browser selection.
     messages: virtualized ? deduplicatedMessages : undefined,
     formatForCopy: virtualized ? formatMessageForCopy : undefined,
   })
@@ -882,6 +898,7 @@ export function MessageList<T extends BaseMessage>({
       formatForCopy: formatMessageForCopy,
       getMessageId,
       conversationId,
+      locale: copyLocale,
       enabled: !staticMode,
     })
 
@@ -954,7 +971,7 @@ export function MessageList<T extends BaseMessage>({
           >
             {renderGapMarkers(msg)}
             {item.isFirstNew && (
-              <NewMessageMarker count={dividerCount} provisional={firstNewMessageIsProvisional} />
+              <NewMessageMarker count={dividerCount} provisional={firstNewMessageIsProvisional} labelRef={unreadDividerLabelRef} />
             )}
             <RegionErrorBoundary region="message" variant="message" resetKey={msg}>{renderMessage(msg, item.indexInGroup, item.groupMessages, item.isFirstNew, handleMediaLoad)}</RegionErrorBoundary>
           </div>
@@ -1009,9 +1026,12 @@ export function MessageList<T extends BaseMessage>({
     }
   }
 
-  // Committed row offsets can move a date pill without resizing it or the spacer.
+  // Committed row offsets can move the unread label or an inline date pill without scrolling.
   useLayoutEffect(() => {
-    if (virtualized) refreshDatePillsCoveredByFind(scrollContainerRef.current)
+    if (virtualized) {
+      refreshUnreadOverlapRef.current?.()
+      refreshDatePillsCoveredByFind(scrollContainerRef.current)
+    }
   })
 
   return (
@@ -1155,12 +1175,13 @@ export function MessageList<T extends BaseMessage>({
         {hasContent && <div aria-hidden="true" data-scroll-fade className="message-scroll-fade" />}
       </div>
 
-      {/* Floating date pill: shown while the reader is away from the newest messages. It yields
-          the top-center slot to the jump-to-last-read pill below. */}
+      {/* At the top-center slot the date yields to the inline unread label or the jump pill. */}
       {virtualized && hasContent && (
         <FloatingDateHeader
           scrollerRef={scrollContainerRef}
           getTopDate={getTopDate}
+          unreadDividerLabelRef={firstNewRowId ? unreadDividerLabelRef : undefined}
+          refreshUnreadOverlapRef={refreshUnreadOverlapRef}
           suppressed={!!firstNewRowId && markerAboveViewport}
           onSelect={onJumpToDate}
         />

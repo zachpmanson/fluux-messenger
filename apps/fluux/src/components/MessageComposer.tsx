@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, useId, Suspense, lazy, type ReactNode, type RefObject, type Ref, useImperativeHandle } from 'react'
 import { useTranslation } from 'react-i18next'
 import { detectRenderLoop, notifyUserInput } from '@/utils/renderLoopDetector'
-import { Send, Smile, Paperclip, Reply, X, Pencil, Loader2, Image, FileText, Trash2, BarChart3, Plus, Lock, Shield, ShieldCheck, ShieldAlert, Terminal } from 'lucide-react'
+import { Send, Smile, Paperclip, Reply, X, Pencil, Image, FileText, Trash2, BarChart3, Plus, Lock, Shield, ShieldCheck, ShieldAlert, Terminal } from 'lucide-react'
 import { useClickOutside, useEmojiAutocomplete } from '@/hooks'
 import { useFloatingLayerBounds } from '@/hooks/useFloatingLayerBounds'
 import { EmojiAutocompleteMenu } from './composer/EmojiAutocompleteMenu'
@@ -74,7 +74,7 @@ function restoreTextareaCursor(
 // focus affordance now, so the textarea's inner outline would be a doubled ring.
 // The action buttons keep their outlines for keyboard navigation.
 // Default to overflow-y-hidden: a scrollbar is only meaningful once the content
-// reaches the 8-line cap. resizeToContent() flips overflow-y to `auto` at max
+// reaches the 50vh cap. resizeToContent() flips overflow-y to `auto` at max
 // height. Starting at `auto` makes Blink (mobile Brave) paint a scrollbar track
 // for even a single line, since the integer height we write can round below the
 // fractional content height. Desktop WebKit hides this behind overlay scrollbars.
@@ -99,8 +99,10 @@ export const MESSAGE_INPUT_OVERLAY_CLASSES = 'text-transparent placeholder:text-
 
 /** Composer line box, in px. Must match the `.message-input` line-height (index.css). */
 const COMPOSER_LINE_HEIGHT = 24
-/** Text lines the composer grows to before it starts scrolling. */
-const COMPOSER_MAX_LINES = 8
+/** The composer grows to at most this share of the viewport height (50vh)
+ * before it starts scrolling. Must match the `.message-input` max-height
+ * in index.css. */
+const COMPOSER_MAX_HEIGHT_VH = 50
 
 export interface ReplyInfo {
   id: string
@@ -145,6 +147,9 @@ interface UploadState {
   progress: number
   error: string | null
   clearError: () => void
+  /** The file being uploaded. */
+  file?: File
+  cancel?: () => void
 }
 
 export type { ComposerAutocompleteAriaProps }
@@ -192,8 +197,6 @@ interface MessageComposerProps {
   /** Do not offer the attachment/poll drawer. */
   hideAttachmentControls?: boolean
   inputLabel?: string
-  /** Send easter egg animation */
-  onSendEasterEgg?: (animation: string) => void
   /** Callback to open poll creator — when set, shows a poll button in the toolbar */
   onCreatePoll?: () => void
   /** Send typing notification */
@@ -232,6 +235,8 @@ interface MessageComposerProps {
   attachmentDisabledReason?: string
   /** Pending attachment staged for sending */
   pendingAttachment?: PendingAttachment | null
+  /** Private room drafts cannot be reopened as ordinary drafts. */
+  privateDraft?: boolean
   /** Callback to remove pending attachment */
   onRemovePendingAttachment?: () => void
   /** Choose between a large photo's reduced copy and its original */
@@ -312,6 +317,7 @@ export function MessageComposer({
   attachmentDisabledReason,
   isUploadSupported = false,
   pendingAttachment,
+  privateDraft,
   onRemovePendingAttachment,
   onChoosePhoto,
   disabled = false,
@@ -372,6 +378,18 @@ export function MessageComposer({
   const submitting = useRef(false)
   // A large photo still being prepared, failed, or too large for the server cannot be sent yet.
   const photoBlocked = !editingMessage && photoBlocksSend(pendingAttachment, encryptionState?.kind === 'encrypted')
+  // The staged file can differ from the uploading one: switching conversation drops
+  // the preview while the upload runs on, and another file can be staged after it.
+  const uploadingPreview = !!uploadState?.isUploading && !editingMessage && !!pendingAttachment && pendingAttachment.file === uploadState.file
+  const cancelUploadButton = uploadState?.isUploading && uploadState.cancel ? (
+    <button
+      type="button"
+      onClick={uploadState.cancel}
+      className="px-2 py-1 rounded text-xs font-medium text-fluux-muted hover:text-fluux-error hover:bg-fluux-hover transition-colors flex-shrink-0"
+    >
+      {t('upload.cancelUpload')}
+    </button>
+  ) : null
   const sendDisabled = readOnly || sendGated || photoBlocked
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const [editAttachmentRemoved, setEditAttachmentRemoved] = useState(false)
@@ -463,8 +481,8 @@ export function MessageComposer({
   const pausedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const composingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Track which message we've already populated for editing
-  const lastEditedRowIdRef = useRef<string | null>(null)
+  const lastEditedRowIdRef = useRef<string | undefined>(undefined)
+  const pendingEditPlacement = useRef<string | undefined>(undefined)
 
   // Expose imperative handle
   useImperativeHandle(ref, () => ({
@@ -519,22 +537,33 @@ export function MessageComposer({
     }
   }, [])
 
-  // Populate input when editing starts (only when a NEW message is being edited)
-  useEffect(() => {
-    if (editingMessage && (editingMessage.rowId ?? editingMessage.id) !== lastEditedRowIdRef.current) {
-      lastEditedRowIdRef.current = editingMessage.rowId ?? editingMessage.id
-      setText(editingMessage.body)
-      setEditAttachmentRemoved(false) // Reset attachment removal state
-      // Focus and move cursor to end
-      restoreTextareaCursor(inputRef, editingMessage.body, editingMessage.body.length)
-    } else if (!editingMessage) {
-      // Reset when editing is cancelled
-      lastEditedRowIdRef.current = null
+  const editBody = editingMessage?.body
+  useLayoutEffect(() => {
+    let placement = pendingEditPlacement.current
+    pendingEditPlacement.current = undefined
+    if (editedRowId !== lastEditedRowIdRef.current) {
+      lastEditedRowIdRef.current = editedRowId
       setEditAttachmentRemoved(false)
+      placement = editBody
+      if (placement !== undefined) {
+        setText(placement)
+        if (placement !== text) {
+          pendingEditPlacement.current = placement
+          return
+        }
+      }
     }
-  }, [editingMessage, setText])
 
-  // Auto-resize textarea based on content (1-8 lines).
+    // The room editor applies the new value in its child layout effect. Place
+    // the caret in that commit, using the editor's possibly normalized value.
+    const input = inputRef.current
+    if (placement === undefined || text !== placement || !input) return
+    const end = input.value.length
+    input.focus()
+    input.setSelectionRange(end, end)
+  }, [editedRowId, editBody, setText, text])
+
+  // Auto-resize textarea based on content (1 line → 50vh).
   // Kept identity-stable (refs for the callback prop) so the width observer
   // below doesn't re-subscribe on parent re-renders.
   const onInputResizeRef = useRef(onInputResize)
@@ -573,7 +602,12 @@ export function MessageComposer({
     // overflow:hidden box with no scrollbar to explain it.
     const paddingBlock = paddingBlockRef.current
     const minHeight = COMPOSER_LINE_HEIGHT + paddingBlock
-    const maxHeight = COMPOSER_LINE_HEIGHT * COMPOSER_MAX_LINES + paddingBlock
+    // 50vh cap, expressed in px so it stays in the same coordinate system as
+    // `scrollHeight` (which is padding-inclusive). Unrounded (like CSS vh) so
+    // the JS cap and the `.message-input` CSS max-height stay exactly in sync —
+    // CSS must never sit below the JS cap or the last line gets clipped.
+    const maxHeight =
+      window.innerHeight * (COMPOSER_MAX_HEIGHT_VH / 100) + paddingBlock
 
     const value = textarea.value
     const prev = prevValueRef.current
@@ -641,7 +675,7 @@ export function MessageComposer({
   // Re-measure when the textarea's WIDTH changes. The [text] effect alone is
   // not enough: a measurement taken while the layout is transiently narrow
   // (window size restored at startup, sidebar drag, viewport resize) wraps the
-  // content, clamps the height at the 8-line max, and the wrong height then
+  // content, clamps the height at the 50vh max, and the wrong height then
   // sticks until the next keystroke. Width-guarded so our own style.height
   // writes (which also fire the observer) don't re-measure; no React state is
   // touched, so this never causes re-renders.
@@ -668,6 +702,23 @@ export function MessageComposer({
     })
     observer.observe(textarea)
     return () => observer.disconnect()
+  }, [resizeToContent])
+
+  // Re-measure when the VIEWPORT HEIGHT changes: the 50vh cap is a fraction of
+  // the viewport, so a window resize / mobile keyboard / browser chrome change
+  // that alters innerHeight moves the ceiling the composer may grow to even
+  // though the textarea's width (and thus the width observer above) is
+  // unchanged. Height-gated so scrollbars/toolbars that don't touch innerHeight
+  // stay cheap; the gate mirrors the width observer's guard.
+  useEffect(() => {
+    let lastHeight = window.innerHeight
+    const onResize = () => {
+      if (window.innerHeight === lastHeight) return
+      lastHeight = window.innerHeight
+      resizeToContent(true)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
   }, [resizeToContent])
 
   // Control character filtering (Tauri macOS arrow-key bug) is handled by
@@ -953,11 +1004,13 @@ export function MessageComposer({
       }
     }
 
-    // Native fallback: on Tauri (especially Linux/WebKitGTK), the web clipboard API
-    // may not expose image data. Try reading from the native system clipboard.
     const types = clipboardData.types || []
     const hasTextContent = types.includes('text/plain') || types.includes('text/html')
-    if (!hasTextContent) {
+    // Safari’s share sheet can expose only a URL. Let the iOS editor insert it.
+    const isIosLink = types.includes('text/uri-list') && platform().os === 'ios'
+    // Native fallback: on Tauri (especially Linux/WebKitGTK), the web clipboard API
+    // may not expose image data. Try reading from the native system clipboard.
+    if (!hasTextContent && !isIosLink) {
       e.preventDefault()
       void pasteNativeImage(selectFile)
     }
@@ -1042,7 +1095,11 @@ export function MessageComposer({
   const keyChanged = enc?.kind === 'blocked'
 
   return (
-    <form onSubmit={handleSubmit} className={`composer-form px-4 ${platform().os === 'ios' ? 'pb-safe-2' : 'pb-safe'} relative`}>
+    <form
+      onSubmit={handleSubmit}
+      data-block-conversation-close={!!(editingMessage || privateDraft || pendingAttachment || uploadState?.isUploading || showAttachMenu || showEmojiPicker || isEmojiAutocompleteActive || hasExternalOverlay) || undefined}
+      className={`composer-form px-4 ${platform().os === 'ios' ? 'pb-safe-2' : 'pb-safe'} relative`}
+    >
       {/* Custom content above input (e.g., mention autocomplete) */}
       {aboveInput}
 
@@ -1191,16 +1248,27 @@ export function MessageComposer({
               </p>
             )}
           </div>
-          <Tooltip content={t('chat.removeAttachment')} position="top">
-            <button
-              type="button"
-              onClick={onRemovePendingAttachment}
-              className="p-1 text-fluux-muted hover:text-fluux-error transition-colors flex-shrink-0"
-              aria-label={t('chat.removeAttachment')}
-            >
-              <X className="size-4" />
-            </button>
-          </Tooltip>
+          {uploadingPreview ? cancelUploadButton : (
+            <Tooltip content={t('chat.removeAttachment')} position="top">
+              <button
+                type="button"
+                onClick={onRemovePendingAttachment}
+                className="p-1 text-fluux-muted hover:text-fluux-error transition-colors flex-shrink-0"
+                aria-label={t('chat.removeAttachment')}
+              >
+                <X className="size-4" />
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      )}
+
+      {!uploadingPreview && cancelUploadButton && (
+        <div className="px-3 py-1 flex items-center gap-2 border-b border-fluux-border">
+          <p className="text-xs text-fluux-muted flex-1 min-w-0 truncate">
+            {t('upload.uploadingFile', { name: uploadState?.file?.name ?? '' })}
+          </p>
+          {cancelUploadButton}
         </div>
       )}
 
@@ -1251,10 +1319,19 @@ export function MessageComposer({
         {/* Attach menu — combines attachment + poll into a single "+" button */}
         <div className="relative [grid-area:add] composer-drawer-item" ref={attachMenuRef} onMouseDown={keepDrawerOpenOnPress}>
           {uploadState?.isUploading ? (
-            /* During upload, show spinner directly instead of the menu toggle */
             <button type="button" disabled className="p-3 text-fluux-brand">
               <div className="relative size-5 flex items-center justify-center">
-                <Loader2 className="size-5 animate-spin" />
+                {/* No animation: an animated icon costs processor time for the whole upload (#2195). */}
+                <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" data-testid="upload-ring">
+                  <circle cx="12" cy="12" r="10" opacity="0.25" />
+                  {uploadState.progress > 0 && (
+                    <circle
+                      cx="12" cy="12" r="10" pathLength="100" transform="rotate(-90 12 12)" data-testid="upload-ring-fill"
+                      // A 100-long dash leaves a hairline seam at the top, so a full ring is undashed.
+                      strokeDasharray={uploadState.progress < 100 ? `${uploadState.progress} 100` : undefined}
+                    />
+                  )}
+                </svg>
                 <span className="absolute text-[8px] font-bold">
                   {uploadState.progress}
                 </span>
