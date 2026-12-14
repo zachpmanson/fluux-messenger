@@ -55,6 +55,11 @@ describe('AppearanceSettings', () => {
     expect(state.collapseThreads).toBe(false)
     render(<AppearanceSettings />)
     const toggle = screen.getByRole('switch', { name: 'settings.collapseThreads' })
+    const longRow = screen.getByText('settings.collapseLongMessagesDescription').parentElement!
+    const threadRow = screen.getByText('settings.collapseThreadsDescription').parentElement!
+    expect(threadRow.parentElement).toBe(longRow.parentElement)
+    expect(threadRow).toContainElement(toggle)
+    expect(longRow).not.toContainElement(toggle)
     expect(toggle).not.toBeChecked()
     fireEvent.click(toggle)
     expect(toggle).toBeChecked()

@@ -346,9 +346,19 @@ export function AppearanceSettings() {
             </p>
           </div>
 
-          <SettingsRow label={t('settings.collapseThreads')} description={t('settings.collapseThreadsDescription')}>
-            <Toggle checked={collapseThreads} onChange={setCollapseThreads} aria-label={t('settings.collapseThreads')} />
-          </SettingsRow>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <label className="text-sm font-medium text-fluux-text">{t('settings.collapseThreads')}</label>
+              <Toggle
+                checked={collapseThreads}
+                onChange={setCollapseThreads}
+                aria-label={t('settings.collapseThreads')}
+              />
+            </div>
+            <p className="text-xs text-fluux-muted">
+              {t('settings.collapseThreadsDescription')}
+            </p>
+          </div>
 
           {/* Contact status message */}
           <div className="space-y-3">
