@@ -70,16 +70,19 @@ export const AppBar = memo(function AppBar({ onOpenPinned }: AppBarProps = {}) {
 
   // The bar's own width decides how many chips fit; the viewport is not enough in a resizable window.
   const [barEl, setBarEl] = useState<HTMLDivElement | null>(null)
+  const [stampEl, setStampEl] = useState<HTMLSpanElement | null>(null)
   const [barWidth, setBarWidth] = useState(0)
   useLayoutEffect(() => {
     if (!barEl) return
-    const measure = () => setBarWidth(barEl.getBoundingClientRect().width)
+    // The deployment date arrives after the initial revision-only render.
+    const measure = () => setBarWidth(barEl.getBoundingClientRect().width - (stampEl?.getBoundingClientRect().width ?? 0))
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(measure)
     observer.observe(barEl)
+    if (stampEl) observer.observe(stampEl)
     return () => observer.disconnect()
-  }, [barEl])
+  }, [barEl, stampEl])
 
   // Read at render time (not module scope) so a test can state a host per case.
   const { shell, os, overlaysNativeWindowControls } = platform()
@@ -201,8 +204,7 @@ export const AppBar = memo(function AppBar({ onOpenPinned }: AppBarProps = {}) {
           // A bar that has not been measured (zero width) folds nothing: there is no layout to fit.
           availableWidth={barWidth > 0
             ? chipsAvailableWidth({
-                // Leave room for the web deployment date, revision and gap.
-                barWidth: barWidth - (!isDesktopShell && deployRevision ? 160 : 0),
+                barWidth,
                 paddingStart: needsTrafficLightInset ? TRAFFIC_LIGHT_INSET : 8,
                 paddingEnd: reservesWindowControls ? WINDOW_CONTROLS_WIDTH : 8,
                 hasPalettePill: !isTitleBar,
@@ -216,8 +218,10 @@ export const AppBar = memo(function AppBar({ onOpenPinned }: AppBarProps = {}) {
       ) : (
         /* Global command palette (⌘K) — a plain shortcut pill. Deliberately
            not a magnifier, so it doesn't read as the sidebar's message search. */
-        <div className="flex flex-1 items-center justify-end gap-3">
-          {!isDesktopShell && deployRevision && <DeployStamp revision={deployRevision} />}
+        <div className="flex flex-1 items-center justify-end">
+          {!isDesktopShell && deployRevision && (
+            <span ref={setStampEl} className="inline-flex shrink-0 pe-3"><DeployStamp revision={deployRevision} /></span>
+          )}
           {/* transition-[background-color], not transition-colors: only the fill
               changes on hover. Transitioning border-color makes the full-opacity
               fluux-bg border lag the instant theme-variable swap, so the stale
