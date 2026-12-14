@@ -1015,6 +1015,8 @@
         "compact": "Kompaktno",
         "densityComfortableDescription": "Prostorna razporeditev in večji avatarji.",
         "densityCompactDescription": "Tesnejša razporeditev za prikaz več vsebine na zaslonu.",
+        "collapseThreads": "Strni odgovore v nitih",
+        "collapseThreadsDescription": "Prvo sporočilo prikaži v glavnem pogovoru, odgovore pa le v podoknu niti. Velja za sobe in neposredna sporočila.",
         "collapseLongMessages": "Strni dolga sporočila",
         "collapseLongMessagesDescription": "Prikaži začetek dolgih sporočil z gumbom »Pokaži več«. Izklopite, da se vedno prikaže celotno sporočilo.",
         "contactStatusMessage": "Prikaži sporočila o stanju",

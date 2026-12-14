@@ -1009,6 +1009,8 @@
         "compact": "Kompakt",
         "densityComfortableDescription": "Rummeligt mellemrum og større avatarer.",
         "densityCompactDescription": "Tættere mellemrum så mere passer på skærmen.",
+        "collapseThreads": "Fold svar i tråde sammen",
+        "collapseThreadsDescription": "Vis den første besked i hovedsamtalen og svarene kun i trådpanelet. Gælder både rum og direkte beskeder.",
         "collapseLongMessages": "Fold lange beskeder sammen",
         "collapseLongMessagesDescription": "Vis starten af lange beskeder med en knap 'Vis mere'. Slå fra for altid at vise hele beskeden.",
         "contactStatusMessage": "Vis statusbeskeder",

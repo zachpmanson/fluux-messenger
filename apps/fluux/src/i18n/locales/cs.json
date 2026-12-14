@@ -1015,6 +1015,8 @@
         "compact": "Kompaktní",
         "densityComfortableDescription": "Prostorné odsazení a větší avatary.",
         "densityCompactDescription": "Těsnější odsazení pro zobrazení více obsahu na obrazovce.",
+        "collapseThreads": "Sbalit odpovědi ve vláknech",
+        "collapseThreadsDescription": "První zprávu zobrazit v hlavní konverzaci a odpovědi pouze na panelu vlákna. Platí pro místnosti i přímé zprávy.",
         "collapseLongMessages": "Sbalit dlouhé zprávy",
         "collapseLongMessagesDescription": "Zobrazit začátek dlouhých zpráv s tlačítkem „Zobrazit více“. Vypnutím vždy zobrazíte celou zprávu.",
         "contactStatusMessage": "Zobrazovat stavové zprávy",

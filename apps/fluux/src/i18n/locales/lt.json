@@ -1013,6 +1013,8 @@
         "compact": "Kompaktiškas",
         "densityComfortableDescription": "Erdvus tarpas ir didesni avatarai.",
         "densityCompactDescription": "Tankesnis tarpas, kad daugiau tilptų ekrane.",
+        "collapseThreads": "Sutraukti atsakymus gijose",
+        "collapseThreadsDescription": "Pirmąją žinutę rodyti pagrindiniame pokalbyje, o atsakymus – tik gijos skydelyje. Taikoma kambariams ir tiesioginėms žinutėms.",
         "collapseLongMessages": "Sutraukti ilgas žinutes",
         "collapseLongMessagesDescription": "Rodyti ilgų žinučių pradžią su mygtuku „Rodyti daugiau“. Išjunkite, kad visada būtų rodoma visa žinutė.",
         "contactStatusMessage": "Rodyti būsenos pranešimus",

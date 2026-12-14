@@ -1011,6 +1011,8 @@
         "compact": "Kompaktno",
         "densityComfortableDescription": "Prostrani razmak i veći avatari.",
         "densityCompactDescription": "Manji razmak kako bi se više prikazalo na zaslonu.",
+        "collapseThreads": "Sažmi odgovore u nitima",
+        "collapseThreadsDescription": "Prikaži prvu poruku u glavnom razgovoru, a odgovore samo na ploči niti. Vrijedi za sobe i izravne poruke.",
         "collapseLongMessages": "Sažmi duge poruke",
         "collapseLongMessagesDescription": "Prikaži početak dugih poruka s gumbom \"Prikaži više\". Isključite za uvijek prikaz cijele poruke.",
         "contactStatusMessage": "Prikaži statusne poruke",

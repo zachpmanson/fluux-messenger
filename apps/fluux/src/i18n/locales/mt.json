@@ -1017,6 +1017,8 @@
         "compact": "Kompatt",
         "densityComfortableDescription": "Spazju ġeneruż u avatars akbar.",
         "densityCompactDescription": "Spazju idjaq biex jidhru aktar fuq l-iskrin.",
+        "collapseThreads": "Aħbi t-tweġibiet fis-sensieli",
+        "collapseThreadsDescription": "Uri l-ewwel messaġġ fil-konverżazzjoni ewlenija u t-tweġibiet fil-pannell tas-sensiela biss. Japplika għall-kmamar u l-messaġġi diretti.",
         "collapseLongMessages": "Aħbi messaġġi twal",
         "collapseLongMessagesDescription": "Uri l-bidu ta' messaġġi twal b'buttuna \"Uri aktar\". Itfih biex dejjem turi l-messaġġ sħiħ.",
         "contactStatusMessage": "Uri l-messaġġi tal-istat",

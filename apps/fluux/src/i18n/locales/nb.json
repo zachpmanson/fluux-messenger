@@ -1009,6 +1009,8 @@
         "compact": "Kompakt",
         "densityComfortableDescription": "Romslig mellomrom og større avatarer.",
         "densityCompactDescription": "Tettere mellomrom slik at mer får plass på skjermen.",
+        "collapseThreads": "Skjul svar i tråder",
+        "collapseThreadsDescription": "Vis den første meldingen i hovedsamtalen og svarene bare i trådpanelet. Gjelder både rom og direktemeldinger.",
         "collapseLongMessages": "Skjul lange meldinger",
         "collapseLongMessagesDescription": "Vis starten på lange meldinger med en «Vis mer»-knapp. Slå av for alltid å vise hele meldingen.",
         "contactStatusMessage": "Vis statusmeldinger",

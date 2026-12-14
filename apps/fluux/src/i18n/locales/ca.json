@@ -1013,6 +1013,8 @@
         "compact": "Compacte",
         "densityComfortableDescription": "Espaiat ampli i avatars més grans.",
         "densityCompactDescription": "Espaiat més estret per mostrar més contingut a la pantalla.",
+        "collapseThreads": "Plega les respostes dels fils",
+        "collapseThreadsDescription": "Mostra el primer missatge a la conversa principal i les respostes només al tauler del fil. S’aplica a les sales i als missatges directes.",
         "collapseLongMessages": "Plega missatges llargs",
         "collapseLongMessagesDescription": "Mostra l'inici dels missatges llargs amb un botó «Mostra'n més». Desactiva-ho per mostrar sempre el missatge complet.",
         "contactStatusMessage": "Mostra els missatges d'estat",

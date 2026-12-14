@@ -1014,6 +1014,8 @@
         "compact": "Compacto",
         "densityComfortableDescription": "Espaçamento amplo e avatares maiores.",
         "densityCompactDescription": "Espaçamento menor para exibir mais na tela.",
+        "collapseThreads": "Recolher respostas nos tópicos",
+        "collapseThreadsDescription": "Mostrar a primeira mensagem na conversa principal e as respostas apenas no painel do tópico. Aplica-se a salas e mensagens diretas.",
         "collapseLongMessages": "Recolher mensagens longas",
         "collapseLongMessagesDescription": "Mostrar o início de mensagens longas com um botão «Mostrar mais». Desative para mostrar sempre a mensagem completa.",
         "contactStatusMessage": "Mostrar mensagens de estado",
