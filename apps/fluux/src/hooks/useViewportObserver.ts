@@ -40,6 +40,8 @@ interface UseViewportObserverOptions {
   readRevision?: unknown
   /** Independent focused-view evidence; never flushed during conversation teardown. */
   onVisibleRows?: (rowIds: readonly string[], isCurrent: () => boolean) => void
+  /** DM receipts measure the bubble, not adjacent controls in the row wrapper. */
+  focusedRowTarget?: 'row' | 'bubble'
   /** Whether the observer is active (e.g., skip while loading) */
   enabled?: boolean
   /** A covered timeline cannot publish or flush either kind of read evidence. */
@@ -53,6 +55,7 @@ export function useViewportObserver({
   canReportRow,
   readRevision,
   onVisibleRows,
+  focusedRowTarget = 'row',
   enabled = true,
   suspended = false,
 }: UseViewportObserverOptions) {
@@ -195,10 +198,14 @@ export function useViewportObserver({
       const viewport = scrollContainer.getBoundingClientRect()
       const rows = new Map<string, number>()
       for (const entry of visibleEntries.values()) {
-        const element = (entry.target as HTMLElement).closest<HTMLElement>('[data-message-row-id]')
-        const rowId = element?.dataset.messageRowId
-        if (!rowId || !element?.isConnected || rows.has(rowId)) continue
-        const rect = element.getBoundingClientRect()
+        const target = entry.target as HTMLElement
+        const row = target.closest<HTMLElement>('[data-message-row-id]')
+        const rowId = row?.dataset.messageRowId
+        if (!rowId || !row?.isConnected || rows.has(rowId)) continue
+        // Both the row and MessageBubble are observed. A visible history-gap
+        // control or unread divider can intersect the row without showing the bubble.
+        if (focusedRowTarget === 'bubble' && target === row) continue
+        const rect = (focusedRowTarget === 'bubble' ? target : row).getBoundingClientRect()
         const overlap = Math.min(rect.bottom, viewport.bottom) - Math.max(rect.top, viewport.top)
         if (rect.height > 0 && viewport.height > 0 && overlap >= Math.min(rect.height, viewport.height) / 2) rows.set(rowId, rect.bottom)
       }
@@ -364,7 +371,7 @@ export function useViewportObserver({
       visibleEntries.clear()
       resetReporting()
     }
-  }, [conversationId, enabled, suspended, watchesViews, scrollContainerRef, reportMessageSeen, resetReporting])
+  }, [conversationId, enabled, suspended, watchesViews, focusedRowTarget, scrollContainerRef, reportMessageSeen, resetReporting])
 
   const previousReadRevision = useRef(readRevision)
   useEffect(() => {

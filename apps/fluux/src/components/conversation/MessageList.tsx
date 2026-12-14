@@ -823,6 +823,7 @@ export function MessageList<T extends BaseMessage>({
     canReportRow,
     readRevision: collapsed ? readPointerRow : focusedPaneObserver?.revision,
     onVisibleRows: staticMode ? focusedPaneObserver?.onVisibleRows : onFocusedVisibleRows ? onVisibleRows : undefined,
+    focusedRowTarget: staticMode ? 'row' : readMarkers?.focusedRowTarget,
     enabled: (!staticMode || !!focusedPaneObserver) && !isLoading && messages.length > 0,
     suspended: readEvidenceSuspended,
   })

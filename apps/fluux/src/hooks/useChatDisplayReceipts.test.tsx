@@ -58,7 +58,7 @@ const current = () => true
 const rect = (top: number, height: number) => new DOMRect(0, top, 600, height)
 
 describe('useChatDisplayReceipts', () => {
-  it('does not acknowledge a newer resident DM below a synced opening anchor until its row is displayed', () => {
+  it('does not acknowledge a newer DM below a synced anchor until half of its bubble is visible', () => {
     const syncedAnchor = message('synced-anchor')
     const newer = message('after-known-gap')
     const rows = [syncedAnchor, newer]
@@ -78,35 +78,58 @@ describe('useChatDisplayReceipts', () => {
 
     const scroller = document.createElement('div')
     const [anchorEl, newerEl] = rows.map(row => {
-      const element = document.createElement('div')
-      element.dataset.messageId = row.id
-      element.dataset.messageRowId = messageRowId(row)
-      scroller.append(element)
-      return element
+      const wrapper = document.createElement('div')
+      const bubble = document.createElement('div')
+      wrapper.dataset.messageId = bubble.dataset.messageId = row.id
+      wrapper.dataset.messageRowId = messageRowId(row)
+      wrapper.append(bubble)
+      scroller.append(wrapper)
+      return { wrapper, bubble }
     })
+    const gapControl = document.createElement('button')
+    gapControl.textContent = 'Load missing history'
+    newerEl.wrapper.prepend(gapControl)
     const ref = { current: scroller }
     document.body.append(scroller)
     vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(rect(0, 400))
-    const anchorRect = vi.spyOn(anchorEl, 'getBoundingClientRect').mockReturnValue(rect(80, 60))
-    const newerRect = vi.spyOn(newerEl, 'getBoundingClientRect').mockReturnValue(rect(450, 60))
+    vi.spyOn(anchorEl.bubble, 'getBoundingClientRect').mockReturnValue(rect(80, 60))
+    const newerWrapperRect = vi.spyOn(newerEl.wrapper, 'getBoundingClientRect').mockReturnValue(rect(450, 150))
+    const newerBubbleRect = vi.spyOn(newerEl.bubble, 'getBoundingClientRect').mockReturnValue(rect(540, 60))
     const view = renderHook(() => {
       const onRows = useChatDisplayReceipts(client, peer)
       const onVisibleRows = useFocusedVisibleRows(ref, rows, onRows, true, peer)
-      useViewportObserver({ scrollContainerRef: ref, conversationId: peer, onVisibleRows })
+      useViewportObserver({ scrollContainerRef: ref, conversationId: peer, onVisibleRows, focusedRowTarget: 'bubble' })
     })
 
     try {
       expect(sendChatMarker).not.toHaveBeenCalled()
       act(() => {
-        reportIntersection([{ target: anchorEl, isIntersecting: true }, { target: newerEl, isIntersecting: false }])
+        reportIntersection([{ target: anchorEl.bubble, isIntersecting: true }, { target: newerEl.wrapper, isIntersecting: false }])
         vi.advanceTimersByTime(THROTTLE_MS)
       })
       expect(sendChatMarker).not.toHaveBeenCalled()
 
-      anchorRect.mockReturnValue(rect(-100, 60))
-      newerRect.mockReturnValue(rect(320, 60))
+      // Only the gap controls are visible; over half the wrapper is in view.
+      newerWrapperRect.mockReturnValue(rect(320, 150))
+      newerBubbleRect.mockReturnValue(rect(410, 60))
       act(() => {
-        reportIntersection([{ target: anchorEl, isIntersecting: false }, { target: newerEl, isIntersecting: true }])
+        reportIntersection([{ target: anchorEl.bubble, isIntersecting: false }, { target: newerEl.wrapper, isIntersecting: true }])
+        vi.advanceTimersByTime(THROTTLE_MS)
+      })
+      expect(sendChatMarker).not.toHaveBeenCalled()
+
+      newerWrapperRect.mockReturnValue(rect(290, 150))
+      newerBubbleRect.mockReturnValue(rect(380, 60))
+      act(() => {
+        reportIntersection([{ target: newerEl.bubble, isIntersecting: true }])
+        vi.advanceTimersByTime(THROTTLE_MS)
+      })
+      expect(sendChatMarker).not.toHaveBeenCalled()
+
+      newerWrapperRect.mockReturnValue(rect(280, 150))
+      newerBubbleRect.mockReturnValue(rect(370, 60))
+      act(() => {
+        scroller.dispatchEvent(new Event('scroll'))
         vi.advanceTimersByTime(THROTTLE_MS)
       })
       expect(sendChatMarker).toHaveBeenCalledExactlyOnceWith(peer, newer.id, 'displayed')
