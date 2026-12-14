@@ -64,6 +64,19 @@ describe('useStaticContextLanding', () => {
     expect(row.classList.contains('message-highlight-persistent')).toBe(false)
   })
 
+  it('lands a thread badge at the bottom and accounts for layout settling', () => {
+    mount({ rowId: undefined, key: 'badge-open', bottom: true })
+    runFrames()
+    expect(scroller.scrollTop).toBe(4400)
+    Object.defineProperty(scroller, 'scrollHeight', { value: 5600, configurable: true })
+    runFrames(4)
+    expect(scroller.scrollTop).toBe(5000)
+    expect(row.classList.contains('message-highlight-persistent')).toBe(false)
+    scroller.scrollTop = 1800
+    runFrames(3)
+    expect(scroller.scrollTop).toBe(1800)
+  })
+
   it('waits while the preview context is still loading, then lands once', () => {
     const { rerender } = mount({ rowId: 'row-1', key: 'result-1', holding: true })
     runFrames(3)

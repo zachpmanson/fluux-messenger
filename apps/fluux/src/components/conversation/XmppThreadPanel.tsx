@@ -1,12 +1,15 @@
 import { createContext, useContext, useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { MentionReference, RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
+import type { MentionReference, Room, RoomMessage, RoomThreadSendBlockReason } from '@fluux/sdk'
 import { useStore } from 'zustand'
 import { emptyRoomThreadDraft, type RoomThreadDrafts } from './roomThreadDrafts'
 import { MessagesSquare, X } from 'lucide-react'
 import { MessageComposer, type ComposerInputElement, type MessageComposerHandle } from '../MessageComposer'
 import { RoomComposer } from '../composer/RoomComposer'
 import { ConversationBody } from './ConversationColumn'
+import { Avatar } from '../Avatar'
+import { Tooltip } from '../Tooltip'
+import { findRoomOccupant } from './roomSenderResolution'
 import { directThreadKey, type indexDirectThreads, type indexRoomThreads, type RoomThreadReplyTarget, type ThreadMessage, type ThreadProtection, type ThreadSelection } from './xmppThread'
 
 export const OpenXmppThreadContext = createContext<{
@@ -15,41 +18,96 @@ export const OpenXmppThreadContext = createContext<{
   direct?: ReturnType<typeof indexDirectThreads> & { sendProtection?: ThreadProtection }
 } | null>(null)
 
-export function XmppThreadIndicator({ selection, keyboardSelected, rowId }: { selection: ThreadSelection; keyboardSelected: boolean; rowId: string | undefined }) {
+export type ThreadParticipantAvatar = { name: string; identifier: string; avatarUrl?: string }
+
+// Keep presentation separate so occupant/avatar updates don't invalidate every message bubble.
+type ThreadBadgeAvatars = { room?: Room; self?: ThreadParticipantAvatar; peer?: ThreadParticipantAvatar }
+type ThreadBadgeAuthor = 'self' | 'peer' | { nick: string; occupantId?: string }
+export const XmppThreadAvatarsContext = createContext<ThreadBadgeAvatars>({})
+
+function participantAvatar(author: ThreadBadgeAuthor, avatars: ThreadBadgeAvatars, conversationId: string): ThreadParticipantAvatar | undefined {
+  if (typeof author === 'string') return avatars[author]
+  const room = avatars.room?.jid === conversationId ? avatars.room : undefined
+  // Require a stable room identity to reuse an existing photo; nicks can be recycled.
+  const occupant = room?.joined && author.occupantId ? findRoomOccupant(author, room) : undefined
+  return { name: occupant?.nick ?? author.nick, identifier: author.occupantId ?? author.nick, avatarUrl: occupant?.avatar }
+}
+
+// Resolve the complete names list only when Tooltip mounts it, not for each badge render.
+function ThreadParticipantNames({ authors, conversationId }: { authors: ReadonlyMap<string, ThreadBadgeAuthor>; conversationId: string }) {
+  const avatars = useContext(XmppThreadAvatarsContext)
+  const { i18n } = useTranslation()
+  const names = Array.from(authors.values(), author => participantAvatar(author, avatars, conversationId)?.name).filter((name): name is string => !!name)
+  return <span dir="auto" className="wrap-anywhere">{new Intl.ListFormat(i18n?.language).format(names)}</span>
+}
+
+function localAvatarUrl(url: string | undefined) {
+  // Avatar decodes animated images with fetch(). Only pass already-local image data.
+  return url && /^(?:blob:|data:image\/(?:png|jpeg|gif|webp|apng);base64,)/i.test(url) ? url : undefined
+}
+
+export function XmppThreadIndicator({ selection, keyboardSelected }: { selection: ThreadSelection; keyboardSelected: boolean }) {
   const context = useContext(OpenXmppThreadContext)
+  const avatars = useContext(XmppThreadAvatarsContext)
   const { t, i18n } = useTranslation()
   if (!context) return null
 
   const open = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
-    context.open(selection, event.currentTarget, rowId)
+    context.open(selection, event.currentTarget, undefined)
   }
   // The message focus zone otherwise handles Enter as a row action.
   const stopActivationKey = (event: KeyboardEvent) => {
     if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
   }
   const label = t('chat.xmppThread.open')
-  const count = selection.type === 'groupchat'
-    ? context.room?.count(selection.threadId)
-    : context.direct?.count(directThreadKey(selection))
-  const formattedCount = count ? count.toLocaleString(i18n?.language) : undefined
-  const description = formattedCount ? `${formattedCount} · ${t('chat.xmppThread.loadedOnly')}` : undefined
-  return (
+  const threadKey = selection.type === 'groupchat' ? selection.threadId : directThreadKey(selection)
+  const index = selection.type === 'groupchat' ? context.room : context.direct
+  if (index?.jid !== selection.conversationId) return null
+  const count = index.count(threadKey)
+  const participants = selection.type === 'groupchat'
+    ? context.room?.participants(threadKey) : context.direct?.participants(threadKey)
+  const preview = participants?.preview.flatMap(({ key, author }) => {
+    const presentation = participantAvatar(author, avatars, selection.conversationId)
+    return presentation ? [{ key, ...presentation }] : []
+  }) ?? []
+  const participantCount = participants?.count ?? 0
+  const overflow = participantCount - preview.length
+  const language = i18n?.language
+  const formattedCount = count ? count.toLocaleString(language) : undefined
+  const participantNames = preview.length
+    ? new Intl.ListFormat(language).format(preview.map(({ name }) => name)) : undefined
+  const description = [
+    formattedCount && `${t('chat.xmppThread.messages')}: ${formattedCount}`,
+    participantCount > 0 && `${t('rooms.participants')}: ${participantCount.toLocaleString(language)}`,
+    participantNames && `${participantNames}${overflow > 0 ? '…' : ''}`,
+    count && t('chat.xmppThread.loadedOnly'),
+  ].filter(Boolean).join(' · ') || undefined
+  const badge = (
     <button
       type="button"
       data-xmpp-thread-trigger
       tabIndex={keyboardSelected ? 0 : -1}
       aria-label={label}
       aria-description={description}
-      title={description ? `${label} · ${description}` : label}
       onClick={open}
       onKeyDown={stopActivationKey}
       className="inline-flex h-6 min-w-7 items-center justify-center gap-1 rounded border border-fluux-border px-1.5 text-fluux-muted hover:bg-fluux-hover hover:text-fluux-text cursor-pointer"
     >
       <MessagesSquare size={14} aria-hidden="true" />
-      {formattedCount && <span className="text-xs tabular-nums" aria-hidden="true">{formattedCount}</span>}
+      {formattedCount && <span className="text-xs tabular-nums" data-xmpp-thread-count aria-hidden="true">{formattedCount}</span>}
+      {participantCount > 0 && (
+        <span key={JSON.stringify([selection.conversationId, threadKey])} className="inline-flex items-center gap-0.5 pointer-events-none" data-xmpp-thread-participants aria-hidden="true">
+          {preview.map(({ key, identifier, name, avatarUrl }) => (
+            <Avatar key={key} as="span" size="2xs" identifier={identifier} name={name} avatarUrl={localAvatarUrl(avatarUrl)} />
+          ))}
+          {overflow > 0 && <span className="ms-0.5 text-xs tabular-nums">+{overflow.toLocaleString(language)}</span>}
+        </span>
+      )}
     </button>
   )
+  if (!participants || !preview.length) return badge
+  return <Tooltip content={<ThreadParticipantNames authors={participants.authors} conversationId={selection.conversationId} />}>{badge}</Tooltip>
 }
 
 type RoomSendBlockReason = RoomThreadSendBlockReason | 'offline' | 'noLoadedMessages'
