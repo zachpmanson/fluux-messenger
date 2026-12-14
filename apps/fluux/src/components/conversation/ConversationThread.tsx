@@ -250,7 +250,9 @@ export function ConversationThread({
           if (rowId) onXmppMessageSeen(rowId)
         },
       } : null}>
-        <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId, { rowId: selected?.rowId, key: selected, highlight: selected?.highlight, bottom: !selected?.rowId }, selection, acceptedSendId)}</MediaAutoloadProvider>
+        <ThreadUnderlayCoveredContext.Provider value={thread.isDragging}>
+          <MediaAutoloadProvider autoLoad={false}>{renderXmppList(messages, listId, { rowId: selected?.rowId, key: selected, highlight: selected?.highlight, bottom: !selected?.rowId }, selection, acceptedSendId)}</MediaAutoloadProvider>
+        </ThreadUnderlayCoveredContext.Provider>
       </FoldedThreadReadContext.Provider>
     </XmppThreadPanel>
   ) : null
@@ -292,7 +294,9 @@ export function ConversationThread({
           <XmppThreadUnreadContext.Provider value={unreadThreads}>
             <XmppThreadAvatarsContext.Provider value={participantAvatars}>
               <CollapsedThreadTimelineContext.Provider value={targetContext}>
-                <MediaAutoloadProvider autoLoad={mediaAutoLoad}>{list}</MediaAutoloadProvider>
+                <ThreadUnderlayCoveredContext.Provider value={underlayCovered || thread.isDragging}>
+                  <MediaAutoloadProvider autoLoad={mediaAutoLoad}>{list}</MediaAutoloadProvider>
+                </ThreadUnderlayCoveredContext.Provider>
               </CollapsedThreadTimelineContext.Provider>
             </XmppThreadAvatarsContext.Provider>
           </XmppThreadUnreadContext.Provider>
@@ -328,7 +332,7 @@ export function ConversationThread({
       {columnClassName || xmppMessages ? (
         <div data-xmpp-thread-underlay={panel ? '' : undefined} inert={underlayCovered || undefined} aria-hidden={underlayCovered || undefined}
           className={`${columnClassName ?? 'flex flex-col flex-1 min-w-0'}${panel ? (roomAccessory ? ' max-md:invisible' : ' max-xl:invisible') : ''}`}>
-          <ThreadUnderlayCoveredContext.Provider value={underlayCovered}>{column}</ThreadUnderlayCoveredContext.Provider>
+          {column}
           {columnEnd}
         </div>
       ) : <>{column}{columnEnd}</>}
