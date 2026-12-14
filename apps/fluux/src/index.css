@@ -240,6 +240,8 @@
      adjacent ramp steps, so on dark canvases a shadow alone barely reads: the
      panel also carries a brighter hairline and a top-edge highlight. */
   --fluux-shadow-panel: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 4px rgba(0, 0, 0, 0.32), 0 12px 36px rgba(0, 0, 0, 0.42);
+  --fluux-panel-shadow-image: url('./assets/panel-shadow-dark.svg');
+  --fluux-panel-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --fluux-panel-border: rgba(255, 255, 255, 0.11);
   /* How far the chrome frame recedes below the theme sidebar tone so the inset
      content panel stands forward. Dark only: in light mode the white panel on
@@ -680,6 +682,8 @@
   --fluux-glass-specular-sheen: linear-gradient(115deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.1) 42%);
   --fluux-shadow-overlay: 0 20px 50px rgba(20, 27, 48, 0.18);
   --fluux-shadow-panel: 0 1px 2px rgba(20, 27, 48, 0.06), 0 6px 22px rgba(20, 27, 48, 0.07);
+  --fluux-panel-shadow-image: url('./assets/panel-shadow-light.svg');
+  --fluux-panel-highlight: none;
   --fluux-panel-border: rgba(0, 0, 0, 0.07);
   --fluux-chrome-shade: 0%;
 
@@ -1074,6 +1078,15 @@ em-emoji-picker {
     box-shadow: var(--fluux-shadow-panel);
     overflow: hidden;
   }
+  :root[data-tauri="true"][data-platform="linux"] .content-panel {
+    /* WebKitGTK repaints the large blur during the adjacent search spinner's
+       animation, delaying IndexedDB callbacks. Cache the outer shadow as an
+       image; the 72px gutter contains its blur and the slices keep corners fixed. */
+    border-image: var(--fluux-panel-shadow-image) 144 / 144px / 72px stretch;
+    outline: 1px solid var(--fluux-panel-border);
+    outline-offset: -1px;
+    box-shadow: var(--fluux-panel-highlight);
+  }
 }
 
 /* Grouped card surface for settings, profile and admin pages: rows grouped in
@@ -1256,6 +1269,70 @@ html, body {
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
   }
+
+  /* The native iPhone app (data-edge-top, set in main.tsx) lets every screen paint
+     under the status bar: #root keeps only its side padding, and each top-level
+     surface adds the inset to its own top padding with .edge-top, the way the
+     bottom edge already works. The two halves must change together, or content
+     would sit under the clock. */
+  :root[data-edge-top] #root {
+    padding-top: 0;
+  }
+  :root[data-edge-top] .edge-top {
+    /* --edge-top-min keeps a surface's own top padding where the inset is 0
+       (landscape) instead of replacing it. */
+    padding-top: max(var(--edge-top-min, 0px), env(safe-area-inset-top));
+  }
+  /* Only the rail adds the inset to its own pt-3; every other surface takes the
+     generic rule above. */
+  :root[data-edge-top] .icon-rail.edge-top {
+    padding-top: calc(0.75rem + env(safe-area-inset-top));
+  }
+
+  /* Sign-in: the glow is part of the screen's own background rather than a fixed
+     layer inside the scroller (on iPhone WebKit that layer stops at the inset
+     line). A scroller's background stays with its box, so the glow stays put
+     while the form scrolls. */
+  :root[data-edge-top] .login-glow-layer {
+    display: none;
+  }
+  :root[data-edge-top] .login-surface {
+    background-image: radial-gradient(60% 100% at 50% 0%, color-mix(in srgb, var(--fluux-bg-accent), transparent 88%), transparent 70%);
+    background-size: 100% 20rem;
+    background-repeat: no-repeat;
+  }
+
+  /* A light frost over the status bar while sign-in content scrolls under the
+     clock; clear at scroll top so the glow shows through. It sticks to the top
+     edge of the scroller and pulls itself back over the scroller's own top
+     padding, so it takes no room. -webkit-backdrop-filter comes first so the
+     minifier keeps both (see .fluux-glass). */
+  .login-frost {
+    display: none;
+  }
+  :root[data-edge-top] .login-frost {
+    display: block;
+    position: sticky;
+    /* Sticky offsets are measured from the scroller's padding edge. */
+    top: calc(-1 * env(safe-area-inset-top));
+    z-index: 20;
+    height: env(safe-area-inset-top);
+    margin-top: calc(-1 * env(safe-area-inset-top));
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--fluux-duration-fast) var(--fluux-ease-standard);
+    background-color: color-mix(in srgb, var(--fluux-bg), transparent 45%);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+  :root[data-edge-top] .login-frost[data-scrolled="true"] {
+    opacity: 1;
+  }
+  :root[data-edge-top][data-transparency="reduced"] .login-frost {
+    background-color: var(--fluux-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 /* A half-open foldable iPhone in landscape (useHingePosture): the rail and the
@@ -1305,11 +1382,11 @@ html, body {
 
 @supports (padding-bottom: env(safe-area-inset-bottom)) {
   .pb-safe {
-    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(1rem + var(--composer-safe-area-bottom, env(safe-area-inset-bottom)));
   }
 
   .pb-safe-2 {
-    padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(0.5rem + var(--composer-safe-area-bottom, env(safe-area-inset-bottom)));
   }
 
   .pb-safe-3 {
@@ -1514,7 +1591,8 @@ html, body {
   margin-inline: -1rem;
   pointer-events: none;
   overflow-anchor: none;
-  background: linear-gradient(to top, transparent, var(--fluux-chat-bg));
+  /* Keep the first raster sample opaque instead of letting it fall inside the transition. */
+  background: linear-gradient(to bottom, var(--fluux-chat-bg) 1px, transparent);
 }
 
 /* Composer action row. On narrow widths (phone, narrowed pane) the input + send
@@ -1583,6 +1661,35 @@ html, body {
   }
 }
 
+/* Landscape touch screen (data-compact-landscape): the message box is always the single row, whatever
+   the card's width, and its bottom padding is the home-indicator inset, at least 0.5rem. These
+   repeat the wide-card rules above because they key on the document, not on the card's width. */
+:root[data-compact-landscape] .composer-actions {
+  --composer-drawer-collapsible: 0;
+  grid-template-columns: auto auto 1fr auto auto;
+  grid-template-areas: "add lock input emoji send";
+}
+:root[data-compact-landscape] .composer-card:not(:focus-within) .composer-drawer-item {
+  max-height: none;
+  opacity: 1;
+  overflow: visible;
+  pointer-events: auto;
+  visibility: visible;
+}
+:root[data-compact-landscape] .composer-form.pb-safe,
+:root[data-compact-landscape] .composer-form.pb-safe-2 {
+  padding-bottom: max(0.5rem, var(--composer-safe-area-bottom, env(safe-area-inset-bottom, 0px)));
+}
+:root[data-compact-landscape][data-keyboard-docked="true"] [data-conversation-tail] .composer-form.pb-safe,
+:root[data-compact-landscape][data-keyboard-docked="true"] [data-conversation-tail] .composer-form.pb-safe-2 {
+  padding-bottom: 0.5rem;
+}
+
+/* Android's native navigation inset and WebView's safe area describe the same edge. */
+[data-conversation-tail] .composer-form {
+  --composer-safe-area-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-navigation-inset-bottom, 0px));
+}
+
 /* The native keyboard covers the gesture edge even when the safe-area value stays non-zero.
  * Other bottom bars still need their ordinary inset. */
 [data-keyboard-docked="true"] [data-conversation-tail] .composer-form.pb-safe {
@@ -1605,10 +1712,10 @@ html, body {
     }
     @supports (padding-bottom: env(safe-area-inset-bottom)) {
       .composer-form.pb-safe {
-        padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+        padding-bottom: calc(0.5rem + var(--composer-safe-area-bottom, env(safe-area-inset-bottom)));
       }
       .composer-form.pb-safe-2 {
-        padding-bottom: calc(0.25rem + env(safe-area-inset-bottom));
+        padding-bottom: calc(0.25rem + var(--composer-safe-area-bottom, env(safe-area-inset-bottom)));
       }
     }
     [data-keyboard-docked="true"] [data-conversation-tail] .composer-form.pb-safe {
@@ -2013,6 +2120,58 @@ input[type="range"]::-moz-range-thumb {
   --fluux-aurora-2: hsl(calc(var(--fluux-accent-h) - 18), var(--fluux-accent-s), clamp(66%, calc(var(--fluux-accent-l) + 14%), 80%));
   --fluux-aurora-3: hsl(calc(var(--fluux-accent-h) + 16), var(--fluux-accent-s), clamp(66%, calc(var(--fluux-accent-l) + 14%), 80%));
   --fluux-aurora-4: hsl(calc(var(--fluux-accent-h) + 50), var(--fluux-accent-s), clamp(66%, calc(var(--fluux-accent-l) + 14%), 80%));
+}
+
+/* Owner of the conversation headers' height (ChatHeader, RoomHeader): 3.5rem, rounded to a whole pixel.
+   When the header's origin and the offset from its bottom to the message list are pixel-aligned, a
+   fractional header height puts the list top on a fractional pixel. macOS WebKit can then paint the
+   scroller's clip from the pixel above while the top fade starts on the pixel below, showing one row of
+   the first message between the divider and the fade.
+   The first declaration is the fallback for engines without round(). */
+.aurora-horizon {
+  height: 3.5rem;
+  height: round(3.5rem, 1px);
+}
+/* The sidebar's header is the same height, so the two dividers line up when the list stands beside the chat. */
+.pane-header {
+  height: 3.5rem;
+  height: round(3.5rem, 1px);
+}
+/* A header whose text may wrap below 768 px (Settings) grows from the same height there and is fixed above it. */
+.pane-header-min {
+  min-height: 3.5rem;
+}
+@media (min-width: 768px) {
+  .pane-header-min {
+    height: 3.5rem;
+    height: round(3.5rem, 1px);
+  }
+}
+/* A touch screen in landscape (hooks/usePaneMode sets data-compact-landscape) has about 390 px of
+   height or less: both headers drop to 2.75rem, which still holds a 44 pt target. */
+:root[data-compact-landscape] .aurora-horizon,
+:root[data-compact-landscape] .pane-header {
+  height: 2.75rem;
+  height: round(2.75rem, 1px);
+}
+:root[data-compact-landscape] .pane-header-min {
+  min-height: 0;
+  height: 2.75rem;
+  height: round(2.75rem, 1px);
+}
+/* In compact landscape the description is one truncated line, so the header holds the fixed height at any width. */
+:root[data-compact-landscape] .pane-header-min .pane-header-text {
+  padding-block: 0;
+}
+:root[data-compact-landscape] .pane-header-min .pane-header-text > p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The list beside the chat is the rail plus 13.65rem, so it widens with the text size instead of
+   following the width saved on a desktop. */
+:root[data-panes="two"][data-compact-landscape] .chrome-sidebar {
+  width: calc(56px + 13.65rem) !important;
 }
 
 /* Aurora horizon: a 1px identity hairline riding ON TOP of the header's

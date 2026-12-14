@@ -30,7 +30,8 @@ import {
   archiveIdentityConflict,
   canonicalKey,
   CHAT_SCOPE,
-  chatMessageAuthor,
+  chatArchivePair,
+  chatArchiveConflict,
   firstDeliveryConflict,
   identityKeys,
   isFirstDelivery,
@@ -44,6 +45,7 @@ import {
 
 const DB_NAME = 'fluux-search-index'
 const DB_VERSION = 6
+// Older version-6 tabs still need these lists; retire them only with a schema upgrade that fences those tabs.
 const TOKENS_STORE = 'search-tokens'
 const DOCS_STORE = 'search-docs'
 const META_STORE = 'search-meta'
@@ -130,6 +132,8 @@ interface DocEntry {
    */
   stanzaId?: string
   originId?: string
+  ownArchiveId?: string
+  ownArchiveBy?: string
   occupantId?: string
   /** Delivery evidence the room `from+id` rung reads; absent on older documents. */
   isDelayed?: boolean
@@ -204,6 +208,8 @@ export interface SearchIndexResult {
   stanzaId: string | undefined
   originId: string | undefined
   occupantId: string | undefined
+  ownArchiveId?: string
+  ownArchiveBy?: string
   /** Delivery evidence the room `from+id` rung reads (`firstDeliveryConflict`). */
   isDelayed?: boolean
   isOutgoing?: boolean
@@ -443,8 +449,9 @@ function getIndexId(message: Message | RoomMessage): string {
 function getChatFallbackIndexIds(message: Message): string[] {
   const own = getIndexId(message)
   const lower = (stanzaId?: string, originId?: string) =>
-    `chat:${messageCache.chatCacheKey({ ...message, stanzaId, originId })}`
+    chatIndexIdForKey(message.conversationId, canonicalKey(CHAT_SCOPE, { ...message, stanzaId, originId }))
   return [
+    ...(chatArchivePair(message) ? [lower(message.stanzaId, message.originId)] : []),
     ...(message.stanzaId ? [lower(undefined, message.originId)] : []),
     ...(message.stanzaId || message.originId ? [lower(undefined, undefined)] : []),
   ].filter((id, i, all) => id !== own && all.indexOf(id) === i)
@@ -460,7 +467,8 @@ function getChatRemovalIds(message: Message, closure?: ChatIdentityClosure, sour
     getIndexId(message),
     ...getChatFallbackIndexIds(message),
     ...(closure?.identityKeys ?? []).map(key => chatIndexIdForKey(message.conversationId, key)),
-    ...(closure?.ids ?? []).map(id => getIndexId({ ...message, id, stanzaId: undefined, originId: undefined })),
+    ...(closure?.ids ?? []).map(id => chatIndexIdForKey(message.conversationId,
+      canonicalKey(CHAT_SCOPE, { ...message, id, stanzaId: undefined, originId: undefined }))),
     ...(source ? [getIndexId(source)] : []),
   ])]
 }
@@ -583,7 +591,9 @@ function docBelongsToRoomIdentityClosure(
 }
 
 function docBelongsToChat(doc: DocEntry, message: Message): boolean {
-  return docSharesChatOwner(doc, message) && !archiveIdentityConflict(doc, message) && (
+  if (!docSharesChatOwner(doc, message)) return false
+  if (chatArchivePair(doc) && chatArchivePair(message)) return !chatArchiveConflict(doc, message)
+  return !archiveIdentityConflict(doc, message) && (
     !!doc.stanzaId && doc.stanzaId === message.stanzaId ||
     !!doc.originId && doc.originId === message.originId ||
     !doc.stanzaId && !doc.originId && !message.stanzaId && !message.originId && doc.messageId === message.id
@@ -622,6 +632,10 @@ function createDocEntry(
   }
   if (message.stanzaId) doc.stanzaId = message.stanzaId
   if (message.originId) doc.originId = message.originId
+  if (message.type === 'chat') {
+    const archive = chatArchivePair(message)
+    if (archive) { doc.ownArchiveId = archive.id; doc.ownArchiveBy = archive.by }
+  }
   if (message.isDelayed) doc.isDelayed = true
   if (message.isOutgoing) doc.isOutgoing = true
   if (message.type === 'groupchat') {
@@ -668,8 +682,8 @@ const postingKeyId = (key: PostingKey) => `${key[0]}\u0000${key[1]}\u0000${key[2
 /**
  * The one place that changes a document inside a write transaction. It keeps the
  * time-sorted rows (`search-postings`) and the document in step, so no caller can
- * change one without the other. The old posting lists stay the caller's job until
- * they are removed.
+ * change one without the other. Legacy lists stay current until a schema upgrade
+ * prevents older tabs from reopening their legacy reader.
  */
 function createDocumentWriter(tx: SearchWriteTx) {
   const docs = tx.objectStore(DOCS_STORE)
@@ -769,7 +783,7 @@ function isKnownRetracted(
           !!message.stanzaId && message.stanzaId === record.stanzaId ||
           !!message.originId && message.originId === record.originId ||
           !!message.occupantId && message.occupantId === record.actorOccupantId)
-        : chatMessageAuthor(message, record) && !archiveIdentityConflict(message, record)
+        : messageCache.chatRetractionRecordApplies(message, record)
   ) !== undefined
 }
 
@@ -904,11 +918,7 @@ async function writeIndexBatch(
     }
     const chatDocs = (await Promise.all([...chatIds].map(id => db.get(DOCS_STORE, id))))
       .filter((doc): doc is DocEntry => !!doc && !doc.isRoom)
-    const chatOwners = chatDocs.length ? await messageCache.resolveMessagesForIndex(chatDocs.map(doc => ({
-      type: 'chat', conversationId: doc.conversationId, id: doc.messageId, from: doc.from,
-      stanzaId: doc.stanzaId, originId: doc.originId, body: doc.body,
-      timestamp: new Date(doc.timestamp), isOutgoing: doc.isOutgoing ?? false,
-    })), scopeJid) : []
+    const chatOwners = chatDocs.length ? await messageCache.resolveMessagesForIndex(chatDocs.map(docToMessage), scopeJid) : []
     const ownedChatDocs = new Map(chatDocs.flatMap((doc, i) => {
       const owner = chatOwners[i]
       return owner ? [[doc.indexId, createDocEntry(owner.message, doc.indexId, doc.tokens)] as const] : []
@@ -935,15 +945,18 @@ async function writeIndexBatch(
         const { previous, current } = transition
         const nextId = getIndexId(current)
         for (const before of previous) {
-          const oldId = getIndexId(before)
-          const doc = await docsStore.get(oldId)
-          if (!doc || !docBelongsToChat(doc, before)) continue
-          await writer.delete(doc)
-          for (const token of doc.tokens) (await getPostings(token)).delete(oldId)
-          if (current.isRetracted || isNoLocalStore(current) || await docsStore.get(nextId)) continue
-          await writer.put({ ...doc, indexId: nextId, messageId: current.id,
-            stanzaId: current.stanzaId, originId: current.originId, timestamp: current.timestamp.getTime() })
-          for (const token of doc.tokens) (await getPostings(token)).add(nextId)
+          const ids = new Set([getIndexId(before), chatIndexIdForKey(before.conversationId, canonicalKey(CHAT_SCOPE, before))])
+          for (const oldId of ids) {
+            const doc = await docsStore.get(oldId)
+            if (!doc || !docBelongsToChat(doc, before)) continue
+            await writer.delete(doc)
+            for (const token of doc.tokens) (await getPostings(token)).delete(oldId)
+            if (current.isRetracted || isNoLocalStore(current) || await docsStore.get(nextId)) continue
+            await writer.put({ ...doc, indexId: nextId, messageId: current.id,
+              stanzaId: current.stanzaId, originId: current.originId, timestamp: current.timestamp.getTime(),
+              ownArchiveId: current.ownArchiveId, ownArchiveBy: current.ownArchiveBy })
+            for (const token of doc.tokens) (await getPostings(token)).add(nextId)
+          }
         }
       }
       if (removal && !messages.length) await remove(removal.message, removal.identityClosure)
@@ -1101,8 +1114,11 @@ async function removeMessageEntries(
       const absorbed = (doc.stanzaId || doc.originId) && identityClosure?.identityKeys?.includes(
         canonicalKey(CHAT_SCOPE, { ...doc, id: doc.messageId }),
       )
-      if (message.type !== 'chat' || !docSharesChatOwner(doc, message) ||
-        !absorbed && (!owner || archiveIdentityConflict(doc, message) || !docBelongsToChat(owner, message))) return
+      if (message.type !== 'chat' || !docSharesChatOwner(doc, message)) return
+      const qualified = chatArchivePair(doc) && chatArchivePair(message)
+      if (qualified ? chatArchiveConflict(doc, message)
+        : !absorbed && archiveIdentityConflict(doc, message)) return
+      if (!absorbed && (!owner || !docBelongsToChat(owner, message))) return
     }
     if (verification === 'room' && (message.type !== 'groupchat' || !docBelongsToRoom(doc, message))) return
     if (verification === 'room-source' && (!source || !fallbackDocNamesMessage(
@@ -1225,7 +1241,11 @@ export async function search(
   if ((await db.get(META_STORE, POSTINGS_READY_KEY)) !== undefined) {
     return searchTimeSorted(db, parsed, uniqueAllTokens, limit, options, scopeJid)
   }
-  const tx = db.transaction([TOKENS_STORE, DOCS_STORE], 'readonly')
+  const tx = db.transaction([TOKENS_STORE, DOCS_STORE, META_STORE], 'readonly')
+  if (await tx.objectStore(META_STORE).get(POSTINGS_READY_KEY)) {
+    await tx.done
+    return searchTimeSorted(db, parsed, uniqueAllTokens, limit, options, scopeJid)
+  }
   const tokensStore = tx.objectStore(TOKENS_STORE)
   const docsStore = tx.objectStore(DOCS_STORE)
 
@@ -1457,7 +1477,7 @@ async function searchTimeSorted(
     // Documents already taken, so a correction that moves one past the cursor cannot repeat it.
     const seen = new Set<string>()
     while (limited.length < limit) {
-      const tx = db.transaction([DOCS_STORE, POSTINGS_STORE, TOKENS_STORE], 'readonly')
+      const tx = db.transaction([DOCS_STORE, POSTINGS_STORE], 'readonly')
       void tx.done.catch(() => {})
       const rows = tx.objectStore(POSTINGS_STORE)
       const docs = tx.objectStore(DOCS_STORE)
@@ -1465,10 +1485,8 @@ async function searchTimeSorted(
       // The driving side is the one with the fewest rows; the rest are lookups.
       // Worked out once: later pages reuse it.
       if (!plan) {
-        const prefixTokens = prefixToken
-          ? await tx.objectStore(TOKENS_STORE).getAllKeys(IDBKeyRange.bound(prefixToken, prefixToken + '\uffff')) : []
-        // Row-only indexes remain readable after their legacy word lists are retired.
-        if (prefixToken && prefixTokens.length === 0) {
+        const prefixTokens: string[] = []
+        if (prefixToken) {
           let cursor = await rows.openKeyCursor(IDBKeyRange.bound([prefixToken], [prefixToken + '\uffff']))
           while (cursor) {
             const token = cursor.key[0]
@@ -1565,7 +1583,7 @@ function docToMessage(doc: DocEntry): Message | RoomMessage {
   return doc.isRoom
     ? { ...fields, type: 'groupchat', roomJid: doc.conversationId,
       nick: doc.nick ?? doc.from.split('/')[1], occupantId: doc.occupantId }
-    : { ...fields, type: 'chat', conversationId: doc.conversationId }
+    : { ...fields, type: 'chat', conversationId: doc.conversationId, ownArchiveId: doc.ownArchiveId, ownArchiveBy: doc.ownArchiveBy }
 }
 
 function docToResult(doc: DocEntry): SearchIndexResult {
@@ -1584,6 +1602,8 @@ function docToResult(doc: DocEntry): SearchIndexResult {
     // them so a future edit cannot drop a tier and leave the document ownerless.
     stanzaId: doc.stanzaId,
     originId: doc.originId,
+    ownArchiveId: doc.ownArchiveId,
+    ownArchiveBy: doc.ownArchiveBy,
     occupantId: doc.occupantId,
     ...(doc.isDelayed ? { isDelayed: true } : {}),
     ...(doc.isOutgoing ? { isOutgoing: true } : {}),

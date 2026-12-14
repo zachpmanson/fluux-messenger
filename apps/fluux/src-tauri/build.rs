@@ -1,3 +1,5 @@
+mod build_git_commit;
+
 fn main() {
     // Native recovery waits longer than the SDK's bounded disconnect cleanup,
     // including a small IPC/scheduling margin. Derive the shared value at build
@@ -23,29 +25,34 @@ fn main() {
         format!("pub const SDK_DISCONNECT_CLEANUP_MS: u64 = {sdk_cleanup_ms};\n"),
     )
     .expect("write derived startup cleanup timeout");
-    // Expose git short hash as GIT_HASH env var for compile-time embedding
-    let output = std::process::Command::new("git")
-        .args(["rev-parse", "--short", "HEAD"])
-        .output();
-    let git_hash = output
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .unwrap_or_else(|| "unknown".to_string());
-    println!("cargo:rustc-env=GIT_HASH={}", git_hash);
+    let desktop = matches!(
+        std::env::var("CARGO_CFG_TARGET_OS").as_deref(),
+        Ok("linux" | "macos" | "windows")
+    );
+    build_git_commit::emit(desktop);
 
-    // The app binary gets its manifest from tauri-build. Integration tests that
-    // create a real window (tests/windows_minimize_to_tray.rs) need the same
-    // Common Controls 6 dependency, or they fail to start with
-    // STATUS_ENTRYPOINT_NOT_FOUND.
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
-        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
+    // Xcode builds the extension separately. Refuse an app build whose Cargo flags
+    // do not agree with the mode the extension's build script will use.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("ios") {
+        println!("cargo:rerun-if-env-changed=TAURI_FLUUX_IOS_XMPP_TLS");
+        let expected = if std::env::var_os("CARGO_FEATURE_IOS_LEVEL3_QUALIFIED").is_some() {
+            "level3"
+        } else if std::env::var_os("CARGO_FEATURE_MOBILE_HYBRID_CRYPTO").is_some() {
+            "hybrid-provider"
+        } else {
+            "ring"
+        };
+        let mode = std::env::var_os("TAURI_FLUUX_IOS_XMPP_TLS")
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "ring".into());
+        assert_eq!(mode, expected, "iPhone XMPP TLS features must match TAURI_FLUUX_IOS_XMPP_TLS for the notification extension");
+    }
+
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android")
+        && std::env::var("PROFILE").as_deref() == Ok("release")
     {
-        println!("cargo:rustc-link-arg-tests=/MANIFEST:EMBED");
-        println!(
-            "cargo:rustc-link-arg-tests=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
-        );
+        // NDK r27 needs an explicit ELF load-segment alignment for 16 KiB devices.
+        println!("cargo:rustc-link-arg-cdylib=-Wl,-z,max-page-size=16384");
     }
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
@@ -175,5 +182,10 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=UserNotifications");
         println!("cargo:rustc-link-lib=framework=AppKit");
     }
+    // On Windows, tauri-build links its app manifest, with the Common Controls 6
+    // dependency that window-creating tests (tests/windows_minimize_to_tray.rs)
+    // need, into every target of this package, tests included. A second
+    // manifest added through link arguments fails the test links with a
+    // duplicate MANIFEST resource (CVT1100).
     tauri_build::build()
 }
