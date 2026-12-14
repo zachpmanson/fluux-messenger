@@ -1,107 +1,188 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, renderHook } from '@testing-library/react'
+import type { Message } from '@fluux/sdk'
+import { messageRowId } from '@/components/conversation/messageRowIdentity'
 import { useChatDisplayReceipts } from './useChatDisplayReceipts'
+import { useFocusedVisibleRows } from './useFocusedVisibleRows'
+import { THROTTLE_MS, useViewportObserver } from './useViewportObserver'
 
-// --- SDK surface -----------------------------------------------------------
-const windowVisible = { value: true } as { value: boolean }
-const settings = { sendReadReceipts: true } as { sendReadReceipts: boolean }
-
-const chatState = {
-  activeConversationId: null as string | null,
-  messages: new Map<string, Array<{ id: string; isOutgoing?: boolean; body?: string }>>(),
-}
-const getRoomMock = vi.fn<(jid: string) => { jid: string } | undefined>(() => undefined)
-const roomState = {
-  getRoom: getRoomMock,
-}
-const sendChatMarker = vi.fn()
-const clientStub = { messages: { sendChatMarker } }
-
-vi.mock('@fluux/sdk/react', () => ({
-  useChatStore: (sel: (s: unknown) => unknown) => sel(chatState),
-  useConnectionStore: (sel: (s: unknown) => unknown) => sel({ windowVisible: windowVisible.value }),
-}))
+const peer = 'bob@example.com'
+const own = 'alice@example.com'
+const session = { account: own, jid: `${own}/desktop` }
+const connection = { windowVisible: true }
+const settings = { sendReadReceipts: true }
+const chat = { activeConversationId: peer, messages: new Map<string, Message[]>() }
+const getRoom = vi.fn<(jid: string) => { jid: string } | undefined>()
+const sendChatMarker = vi.fn().mockResolvedValue(undefined)
+const client = { getJid: () => session.jid, messages: { sendChatMarker } }
 
 vi.mock('@fluux/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@fluux/sdk')>()),
-  useXMPP: () => ({ client: clientStub }),
-  chatStore: { getState: () => chatState },
-  roomStore: { getState: () => roomState },
+  getStorageScopeJid: () => session.account,
+  chatStore: { getState: () => chat },
+  connectionStore: { getState: () => connection },
+  roomStore: { getState: () => ({ getRoom }) },
 }))
 
 vi.mock('@/stores/settingsStore', () => ({
-  useSettingsStore: (sel: (s: unknown) => unknown) => sel(settings),
+  useSettingsStore: Object.assign((select: (s: typeof settings) => unknown) => select(settings), {
+    getState: () => settings,
+  }),
 }))
 
+function message(id: string, overrides?: Partial<Message>): Message {
+  return {
+    type: 'chat', conversationId: peer, from: peer, id, stanzaId: `archive-${id}`,
+    originId: undefined, timestamp: new Date(), body: id, isOutgoing: false, ...overrides,
+  }
+}
+
 beforeEach(() => {
-  windowVisible.value = true
+  session.account = own
+  session.jid = `${own}/desktop`
+  connection.windowVisible = true
   settings.sendReadReceipts = true
-  chatState.activeConversationId = null
-  chatState.messages.clear()
+  chat.activeConversationId = peer
+  chat.messages.clear()
   sendChatMarker.mockClear()
-  roomState.getRoom.mockReturnValue(undefined)
+  getRoom.mockReset()
 })
 
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+const current = () => true
+const rect = (top: number, height: number) => new DOMRect(0, top, 600, height)
+
 describe('useChatDisplayReceipts', () => {
-  it('sends a displayed marker for the newest inbound message in the active 1:1 view', () => {
-    chatState.activeConversationId = 'bob@example.com'
-    chatState.messages.set('bob@example.com', [
-      { id: 'in-0', isOutgoing: false, body: 'earlier' },
-      { id: 'in-1', isOutgoing: false, body: 'newest' },
-    ])
+  it('does not acknowledge a newer resident DM below a synced opening anchor until its row is displayed', () => {
+    const syncedAnchor = message('synced-anchor')
+    const newer = message('after-known-gap')
+    const rows = [syncedAnchor, newer]
+    chat.messages.set(peer, rows)
 
-    renderHook(() => useChatDisplayReceipts())
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    let reportIntersection!: (entries: Pick<IntersectionObserverEntry, 'target' | 'isIntersecting'>[]) => void
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback) {
+        reportIntersection = entries => callback(entries as IntersectionObserverEntry[], this as unknown as IntersectionObserver)
+      }
+      observe() {}
+      disconnect() {}
+    })
 
-    expect(sendChatMarker).toHaveBeenCalledWith('bob@example.com', 'in-1', 'displayed')
+    const scroller = document.createElement('div')
+    const [anchorEl, newerEl] = rows.map(row => {
+      const element = document.createElement('div')
+      element.dataset.messageId = row.id
+      element.dataset.messageRowId = messageRowId(row)
+      scroller.append(element)
+      return element
+    })
+    const ref = { current: scroller }
+    document.body.append(scroller)
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(rect(0, 400))
+    const anchorRect = vi.spyOn(anchorEl, 'getBoundingClientRect').mockReturnValue(rect(80, 60))
+    const newerRect = vi.spyOn(newerEl, 'getBoundingClientRect').mockReturnValue(rect(450, 60))
+    const view = renderHook(() => {
+      const onRows = useChatDisplayReceipts(client, peer)
+      const onVisibleRows = useFocusedVisibleRows(ref, rows, onRows, true, peer)
+      useViewportObserver({ scrollContainerRef: ref, conversationId: peer, onVisibleRows })
+    })
+
+    try {
+      expect(sendChatMarker).not.toHaveBeenCalled()
+      act(() => {
+        reportIntersection([{ target: anchorEl, isIntersecting: true }, { target: newerEl, isIntersecting: false }])
+        vi.advanceTimersByTime(THROTTLE_MS)
+      })
+      expect(sendChatMarker).not.toHaveBeenCalled()
+
+      anchorRect.mockReturnValue(rect(-100, 60))
+      newerRect.mockReturnValue(rect(320, 60))
+      act(() => {
+        reportIntersection([{ target: anchorEl, isIntersecting: false }, { target: newerEl, isIntersecting: true }])
+        vi.advanceTimersByTime(THROTTLE_MS)
+      })
+      expect(sendChatMarker).toHaveBeenCalledExactlyOnceWith(peer, newer.id, 'displayed')
+    } finally {
+      view.unmount()
+      scroller.remove()
+    }
   })
 
-  it('never sends a displayed marker for our own outgoing messages', () => {
-    chatState.activeConversationId = 'alice@example.com'
-    chatState.messages.set('alice@example.com', [{ id: 'out-1', isOutgoing: true, body: 'hi' }])
+  it('ignores a folded newest row and evidence for a replaced row with the same id', () => {
+    const earlier = message('visible')
+    const folded = message('folded')
+    chat.messages.set(peer, [earlier, folded])
+    const { result } = renderHook(() => useChatDisplayReceipts(client, peer))
 
-    renderHook(() => useChatDisplayReceipts())
-
+    result.current?.([earlier], current)
+    result.current?.([{ ...folded }], current)
     expect(sendChatMarker).not.toHaveBeenCalled()
   })
 
-  it('sends nothing while the window is hidden', () => {
-    chatState.activeConversationId = 'carol@example.com'
-    chatState.messages.set('carol@example.com', [{ id: 'in-1', isOutgoing: false, body: 'hi' }])
-    windowVisible.value = false
-
-    renderHook(() => useChatDisplayReceipts())
-
+  it('ignores outgoing echoes, another sender, and locally synthesized ids', () => {
+    const { result } = renderHook(() => useChatDisplayReceipts(client, peer))
+    for (const row of [
+      message('outgoing', { isOutgoing: true, from: own }),
+      message('self', { from: own }),
+      message('wrong-sender', { from: 'someone@example.com' }),
+      message('stable-12345678-abcdef01'),
+    ]) {
+      chat.messages.set(peer, [row])
+      result.current?.([row], current)
+    }
     expect(sendChatMarker).not.toHaveBeenCalled()
   })
 
-  it('sends nothing when read receipts are turned off', () => {
-    chatState.activeConversationId = 'dave@example.com'
-    chatState.messages.set('dave@example.com', [{ id: 'in-1', isOutgoing: false, body: 'hi' }])
+  it('requires current, permitted evidence from the focused DM', () => {
+    const row = message('private')
+    chat.messages.set(peer, [row])
+    const { result } = renderHook(() => useChatDisplayReceipts(client, peer))
+    const viewed = result.current!
+
+    viewed([row], () => false)
+    connection.windowVisible = false
+    viewed([row], current)
+    connection.windowVisible = true
     settings.sendReadReceipts = false
-
-    renderHook(() => useChatDisplayReceipts())
-
+    viewed([row], current)
+    settings.sendReadReceipts = true
+    chat.activeConversationId = 'different@example.com'
+    viewed([row], current)
+    chat.activeConversationId = peer
+    getRoom.mockReturnValue({ jid: peer })
+    viewed([row], current)
     expect(sendChatMarker).not.toHaveBeenCalled()
   })
 
-  it('sends nothing in a room', () => {
-    chatState.activeConversationId = 'room@conference.example.com'
-    chatState.messages.set('room@conference.example.com', [{ id: 'in-1', isOutgoing: false, body: 'hi' }])
-    roomState.getRoom.mockReturnValue({ jid: 'room@conference.example.com' })
-
-    renderHook(() => useChatDisplayReceipts())
-
-    expect(sendChatMarker).not.toHaveBeenCalled()
-  })
-
-  it('does not re-send a marker for the same newest message twice', () => {
-    chatState.activeConversationId = 'erin@example.com'
-    chatState.messages.set('erin@example.com', [{ id: 'in-1', isOutgoing: false, body: 'hi' }])
-
-    // Two sweeps over the same in-view set → second is a no-op.
-    renderHook(() => useChatDisplayReceipts())
-    renderHook(() => useChatDisplayReceipts())
-
+  it('deduplicates the peer message id within an account and rejects evidence after an account change', () => {
+    const row = message('same-peer-id')
+    chat.messages.set(peer, [row])
+    const { result, rerender } = renderHook(() => useChatDisplayReceipts(client, peer))
+    const oldAccountViewed = result.current!
+    oldAccountViewed([row], current)
+    oldAccountViewed([row], current)
     expect(sendChatMarker).toHaveBeenCalledTimes(1)
+
+    session.account = 'another@example.com'
+    const nextRow = message('not-yet-sent')
+    chat.messages.set(peer, [nextRow])
+    oldAccountViewed([nextRow], current)
+    rerender()
+    result.current?.([nextRow], current) // The client has not switched accounts yet.
+    expect(sendChatMarker).toHaveBeenCalledTimes(1)
+
+    session.jid = `${session.account}/desktop`
+    const otherAccountRow = { ...row }
+    chat.messages.set(peer, [otherAccountRow])
+    result.current?.([otherAccountRow], current)
+    expect(sendChatMarker).toHaveBeenCalledTimes(2)
   })
 })

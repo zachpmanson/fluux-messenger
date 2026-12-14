@@ -15,6 +15,7 @@ import { VerifyPeerDialog } from './VerifyPeerDialog'
 import { useChatStore, useConnectionStore, useBlockingStore } from '@fluux/sdk/react'
 import { useMessageHoverState, useConversationDraft, useTimeFormat } from '@/hooks'
 import { useConversationThread } from '@/hooks/useConversationThread'
+import { useChatDisplayReceipts, type ChatDisplayEvidence } from '@/hooks/useChatDisplayReceipts'
 import { useDraftResumeTarget, type RegisterDraftResume } from '@/hooks/useDraftResumeTarget'
 import { Loader2 } from 'lucide-react'
 import { MessageBubble, MessageList as MessageListComponent, shouldShowAvatar, groupHeaderIndex, buildReplyContext } from './conversation'
@@ -170,6 +171,7 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
     activeConversation?.type ?? 'chat',
   )
   const { client } = useXMPPContext()
+  const onFocusedVisibleRows = useChatDisplayReceipts(client, projectionJid)
   const addToast = useToastStore((s) => s.addToast)
   const setForcedPlaintext = useConversationPlaintextOverrideStore((s) => s.setForcedPlaintext)
   const [verifyDialogState, setVerifyDialogState] = useState<
@@ -397,6 +399,7 @@ export function ChatView({ onBack, onSwitchToMessages, onSearchInConversation, o
           firstNewMessageCount={firstNewMessageCount}
           readPointerRow={readPointerRow}
           openingReadAnchor={openingReadAnchor}
+          onFocusedVisibleRows={onFocusedVisibleRows}
           unreadCount={activeConversation.unreadCount}
           targetMessageId={targetMessageId}
           clearTargetMessageId={clearTargetMessageId}
@@ -484,6 +487,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   clearTargetMessageId,
   clearFirstNewMessageId,
   onMessageSeen,
+  onFocusedVisibleRows,
   isDarkMode,
   onScrollToTop,
   onLoadAround,
@@ -543,6 +547,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   clearTargetMessageId?: () => void
   clearFirstNewMessageId?: () => void
   onMessageSeen?: (messageId: string, measuredTail?: boolean) => void
+  onFocusedVisibleRows?: ChatDisplayEvidence
   isDarkMode?: boolean
   onScrollToTop?: () => void
   onLoadAround?: (anchorRow: MessageRowRef, signal?: AbortSignal) => Promise<unknown> | void
@@ -679,6 +684,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         openingReadAnchor,
         unreadCount,
         onSeen: onMessageSeen,
+        onFocusedVisibleRows,
         onClear: clearFirstNewMessageId,
         onLiveEdgeMeasured,
       }}
