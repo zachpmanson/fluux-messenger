@@ -396,7 +396,7 @@ export interface RoomBindings {
     incrementMentions?: boolean
   }) => void
   waitForMessageArrivals?: (roomJid: string, discard?: () => void) => Promise<boolean> | undefined
-  updateReactions: (roomJid: string, messageId: string, reactorNick: string, emojis: string[]) => void
+  updateReactions: (roomJid: string, messageId: string, reactorNick: string, emojis: string[], whisper?: true) => void
   resolveCorrectionReferences?: (roomJid: string, targetId: string, actor: MessageActor) => Promise<CorrectionReferences | null | undefined>
   saveDateLookupPage?: (roomJid: string, messages: RoomMessage[], reachesLive: boolean) => Promise<boolean>
   reconcileHistoryMessages?: (messages: RoomMessage[], options?: { retractionsOnly?: boolean }) => Promise<RoomMessage[]>

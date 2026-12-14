@@ -10,7 +10,7 @@ import type { PresenceShow } from '@fluux/sdk'
 import { useTranslation } from 'react-i18next'
 import { format } from 'date-fns'
 import { Bookmark, CornerUpRight, AlertCircle, RefreshCw, Shield, ShieldCheck, ShieldX, ShieldAlert, Ear, UserX, Check, CheckCheck } from 'lucide-react'
-import { formatXMPPError, forwardFallbackRange, forwardQuoteText, forwardedCopyQuoteRange, isReadableSource, withoutForwardFallback, getBareJid, type BaseMessage, type Message, type RoomMessage, type MentionReference, type Contact, type ContactIdentity, type RoomRole, type RoomAffiliation } from '@fluux/sdk'
+import { formatXMPPError, forwardFallbackRange, forwardQuoteText, forwardedCopyQuoteRange, isReadableSource, withoutForwardFallback, getBareJid, type BaseMessage, type MentionReference, type Contact, type ContactIdentity, type RoomRole, type RoomAffiliation } from '@fluux/sdk'
 import { useKeyDecisions } from '@/e2ee/openpgpTrustView'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { Avatar } from '../Avatar'
@@ -23,8 +23,8 @@ import { RoomMessageLinkPreview } from './RoomMessageLinkPreview'
 import { MessageBody } from './MessageBody'
 import { renderQuotePreview } from '@/utils/messageStyles'
 import { deriveCopyBody } from '@/utils/copyMessageBody'
-import { wordMessagePreview } from '@/utils/messagePreviewText'
 import { formatLocalizedDate } from '@/utils/dateFormat'
+import { wordMessagePreview } from '@/utils/messagePreviewText'
 import { isSpamModerated } from '@/utils/spamModeration'
 import { EncryptedPlaceholder } from './EncryptedPlaceholder'
 import { UnsupportedEncryptionNotice } from './UnsupportedEncryptionNotice'
@@ -57,9 +57,9 @@ import { downloadAttachment } from '@/utils/download'
 import { roomMessageLinkFor } from '@/utils/roomMessageLink'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useSavedMessageAction } from './useSavedMessageAction'
-import { RoomReplyQuoteLayout } from './RoomReplyQuoteLayout'
 import { OpenXmppThreadContext, useRoomThreadReply, XmppThreadIndicator } from './XmppThreadPanel'
 import { directThreadHead, directThreadKey, explicitThreadSelection, roomThreadHeadId, type ThreadMessage, type ThreadSelection } from './xmppThread'
+import { RoomReplyQuoteLayout } from './RoomReplyQuoteLayout'
 
 type ReplyQuoteCardStyle = CSSProperties & {
   '--fluux-quote-frame-color': string
@@ -412,8 +412,8 @@ export const MessageBubble = memo(function MessageBubble({
   onRetry,
   onMediaLoad,
   readOnlyActions,
-  roomQuotePending,
   threadPreview,
+  roomQuotePending,
   replyContext,
   mentions,
   nickname,
@@ -748,6 +748,7 @@ export const MessageBubble = memo(function MessageBubble({
   const showSenderHeader = showAvatar && !actionHasInlineSender
   const messageTime = formatTime(message.timestamp)
   const ReplyCard = threadPreview ? 'div' : 'button'
+  const showToolbar = !message.isRetracted && (!threadPreview || handleReaction || roomThreadReply || onCopyMessageLink || onToggleSaved || onForward)
   const quote = !message.isRetracted && replyContext && (
     <ReplyCard
       {...(!threadPreview && { type: 'button', onClick: () => requestMessageTarget(replyContext.messageId) })}
@@ -768,7 +769,6 @@ export const MessageBubble = memo(function MessageBubble({
       </div>
     </ReplyCard>
   )
-  const showToolbar = !message.isRetracted && (!threadPreview || roomThreadReply || onCopyMessageLink || onToggleSaved || onForward)
   return (
     <div
       ref={bubbleRef}

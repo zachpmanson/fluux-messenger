@@ -47,7 +47,7 @@ const h = vi.hoisted(() => ({
   triggerAnimation: undefined as unknown as (...args: unknown[]) => void,
   setTargetMessageId: undefined as unknown as (...args: unknown[]) => void,
   findFirstMessageOfDay: vi.fn(),
-  archiveMessages: {},
+  archiveMessages: { sendReaction: vi.fn(async (_jid: string, _id: string, _emojis: string[], _options: { readCurrent: () => RoomMessage | undefined }) => {}) },
   serverInfo: null as { features: string[] } | null,
   emptySet: new Set<string>(),
   emptyMap: new Map<string, number>(),
@@ -825,6 +825,21 @@ describe.each(KINDS)('conversation thread: $name view', (kind) => {
       expect(within(failedPanel).getByText(echo.body)).toBeInTheDocument()
       expect(within(rowOf(head)).getByRole('button', { name: 'chat.xmppThread.open' })).toBeInTheDocument()
       expect(head).not.toHaveProperty('threadId')
+    })
+
+    if (kind.name === 'room') it('uses the ordinary toolbar to react to the selected archived thread row', async () => {
+      const head = roomMessage('head', { stanzaId: 'room-head' })
+      const selected = roomMessage('reply', { stanzaId: 'room-reply', threadId: 'room-head' })
+      kind.activate(firstId, [head, selected])
+      kind.mount()
+      fireEvent.click(within(rowOf(selected)).getByRole('button', { name: 'chat.xmppThread.open' }))
+      const panel = screen.getByRole('complementary', { name: 'chat.xmppThread.title' })
+      const toolbar = panelRows(panel)[1].querySelector<HTMLElement>('[data-message-toolbar]')!
+      expect(within(toolbar).getAllByRole('button', { name: 'chat.reactWith' })).toHaveLength(3)
+      await act(async () => { fireEvent.click(within(toolbar).getByText('👍')) })
+      expect(h.archiveMessages.sendReaction).toHaveBeenCalledWith(firstId, 'room-reply', ['👍'], { readCurrent: expect.any(Function) })
+      expect(h.archiveMessages.sendReaction.mock.lastCall?.[3].readCurrent()).toMatchObject({ id: 'reply', stanzaId: 'room-reply' })
+      expect(panel.querySelector('[data-xmpp-thread-trigger]')).toBeNull()
     })
 
     if (kind.name === 'room') it('completes at the caret and retries a scoped mention with updated offsets', async () => {
