@@ -16,7 +16,8 @@
       assert package.packageManager == "pnpm@${pnpm.version}";
       {
         devShells.default = pkgs.mkShell {
-          packages = [ pkgs.nodejs_24 pnpm ];
+          # The platform-policy tests generate a temporary local TLS certificate.
+          packages = [ pkgs.nodejs_24 pnpm pkgs.openssl ];
         };
 
         # The built static web bundle, served same-origin by caddy on naboo
